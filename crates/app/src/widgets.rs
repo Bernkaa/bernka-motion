@@ -86,6 +86,11 @@ pub fn value(ui: &mut Ui, id: egui::Id, s: &PSpec, v: &Value, three_d: bool, com
             });
             (n != *t).then_some(Value::Text(n))
         }
+        (PKind::File(ext), Value::Text(t)) => {
+            let n = std::path::Path::new(t).file_name().map_or("Pilih berkas...".into(), |n| n.to_string_lossy().to_string());
+            if !ui.add(egui::Button::new(n).truncate()).on_hover_text(t).clicked() { return None }
+            rfd::FileDialog::new().add_filter(ext.join(", "), ext).pick_file().map(|f| Value::Text(f.to_string_lossy().to_string()))
+        }
         (_, Value::Text(t)) => {
             let mut n = t.clone();
             ui.add(egui::TextEdit::multiline(&mut n).id(id.with("t")).desired_rows(1).desired_width(f32::INFINITY)).changed().then_some(Value::Text(n))

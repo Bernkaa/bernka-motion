@@ -8,6 +8,7 @@ mod panels;
 mod selftest;
 mod state;
 mod theme;
+mod thumbs;
 mod timeline;
 mod viewer;
 mod widgets;
@@ -108,6 +109,8 @@ impl eframe::App for App {
         let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if let Some(p) = files.iter().find(|f| f.extension().is_some_and(|e| e == "bmotion")) {
             self.guard(After::Open(Some(p.clone())), ctx);
+        } else if let Some(p) = files.iter().find(|f| f.extension().is_some_and(|e| ["srt", "vtt", "ass", "ssa"].iter().any(|x| e.eq_ignore_ascii_case(x)))).filter(|_| self.comp.is_some()) {
+            self.load_subtitle(p);
         } else {
             self.import(files, false);
         }

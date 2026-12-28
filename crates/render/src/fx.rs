@@ -22,7 +22,7 @@ pub struct Ctx<'a, 'r> {
 
 /// Efek yang hasilnya bergantung pada waktu atau layer lain walau parameternya tetap.
 pub fn time_dependent(kind: &str) -> bool {
-    matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.echo" | "fx.postime" | "fx.gwipe")
+    matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe")
 }
 
 const MAX_PAD: f32 = 1500.;
@@ -216,7 +216,39 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
                 mul(a, 1. / w)
             })
         }
+        "fx.bokeh" => {
+            let r = (p.f("radius") * s).min(80.);
+            if r < 0.5 { return b }
+            let (br, th, n) = (p.f("bright"), p.f("threshold") / 100., p.f("blades").round());
+            b = b.pad(pad_for(r) + 1);
+            // Sampel tersebar merata di bidang iris; sorotan diberi bobot lebih supaya membentuk cakram.
+            let cnt = ((r * r * 0.9) as usize).clamp(48, 420);
+            let pts: Vec<(f32, f32)> = (0..cnt).map(|i| {
+                let (d, a) = (((i as f32 + 0.5) / cnt as f32).sqrt(), i as f32 * 2.399_963);
+                let k = if n >= 3. { let w = TAU / n; (w / 2.).cos() / ((a.rem_euclid(w)) - w / 2.).cos() } else { 1. };
+                (a.cos() * d * r * k, a.sin() * d * r * k)
+            }).collect();
+            let w = b.clone();
+            let gain = |q: Px| 1. + br * smooth(th, 1., luma(q));
+            b.map(|x, y, _| {
+                let (mut a, mut k) = ([0f32; 4], 0f32);
+                for (dx, dy) in &pts {
+                    let q = w.get((x as f32 + dx).round() as i32, (y as f32 + dy).round() as i32);
+                    let g = gain(q);
+                    for c in 0..4 { a[c] += q[c] * g }
+                    k += g;
+                }
+                mul(a, 1. / k)
+            });
+            b
+        }
         // ---------- Warna ----------
+        "fx.lut" => {
+            let (l, a) = (p.get("file"), p.f("amount") / 100.);
+            let Some(l) = lut3(l.text()) else { return b };
+            b.map_rgb(|c| { let v = l.at(c); std::array::from_fn(|i| lerp(c[i], v[i], a)) });
+            b
+        }
         "fx.levels" => {
             let ch = p.i("channel");
             let (ib, iw, g, ob, ow) = (p.f("in_black") / 255., p.f("in_white") / 255., 1. / p.f("gamma").max(0.01), p.f("out_black") / 255., p.f("out_white") / 255.);
@@ -469,6 +501,17 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
                 b.sample(c[0] + dx * q * r, c[1] + dy * q * r)
             })
         }
+        "fx.kaleido" => {
+            let (c, w, r) = (b.to_px(p.v2("center")), TAU / p.f("seg").round().max(2.), p.f("rotation").to_radians());
+            b.gen(|x, y| {
+                let (dx, dy) = (x - c[0], y - c[1]);
+                let (d, a) = (dx.hypot(dy), (dy.atan2(dx) - r).rem_euclid(w));
+                let a = a.min(w - a) + r;
+                // Di luar gambar dipantulkan supaya tidak ada sudut kosong.
+                let m = |v: f32, n: f32| { let t = v.rem_euclid(2. * n); if t > n { 2. * n - t } else { t } };
+                b.sample_clamp(m(c[0] + a.cos() * d, b.w as f32), m(c[1] + a.sin() * d, b.h as f32))
+            })
+        }
         "fx.shake" => {
             let (a, f, r, sd) = (p.f("amp") * s, p.n("freq"), p.f("rot").to_radians(), p.n("seed") as u64);
             let n = |k: u64| noise1(lt * f, hash(sd ^ (k * 977))) as f32;
@@ -664,6 +707,33 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             });
             b
         }
+        "fx.screen" => {
+            let (g, bal, gain) = (p.i("color") == 0, p.f("balance") / 100., p.f("gain") / 100.);
+            let (k0, k1, sh, so, sp, mat) = (p.f("black") / 100., p.f("white") / 100., p.f("shrink") * s, p.f("soften") * s, p.f("spill") / 100., p.i("view") == 1);
+            let (m, o) = if g { (1, 2) } else { (2, 1) };
+            // Selisih kanal layar terhadap dua kanal lain: rambut dan gerak kabur mendapat alpha sebagian.
+            let lim = |c: &Px| { let (hi, lo) = (c[0].max(c[o]), c[0].min(c[o])); lerp(lo, hi, bal) };
+            // Kekuatan layar diukur dari gambar itu sendiri (persentil 98), jadi pencahayaan redup tetap terpotong.
+            let mut d: Vec<f32> = b.px.iter().step_by((b.px.len() / 20_000).max(1)).filter(|q| q[3] > 0.9).map(|q| (q[m] - lim(q)).max(0.)).collect();
+            if d.is_empty() { return b }
+            let i = d.len() * 98 / 100;
+            d.select_nth_unstable_by(i, f32::total_cmp);
+            let full = d[i].max(0.06);
+            let mut a = b.clone();
+            a.map(|_, _, q| { if q[3] <= 0. { return [0.; 4] } let u = unmul(q); let v = 1. - (u[m] - lim(&u)).max(0.) / full * gain; let v = ((v - k0) / (k1 - k0).max(0.01)).clamp(0., 1.); [v; 4] });
+            if sh.abs() > 0.05 { a = spread(&a, sh) }
+            if so > 0.05 { a = gauss(&a, so / 2., so / 2., true) }
+            b.map(|x, y, q| {
+                let k = a.px[y * a.w + x][3];
+                if mat { return [k, k, k, 1.] }
+                let mut u = unmul(q);
+                let l = (u[0] + u[o]) / 2.;
+                if u[m] > l { u[m] = lerp(u[m], l, sp) }
+                let k = q[3] * k;
+                [u[0] * k, u[1] * k, u[2] * k, k]
+            });
+            b
+        }
         "fx.luma" => {
             let (dark, th, so) = (p.i("type") == 0, p.f("threshold") / 255., (p.f("soft") / 255.).max(0.002));
             b.map(|_, _, q| { let m = smooth(th - so / 2., th + so / 2., luma(unmul(q))); mul(q, if dark { m } else { 1. - m }) });
@@ -787,6 +857,75 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
                 let e: Px = std::array::from_fn(|c| (u[c] * 0.6 + v[c] * 0.7) * k);
                 let a = q[3] + (1. - q[3]) * e[3].min(1.);
                 [(q[0] + e[0]).min(1.), (q[1] + e[1]).min(1.), (q[2] + e[2]).min(1.), a]
+            });
+            b
+        }
+        "fx.rays" => {
+            let (c, len, k, th) = (b.to_px(p.v2("center")), (p.f("length") / 100.).clamp(0., 0.99), p.f("intensity"), p.f("threshold") / 100.);
+            let tint = p.b("tint").then(|| p.c("color"));
+            b = { let m = pad_for(len * cx.size[0].max(cx.size[1]) as f32 * s * 0.35).min(700); let n = b.pad(m); n };
+            let c = { let q = b.to_px(p.v2("center")); let _ = c; q };
+            // Dihitung di seperempat resolusi: hasilnya memang lembut.
+            let mut g = b.half().half();
+            g.map(|_, _, q| { let m = smooth(th * 0.8, (th + 0.15).min(1.01), luma(q)); mul(q, m) });
+            let c4 = [c[0] / 4., c[1] / 4.];
+            // Tiga lintasan berantai setara dengan 512 sampel.
+            for i in 0..3 {
+                let src = g.clone();
+                let st = len / 8f32.powi(i + 1);
+                g = src.gen(|x, y| {
+                    let mut a = [0f32; 4];
+                    for j in 0..8 { let z = 1. - st * j as f32; let q = src.sample(c4[0] + (x - c4[0]) * z, c4[1] + (y - c4[1]) * z); for n in 0..4 { a[n] += q[n] / 8. } }
+                    a
+                });
+            }
+            b.map(|x, y, q| {
+                let mut r = mul(g.sample((x as f32 + 0.5) / 4., (y as f32 + 0.5) / 4.), k * 1.6);
+                if let Some(t) = tint { let l = r[0].max(r[1]).max(r[2]); r = [t[0] * l, t[1] * l, t[2] * l, r[3]] }
+                let r = r.map(|v| v.min(1.));
+                std::array::from_fn(|i| q[i] + r[i] - q[i] * r[i])
+            });
+            b
+        }
+        "fx.longshadow" => {
+            let ((ux, uy), len, c, o, fa) = (compass(p.f("angle")), p.f("length") * s, p.c("color"), p.f("opacity") / 100., p.f("fade") / 100.);
+            if len < 1. { return b }
+            b = b.pad(pad_for(len));
+            let src = b.clone();
+            let n = (len as usize).clamp(1, 2000);
+            // Bayangan padat: nilai alpha terbesar sepanjang arah datangnya cahaya.
+            b.map(|x, y, q| {
+                let mut m = 0f32;
+                for i in 1..=n {
+                    let a = src.get((x as f32 - ux * i as f32).round() as i32, (y as f32 - uy * i as f32).round() as i32)[3];
+                    if a > 0. { m = m.max(a * (1. - fa * i as f32 / n as f32)); if a > 0.99 { break } }
+                }
+                over(q, premul(c, m * o))
+            });
+            b
+        }
+        "fx.vhs" => {
+            let (a, bl, no) = (p.f("amount") / 100., p.f("bleed") * s, p.f("noise") / 100.);
+            let fr = cx.comp.frame_of(cx.t) as u64;
+            let sd = hash(fr ^ p.n("seed") as u64 ^ cx.layer.id << 20);
+            let t = lt as f32;
+            let h = cx.size[1] as f32 * s;
+            // Warna beresolusi rendah dan terlambat, terang tetap tajam.
+            let soft = box_blur(&b, bl, 0., 2, true);
+            let src = b.clone();
+            let band = (t * 0.13).fract() * 1.4 - 0.2;
+            b.map(|x, y, q| {
+                let v = y as f32 / h;
+                let jit = noise1((y as f32 / (2. * s)).floor() as f64 * 0.7 + fr as f64 * 9.1, sd) as f32 * 1.6 * s * a;
+                let tear = (-((v - band) / 0.03).powi(2)).exp() * 26. * s * a;
+                let bot = smooth(0.955, 1., v) * (18. * s * a) * (1. + (t * 40.).sin() * 0.3);
+                let dx = jit + tear + bot;
+                let l = src.sample_clamp(x as f32 + 0.5 + dx, y as f32 + 0.5);
+                let c = soft.sample_clamp(x as f32 + 0.5 + dx - bl * 0.6, y as f32 + 0.5);
+                let k = luma(l) - luma(c);
+                let gr = (rnd(sd, (y * 1_000_003 + x / 2) as u64) as f32 - 0.5) * no * 0.6;
+                let al = q[3];
+                std::array::from_fn(|i| if i == 3 { al } else { let v = (c[i] + k) * 0.94 + 0.04 * al + gr * al; lerp(q[i], v.clamp(0., al), a.min(1.)) })
             });
             b
         }
@@ -965,7 +1104,9 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         // ---------- Transisi ----------
         "fx.linwipe" => {
             let (d, f, (ux, uy)) = (p.f("done") / 100., (p.f("feather") * s).max(1.), compass(p.f("angle")));
-            let (c, h) = (b.to_px([cx.size[0] / 2., cx.size[1] / 2.]), (cx.size[0] as f32 * ux.abs() + cx.size[1] as f32 * uy.abs()) * s / 2.);
+            // Pada teks dan shape, sapuan menempuh isi, bukan seluruh kanvas.
+            let vector = matches!(cx.layer.kind, bm_core::LayerKind::Shape | bm_core::LayerKind::Text);
+            let (c, h) = if vector { ([b.w as f32 / 2., b.h as f32 / 2.], (b.w as f32 * ux.abs() + b.h as f32 * uy.abs()) / 2.) } else { (b.to_px([cx.size[0] / 2., cx.size[1] / 2.]), (cx.size[0] as f32 * ux.abs() + cx.size[1] as f32 * uy.abs()) * s / 2.) };
             let e = lerp(-h - f / 2., h + f / 2., d);
             b.map(|x, y, q| mul(q, (((x as f32 + 0.5 - c[0]) * ux + (y as f32 + 0.5 - c[1]) * uy - e) / f + 0.5).clamp(0., 1.)));
             b
@@ -1032,6 +1173,50 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     }
 }
 
+/// Tabel warna 3D dari berkas .cube.
+pub struct Lut {
+    n: usize,
+    lo: [f32; 3],
+    hi: [f32; 3],
+    d: Vec<[f32; 3]>,
+}
+impl Lut {
+    pub fn parse(s: &str) -> Option<Lut> {
+        let (mut n, mut lo, mut hi, mut d) = (0, [0f32; 3], [1f32; 3], vec![]);
+        for l in s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let v3 = |i: usize| -> Option<[f32; 3]> { Some([w.get(i)?.parse().ok()?, w.get(i + 1)?.parse().ok()?, w.get(i + 2)?.parse().ok()?]) };
+            match w[0] {
+                "LUT_3D_SIZE" => n = w.get(1)?.parse().ok().filter(|n| (2..=129).contains(n))?,
+                "LUT_1D_SIZE" => return None,
+                "DOMAIN_MIN" => lo = v3(1)?,
+                "DOMAIN_MAX" => hi = v3(1)?,
+                _ => if let Some(v) = v3(0) { d.push(v) },
+            }
+        }
+        (n > 0 && d.len() == n * n * n && d.iter().flatten().all(|v| v.is_finite())).then_some(Lut { n, lo, hi, d })
+    }
+    pub fn at(&self, c: [f32; 3]) -> [f32; 3] {
+        let m = (self.n - 1) as f32;
+        let p: [f32; 3] = std::array::from_fn(|i| ((c[i] - self.lo[i]) / (self.hi[i] - self.lo[i]).max(1e-6)).clamp(0., 1.) * m);
+        let b = p.map(|v| (v as usize).min(self.n - 2));
+        let f: [f32; 3] = std::array::from_fn(|i| p[i] - b[i] as f32);
+        let mut o = [0f32; 3];
+        for k in 0..8 {
+            let q = [k & 1, k >> 1 & 1, k >> 2];
+            let w: f32 = (0..3).map(|i| if q[i] == 1 { f[i] } else { 1. - f[i] }).product();
+            let v = self.d[(b[0] + q[0]) + self.n * ((b[1] + q[1]) + self.n * (b[2] + q[2]))];
+            for i in 0..3 { o[i] += v[i] * w }
+        }
+        o
+    }
+}
+fn lut3(path: &str) -> Option<std::sync::Arc<Lut>> {
+    use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock}};
+    static C: OnceLock<Mutex<HashMap<String, Option<Arc<Lut>>>>> = OnceLock::new();
+    if path.is_empty() { return None }
+    C.get_or_init(Default::default).lock().unwrap().entry(path.into()).or_insert_with(|| Lut::parse(&std::fs::read_to_string(path).ok()?).map(Arc::new)).clone()
+}
 fn other(cx: &Ctx, p: &Params, key: &str, s: f32) -> Option<std::sync::Arc<Buf>> {
     let l = cx.comp.layer(p.n(key) as u64).filter(|l| l.id != cx.layer.id)?;
     cx.r.layer_content(cx.comp, l, cx.t, s, cx.depth + 1, None)
@@ -1240,4 +1425,18 @@ pub fn fft_mag(x: &[f32]) -> Vec<f32> {
 /// FPS Posterize Time pertama yang aktif.
 pub fn posterize_fps(l: &Layer, p: impl Fn(&Group) -> f64) -> Option<f64> {
     l.effects().find(|e| e.enabled && e.kind == "fx.postime").map(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cube_identity_and_invert() {
+        let mk = |inv: bool| { let mut s = String::from("# uji\nTITLE \"x\"\nLUT_3D_SIZE 3\n"); for b in 0..3 { for g in 0..3 { for r in 0..3 { let v = [r, g, b].map(|v| { let v = v as f32 / 2.; if inv { 1. - v } else { v } }); s += &format!("{} {} {}\n", v[0], v[1], v[2]) } } } Lut::parse(&s).unwrap() };
+        for c in [[0.1, 0.55, 0.9], [0., 1., 0.5]] {
+            let (a, b) = (mk(false).at(c), mk(true).at(c));
+            for i in 0..3 { assert!((a[i] - c[i]).abs() < 1e-5 && (b[i] - 1. + c[i]).abs() < 1e-5) }
+        }
+        assert!(Lut::parse("LUT_3D_SIZE 3\n0 0 0").is_none() && Lut::parse("").is_none());
+    }
 }

@@ -1,6 +1,6 @@
 # Kesetaraan dengan After Effects
 
-Status per 0.1. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 0.3. **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
@@ -11,12 +11,12 @@ Status per 0.1. **Ada** berarti berfungsi, bukan berarti identik.
 | Parenting, track matte alpha/luma, mode blend | Ada | 31 mode |
 | Mask bezier: feather, expansion, mode, animasi path | Ada | Tanpa feather per titik |
 | Shape: rect, elips, polystar, path, fill, gradien, stroke, trim, repeater, wiggle, zig zag, pucker | Ada | Tanpa merge paths dan offset paths |
-| Animator teks per karakter, kata, baris | Ada | Tanpa teks di sepanjang path dan karakter 3D |
+| Animator teks per karakter, kata, baris | Ada | Termasuk teks di sepanjang path; tanpa karakter 3D |
 | 3D: kamera, orbit, cahaya ambient/point/spot/parallel, depth of field | Sebagian | Tanpa bayangan, layer berpotongan, dan model 3D |
 | Motion blur, time remap, stretch, mundur | Ada | Tanpa frame blending dan optical flow |
 | Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
-| Efek | Sebagian | 78 efek dan 6 kontrol; After Effects punya ratusan |
-| Keying | Sebagian | Chroma dan luma key, setingkat dasar |
+| Efek | Sebagian | 85 efek dan 6 kontrol; After Effects punya ratusan |
+| Keying | Sebagian | Green Screen Pro, chroma key, luma key; belum diuji pada banyak rekaman nyata |
 | Pelacakan gerak | Sebagian | Satu titik ke Null; tanpa kamera 3D tracker, stabilizer, planar |
 | Audio: level, pan, spektrum, waveform, audio ke keyframe | Ada | |
 | RAM preview | Ada | Tanpa disk cache |
@@ -26,3 +26,13 @@ Status per 0.1. **Ada** berarti berfungsi, bukan berarti identik.
 | Plugin, skrip ExtendScript, template MOGRT | Belum | |
 | Buka `.aep`, impor layer PSD/AI | Belum | |
 | Manajemen warna ICC/ACES, 32-bit linear | Belum | Hitungan internal sudah f32 |
+
+## Alur yang sengaja dibuat lebih singkat
+
+| Pekerjaan | Di Bernka Motion |
+|---|---|
+| Caption bergaya dari subtitle | Seret berkas SRT/VTT/ASS, pilih gaya |
+| Animasi mengikuti musik | Tandai beat, lalu pasang preset Beat |
+| Satu video ke banyak ukuran | Buat format lain, tiga klik |
+| Ratusan versi dari data | Render dari CSV, tanpa skrip |
+| Memilih preset | Pratinjau bergerak sebelum diterapkan |

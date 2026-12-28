@@ -2,6 +2,7 @@
 //! Menjalankan alur pengguna sungguhan di jendela asli, menyimpan tangkapan layar, lalu keluar.
 use crate::cmds::Cmd;
 use crate::state::*;
+use bm_core::*;
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -53,15 +54,37 @@ impl App {
             3 if ready && t.frames > 5 => snap("2-proyek"),
             4 => { self.add_effect("fx.glow"); self.run(Cmd::NewText, ctx); self.run(Cmd::Graph, ctx); next = true }
             5 if ready && t.frames > 5 => { let n = self.cur().map_or(0, |c| c.layers.len()); t.log.push(format!("{} tambah layer: {n}", if n == 9 { "OK" } else { "GAGAL" })); self.run(Cmd::Undo, ctx); let m = self.cur().map_or(0, |c| c.layers.len()); t.log.push(format!("{} urungkan: {m}", if m == 8 { "OK" } else { "GAGAL" })); next = true }
-            6 => { self.edit_comp("uji", false, |c| c.work = (2., 2.5)); self.toggle_play(); next = true }
-            7 if t.frames > 60 && self.engine.cached(self.frame_key().unwrap_or(crate::engine::FrameKey { rev: 0, comp: 0, frame: 0, res: 0 })).len() >= 15 => { t.log.push("OK putar pratinjau".into()); self.playing = false; next = true }
-            8 => {
+            6 => {
+                // Alur cepat: caption, format lain, template, dan render massal.
+                let cues = caption::parse("1\n00:00:00,500 --> 00:00:04,000\nIni caption otomatis per kata").unwrap_or_default();
+                if let Some(l) = self.cur().map(|c| caption::layer(&cues, c, &Default::default())) { self.add_layer(l); }
+                let n = self.proj.comps().count();
+                self.make_formats(&[(1080, 1920, "Vertikal")]);
+                let v = self.cur().map_or((0, 0), |c| (c.w, c.h));
+                t.log.push(format!("{} format vertikal {}x{}", if v == (1080, 1920) && self.proj.comps().count() == n + 1 { "OK" } else { "GAGAL" }, v.0, v.1));
+                self.set_time(2.9);
+                next = true;
+            }
+            7 if ready && t.frames > 5 => { self.right = RightTab::Library; self.sel.clear(); next = true }
+            8 if t.frames > 150 => snap("4-vertikal"),
+            9 => {
+                self.add_template("kutipan");
+                let r = batch::parse_csv("berkas;Kutipan;Sumber\nsatu;Halo;Budi\ndua;Selamat pagi;Sari").and_then(|c| { let d = t.dir.clone(); self.queue_batch(&c, &d, "x") });
+                t.log.push(match r { Ok(2) => "OK render massal: 2 versi".into(), r => format!("GAGAL render massal: {r:?}") });
+                self.jobs.clear();
+                self.show_queue = false;
+                if let Some(c) = self.tabs.first().copied() { self.open_comp(c) }
+                next = true;
+            }
+            10 => { self.edit_comp("uji", false, |c| c.work = (2., 2.5)); self.toggle_play(); next = true }
+            11 if t.frames > 60 && self.engine.cached(self.frame_key().unwrap_or(crate::engine::FrameKey { rev: 0, comp: 0, frame: 0, res: 0 })).len() >= 15 => { t.log.push("OK putar pratinjau".into()); self.playing = false; next = true }
+            12 => {
                 self.queue();
                 if let Some(j) = self.jobs.last_mut() { j.set.out = t.dir.join("hasil.mp4"); j.set.scale = 0.25 }
                 self.start_jobs(ctx);
                 next = true;
             }
-            9 => match self.jobs.last().map(|j| j.state.lock().unwrap().clone()) {
+            13 => match self.jobs.last().map(|j| j.state.lock().unwrap().clone()) {
                 Some(JobState::Done(_)) => {
                     let r = bm_media::probe(&t.dir.join("hasil.mp4"));
                     t.log.push(match r { Ok(f) if (f.w, f.h) == (480, 270) => format!("OK render MP4 {:.2} dtk", f.dur), r => format!("GAGAL render MP4: {r:?}") });
@@ -70,8 +93,8 @@ impl App {
                 Some(JobState::Failed(e)) => { t.log.push(format!("GAGAL render: {e}")); next = true }
                 _ => {}
             },
-            10 if t.frames > 5 => snap("3-render"),
-            11 => {
+            14 if t.frames > 5 => snap("3-render"),
+            15 => {
                 let bad = t.log.iter().any(|l| l.starts_with("GAGAL"));
                 let s = format!("Bernka Motion {}\ngrafis: {}\n{}\n", env!("CARGO_PKG_VERSION"), self.title_gfx(), t.log.join("\n"));
                 let _ = std::fs::write(t.dir.join("hasil.txt"), &s);

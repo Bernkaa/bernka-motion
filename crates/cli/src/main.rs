@@ -20,11 +20,14 @@ Opsi:
   --work-area        pakai work area komposisi
   --alpha            simpan transparansi (.mov .webm .png)
   --no-audio         tanpa suara
+  --csv BERKAS       render satu video per baris; judul kolom = nama layer,
+                     -o menjadi folder tujuan (tambah --format mp4|mov|webm|gif)
   --list             tampilkan daftar komposisi lalu selesai";
 
 fn go() -> Result<(), String> {
     let mut a = std::env::args().skip(1);
     let (mut file, mut comp, mut out, mut scale, mut q, mut range) = (None, None, None, 1f32, 18, None);
+    let (mut csv, mut fmt): (Option<PathBuf>, String) = (None, "mp4".into());
     let (mut hevc, mut work, mut alpha, mut audio, mut list) = (false, false, false, true, false);
     while let Some(x) = a.next() {
         let mut v = |n: &str| a.next().ok_or(format!("{n} butuh nilai"));
@@ -45,6 +48,8 @@ fn go() -> Result<(), String> {
                 let s = v("--range")?;
                 range = Some(s.split_once(':').and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))).filter(|r| r.1 > r.0).ok_or("--range harus berbentuk A:B")?);
             }
+            "--csv" => csv = Some(PathBuf::from(v("--csv")?)),
+            "--format" => fmt = v("--format")?.trim_start_matches('.').to_lowercase(),
             "--hevc" => hevc = true,
             "--work-area" => work = true,
             "--alpha" => alpha = true,
@@ -68,7 +73,8 @@ fn go() -> Result<(), String> {
         None => p.comps().next().ok_or("Proyek tidak punya komposisi")?,
     };
     let out = out.ok_or("Tujuan belum diberikan (-o)")?;
-    let format = match out.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
+    let ext = if csv.is_some() { fmt } else { out.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase() };
+    let format = match ext.as_str() {
         "mp4" if hevc => Format::Mp4H265,
         "mp4" => Format::Mp4H264,
         "mov" => Format::MovProRes,
@@ -80,6 +86,20 @@ fn go() -> Result<(), String> {
     };
     let range = range.unwrap_or(if work { c.work } else { (0., c.dur) });
     let s = Settings { format, out, scale, quality: q, range, alpha, audio };
+    if let Some(f) = csv {
+        let t = bm_core::batch::parse_csv(&std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?)?;
+        let dir = f.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+        let find = |s: &str| bm_media::probe(&if std::path::Path::new(s).is_file() { PathBuf::from(s) } else { dir.join(s) });
+        // Semua baris diperiksa dulu sebelum render pertama dimulai.
+        let v = t.rows.iter().enumerate().map(|(i, r)| Ok((bm_core::batch::output_name(&t, i, name), bm_core::batch::apply(&p, &t.head, r, &find).map_err(|e| format!("Baris {}: {e}", i + 2))?))).collect::<Result<Vec<_>, String>>()?;
+        let n = v.len();
+        for (i, (o, p)) in v.into_iter().enumerate() {
+            eprintln!("[{}/{n}] {o}.{ext}", i + 1);
+            let s = Settings { out: s.out.join(format!("{o}.{ext}")), ..s.clone() };
+            render(&p, &MediaStore::default(), id, &s, &Progress::default())?;
+        }
+        return Ok(());
+    }
     let (pr, media, t) = (Progress::default(), MediaStore::default(), std::time::Instant::now());
     eprintln!("Merender '{name}' → {}", s.out.display());
     std::thread::scope(|sc| {

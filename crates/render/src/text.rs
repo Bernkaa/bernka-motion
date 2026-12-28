@@ -182,7 +182,48 @@ pub fn render(tp: &Params, animators: Option<&bm_core::Group>, scale: f32) -> Op
     let al = tp.i("align");
     let (fill, sc, sw) = (tp.c("fill"), tp.c("stroke"), tp.f("stroke_width"));
     let (fill_on, base) = (tp.b("fill_on"), tp.f("baseline"));
+    // Lintasan dari mask pertama: panjang kumulatif untuk menaruh huruf merata.
+    let track_path = tp.b("on_path").then(|| tp.layer.masks().next()).flatten().and_then(|m| match (Params { group: m, ..*tp }).get("path") {
+        bm_core::Value::Path(p) if p.pts.len() > 1 => {
+            let mut q = p.flatten(40);
+            if p.closed { q.push(q[0]) }
+            let mut c = vec![0f64];
+            for w in q.windows(2) { c.push(c[c.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])) }
+            (c[c.len() - 1] > 1.).then_some((q, c, p.closed))
+        }
+        _ => None,
+    });
+    let poff = tp.n("path_offset") / 100.;
+    let along = |d: f64| -> ([f32; 2], f32, bool) {
+        let Some((q, c, closed)) = &track_path else { return ([0.; 2], 0., true) };
+        let len = c[c.len() - 1];
+        let (e, ok) = if *closed { (d.rem_euclid(len), true) } else { (d.clamp(0., len), (0. ..=len).contains(&d)) };
+        let i = c.partition_point(|v| *v < e).clamp(1, c.len() - 1);
+        let f = (e - c[i - 1]) / (c[i] - c[i - 1]).max(1e-9);
+        let (a, b) = (q[i - 1], q[i]);
+        ([(a[0] + (b[0] - a[0]) * f) as f32, (a[1] + (b[1] - a[1]) * f) as f32], (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees() as f32, ok)
+    };
     let mut plain: Vec<Draw> = vec![];
+    if tp.b("box_on") && track_path.is_none() {
+        // Satu kotak per baris; tinggi mengikuti metrik font supaya tidak melompat saat teks berganti.
+        let (up, dn) = (face.ascender() as f32 * k * 0.86, -face.descender() as f32 * k * 0.8);
+        let (pad, rd) = (tp.f("box_pad"), tp.f("box_round"));
+        // Sebelum huruf pertama terlihat, kotaknya ikut tersembunyi.
+        let show = |l: usize| gl.iter().enumerate().filter(|(_, g)| g.line == l && !g.space).map(|(i, _)| anims.iter().fold(1f32, |o, a| o * (1. + (a.p.f("opacity") / 100. - 1.) * weight(a, i)).clamp(0., 1.))).fold(0., f32::max);
+        for (l, w) in width.iter().enumerate().filter(|w| *w.1 > 0.) {
+            let x = match al { 0 => 0., 1 => -w / 2., _ => -w };
+            let y = l as f32 * lead - base;
+            let (x0, y0, w, h) = ((x - pad) as f64, (y - up - pad * 0.6) as f64, (w + pad * 2.) as f64, (up + dn + pad * 1.2) as f64);
+            let r = (rd as f64).min(w / 2.).min(h / 2.);
+            let e = r * bm_core::value::KAPPA;
+            let q = |x, y, i: [f64; 2], o: [f64; 2]| bm_core::BPt { p: [x, y], i, o };
+            let z = [0.; 2];
+            let b = bm_core::BPath { closed: true, pts: vec![q(x0 + r, y0, [-e, 0.], z), q(x0 + w - r, y0, z, [e, 0.]), q(x0 + w, y0 + r, [0., -e], z), q(x0 + w, y0 + h - r, z, [0., e]), q(x0 + w - r, y0 + h, [e, 0.], z), q(x0 + r, y0 + h, z, [-e, 0.]), q(x0, y0 + h - r, [0., e], z), q(x0, y0 + r, z, [0., -e])] };
+            if let Some(path) = crate::vector::to_skia(&[b]) {
+                plain.push(Draw { path, rule: FillRule::Winding, t: Transform::identity(), paint: Paint::Solid(tp.c("box_color")), opacity: show(l) });
+            }
+        }
+    }
     let mut soft: Vec<(Vec<Draw>, f32)> = vec![];
     for (i, g) in gl.iter().enumerate() {
         let Some(path) = &g.path else { continue };
@@ -210,6 +251,14 @@ pub fn render(tp: &Params, animators: Option<&bm_core::Group>, scale: f32) -> Op
         }
         let cx = (g.adv - track) / 2.;
         let t = Transform::from_translate(-cx, 0.).post_scale(s[0], s[1]).post_concat(Transform::from_rotate(r)).post_translate(cx + pos[0], pos[1]);
+        let t = if track_path.is_some() {
+            let len = track_path.as_ref().map_or(0., |p| p.1[p.1.len() - 1]);
+            // Rata tengah berpusat di awal lintasan (puncak elips) untuk path tertutup, di tengah untuk garis.
+            let start = match (al, track_path.as_ref().is_some_and(|p| p.2)) { (1, false) => 0.5, (2, false) => 1., _ => 0. } + poff;
+            let (o, ang, ok) = along(start * len + (g.x + shift + cx) as f64);
+            if !ok { continue }
+            Transform::from_translate(-cx, 0.).post_scale(s[0], s[1]).post_concat(Transform::from_rotate(r)).post_translate(pos[0] - g.x - shift, pos[1]).post_concat(Transform::from_rotate(ang)).post_translate(o[0], o[1])
+        } else { t };
         let mut d = vec![];
         if sw > 0. {
             if let Some(q) = stroke(path, &Stroke { width: sw, line_join: LineJoin::Round, ..Default::default() }) {

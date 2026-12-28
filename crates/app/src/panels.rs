@@ -185,7 +185,7 @@ impl App {
         ui.label(RichText::new(&l.name).strong());
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if l.effects().next().is_none() {
-                ui.label(RichText::new("Belum ada efek. Klik + pada efek di tab Efek & Preset.").color(MUTED));
+                ui.label(RichText::new("Belum ada efek. Klik + pada efek di tab Pustaka.").color(MUTED));
             }
             for g in l.effects() {
                 self.group_box(ui, &p, c, l, g);
@@ -254,7 +254,7 @@ impl App {
     pub fn right_panel(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.right, RightTab::Props, "Properti");
-            ui.selectable_value(&mut self.right, RightTab::Library, "Efek & Preset");
+            ui.selectable_value(&mut self.right, RightTab::Library, "Pustaka");
         });
         ui.separator();
         match self.right {
@@ -395,30 +395,54 @@ impl App {
         let q = self.search.to_lowercase();
         let usable = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
         if !usable { ui.label(RichText::new("Pilih layer dulu, lalu klik + pada efek atau preset.").color(MUTED)); }
-        // Benar bila tombol + diklik atau barisnya diklik dua kali.
-        let row = |ui: &mut Ui, n: &str| -> bool {
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::click());
+        // Baris dengan pratinjau; benar bila tombol + diklik atau barisnya diklik dua kali.
+        fn row(ui: &mut Ui, th: &mut crate::thumbs::Thumbs, usable: bool, id: &str, n: &str) -> bool {
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, usable, n));
+            if !ui.is_rect_visible(r) { return false }
             let b = Rect::from_min_max(egui::pos2(r.right() - 28., r.top()), r.max);
             let br = ui.interact(b, resp.id.with("+"), Sense::click()).on_hover_text("Tambahkan ke layer terpilih");
             let hot = resp.hovered() || br.hovered();
             if hot { ui.painter().rect_filled(r, 4., RAISED); }
-            ui.painter_at(r).text(r.left_center() + vec2(8., 0.), Align2::LEFT_CENTER, n, sans(13.), if usable { TEXT } else { MUTED });
+            let t = Rect::from_min_size(r.min + vec2(3., 3.), vec2(64., 36.));
+            th.paint(ui, id, t, hot);
+            ui.painter_at(Rect::from_min_max(r.min, b.left_bottom())).text(egui::pos2(t.right() + 8., r.center().y), Align2::LEFT_CENTER, n, sans(13.), if usable { TEXT } else { MUTED });
             ui.painter().text(b.center(), Align2::CENTER_CENTER, ic::PLUS_CIRCLE, sans(16.), if br.hovered() && usable { EMBER } else if hot { MUTED } else { LINE });
             br.clicked() || resp.double_clicked()
-        };
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let force = if q.is_empty() { None } else { Some(true) };
+            let tp: Vec<_> = templates::TEMPLATES.iter().filter(|t| format!("template {} {}", t.1, t.2).to_lowercase().contains(&q)).collect();
+            let mut pick = None;
+            if !tp.is_empty() {
+                egui::CollapsingHeader::new("Template").open(force).default_open(true).show(ui, |ui| {
+                    let w = ((ui.available_width() - 8.) / 2.).floor();
+                    for c in tp.chunks(2) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.;
+                            for (id, n, d, _) in c {
+                                let (r, resp) = ui.allocate_exact_size(vec2(w, w * 0.5625 + 24.), Sense::click());
+                                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Template {n}")));
+                                let img = Rect::from_min_size(r.min, vec2(w, w * 0.5625));
+                                self.thumbs.paint(ui, &format!("t:{id}"), img, resp.hovered());
+                                if resp.hovered() || resp.has_focus() { ui.painter().rect_stroke(img, 4., Stroke::new(1.5f32, EMBER)); }
+                                ui.painter_at(r).text(r.left_bottom() + vec2(2., -10.), Align2::LEFT_CENTER, n, sans(12.), TEXT);
+                                if resp.on_hover_text(format!("{d}. Klik untuk memakai; ukurannya mengikuti komposisi yang terbuka.")).clicked() { pick = Some(*id) }
+                            }
+                        });
+                    }
+                });
+            }
+            if let Some(id) = pick { self.add_template(id) }
             let pr: Vec<_> = ops::PRESETS.iter().filter(|p| p.1.to_lowercase().contains(&q)).collect();
             if !pr.is_empty() {
-                egui::CollapsingHeader::new("Preset animasi").open(force).default_open(true).show(ui, |ui| for (id, n, text) in pr {
-                    let r = row(ui, &if *text { format!("Teks: {n}") } else { n.to_string() });
-                    if r {
+                egui::CollapsingHeader::new(format!("Preset animasi ({})", pr.len())).id_salt("pr").open(force).show(ui, |ui| for (id, n, text) in pr {
+                    if row(ui, &mut self.thumbs, usable, &format!("p:{id}"), &if *text { format!("Teks: {n}") } else { n.to_string() }) {
                         let (ids, t, s) = (self.sel.clone(), self.time, self.size());
                         if ids.is_empty() { self.err("Pilih layer dulu"); return }
                         let mut ok = false;
                         self.edit_layers(&format!("Preset {n}"), false, &ids, |l| ok |= ops::apply_preset(l, id, t, s));
-                        if ok { self.say(format!("{n} diterapkan")) } else { self.err("Preset ini khusus layer teks") }
+                        if !ok { self.err("Preset ini khusus layer teks") } else if id.starts_with("beat") && self.cur().is_some_and(|c| c.markers.is_empty()) { self.err("Preset terpasang. Jalankan Animasi > Tandai beat musik supaya bergerak mengikuti lagu.") } else { self.say(format!("{n} diterapkan")) }
                     }
                 });
             }
@@ -426,7 +450,7 @@ impl App {
                 let v: Vec<_> = effects().filter(|e| e.cat == *cat && (e.label.to_lowercase().contains(&q) || cat.to_lowercase().contains(&q))).collect();
                 if v.is_empty() { continue }
                 egui::CollapsingHeader::new(*cat).open(force).show(ui, |ui| for e in v {
-                    if row(ui, e.label) { self.add_effect(e.kind) }
+                    if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label) { self.add_effect(e.kind) }
                 });
             }
         });

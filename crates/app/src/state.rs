@@ -79,6 +79,8 @@ pub enum JobState {
     Failed(String),
 }
 pub struct Job {
+    /// Proyek khusus versi ini (render massal); kosong = proyek yang sedang dibuka.
+    pub proj: Option<Arc<Project>>,
     pub comp: u64,
     pub name: String,
     pub set: export::Settings,
@@ -105,6 +107,10 @@ pub enum Dialog {
     Recover(PathBuf),
     About,
     Keys,
+    Caption { cues: Vec<bm_core::caption::Cue>, opt: bm_core::caption::Options },
+    Reformat { pick: [bool; 4] },
+    BeatCut { every: usize },
+    Batch { table: Arc<bm_core::batch::Table>, dir: PathBuf, name: String },
 }
 #[derive(Clone)]
 pub enum After {
@@ -117,6 +123,7 @@ pub enum Msg {
     Import(Vec<Result<(String, Footage), String>>, Option<u64>),
     Tracked { comp: u64, layer: u64, pts: Vec<(f64, [f64; 2])>, lost: bool },
     AudioKeys { comp: u64, name: String, keys: Vec<(f64, f64)> },
+    Beats { comp: u64, found: Option<(f64, Vec<f64>)> },
     Audio { rev: u64, comp: u64, data: Vec<[f32; 2]> },
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -172,6 +179,7 @@ pub struct App {
     pub last_autosave: f64,
     pub focus_text: bool,
     pub force_close: bool,
+    pub thumbs: crate::thumbs::Thumbs,
     pub title: String,
     pub bounds: std::collections::HashMap<u64, (u64, i64, Option<[f64; 4]>)>,
 }
@@ -188,7 +196,7 @@ impl App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, force_close: false, title: String::new(), bounds: Default::default(),
+            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), title: String::new(), bounds: Default::default(),
         };
         let auto = autosave_path();
         if let Some(p) = open {
@@ -466,6 +474,20 @@ impl App {
                     });
                     self.say("Amplitudo audio tersimpan di Slider Control layer Null baru");
                 }
+                Msg::Beats { comp, found } => match found {
+                    Some((bpm, t)) => {
+                        let n = t.len();
+                        self.edit("Tandai beat", false, |p| if let Some(c) = p.comp_mut(comp) {
+                            // Marker tanpa catatan dianggap hasil deteksi sebelumnya.
+                            c.markers.retain(|m| !m.text.is_empty());
+                            let d = c.dur;
+                            c.markers.extend(t.into_iter().filter(|t| *t < d).map(|t| Marker { t, text: String::new() }));
+                            c.markers.sort_by(|a, b| a.t.total_cmp(&b.t));
+                        });
+                        self.say(format!("{n} beat ditandai, sekitar {bpm:.0} BPM. Pakai preset \"Beat\" atau Animasi > Susun klip mengikuti beat."));
+                    }
+                    None => self.err("Beat tidak ditemukan. Pastikan komposisi ini memuat musik dengan ketukan yang jelas."),
+                },
                 Msg::Audio { rev, comp, data } => {
                     if self.audio_key == Some((rev, comp)) {
                         *self.audio.sh.data.lock().unwrap() = Arc::new(data);
@@ -567,6 +589,103 @@ impl App {
         }
     }
 
+    // ---------- Alur cepat ----------
+    /// Kotak isi layer dalam keadaan utuh, tanpa animator dan efek.
+    fn rest_bounds(&self, p: &Project, c: &Comp, l: &Layer) -> Option<[f64; 4]> {
+        if !matches!(l.kind, LayerKind::Shape | LayerKind::Text) {
+            let s = p.layer_size(c, l);
+            return l.is_visual().then_some([0., 0., s[0], s[1]]);
+        }
+        let mut l = l.clone();
+        if let Some(g) = l.root.child_mut("animators") { g.items.clear() }
+        let r = bm_render::Renderer::new(p, &bm_render::NoMedia, &self.engine.content);
+        // Caption kosong di sela ucapan: cari saat ada isinya.
+        [0.5, 0.35, 0.65, 0.2, 0.8, 0.1].iter().find_map(|f| r.layer_content(c, &l, l.tin + (l.tout - l.tin) * f, 0.5, 0, Some(0))).map(|b| {
+            let s = b.scale as f64;
+            [b.ox as f64 / s, b.oy as f64 / s, (b.ox as f64 + b.w as f64) / s, (b.oy as f64 + b.h as f64) / s]
+        })
+    }
+    pub fn make_formats(&mut self, list: &[(u32, u32, &str)]) {
+        let Some(cid) = self.comp else { return };
+        let p = self.proj.clone();
+        let Some(c) = p.comp(cid) else { return };
+        let name = p.item(cid).map_or(String::new(), |i| i.name.clone());
+        let _ = c;
+        let b: std::collections::HashMap<u64, [f64; 4]> = bm_render::dependencies(&p, cid).iter().filter_map(|i| p.comp(*i)).flat_map(|c| c.layers.iter().map(move |l| (c, l))).filter_map(|(c, l)| Some((l.id, self.rest_bounds(&p, c, l)?))).collect();
+        let mut made = vec![];
+        self.edit("Buat format lain", false, |p| for (w, h, n) in list {
+            made.extend(bm_core::reformat::reformat(p, cid, *w, *h, &format!("{name} {n}"), &|l| b.get(&l.id).copied()));
+        });
+        for m in &made { if !self.tabs.contains(m) { self.tabs.push(*m) } }
+        if let Some(f) = made.first() { self.open_comp(*f) }
+        self.say(format!("{} format baru dibuat. Periksa tata letaknya, lalu render.", made.len()));
+    }
+    pub fn find_beats(&mut self) {
+        let Some(cid) = self.comp else { return };
+        if !export::has_audio(&self.proj, cid) { return self.err("Masukkan musik ke komposisi ini dulu") }
+        let (p, e, tx) = (self.proj.clone(), self.engine.clone(), self.tx.clone());
+        self.pending += 1;
+        self.say("Mencari beat...");
+        std::thread::spawn(move || {
+            let d = p.comp(cid).map_or(0., |c| c.dur);
+            let a = bm_render::Renderer::new(&p, &e.media, &e.content).audio(cid, 0., (d * 44_100.) as usize, 44_100);
+            let _ = tx.send(Msg::Beats { comp: cid, found: bm_render::beat::detect(&a, 44_100).map(|b| (b.bpm, b.times)) });
+        });
+    }
+    /// Jejerkan layer terpilih, masing-masing sepanjang `every` beat.
+    pub fn cut_to_beats(&mut self, every: usize) {
+        let ids = self.sel.clone();
+        let Some(m) = self.cur().map(|c| c.markers.iter().map(|m| c.snap(m.t)).collect::<Vec<_>>()) else { return };
+        let mut n = 0;
+        self.edit_comp("Susun mengikuti beat", false, |c| for (i, id) in ids.iter().enumerate() {
+            let (Some(a), end) = (m.get(i * every).copied(), m.get((i + 1) * every).copied().unwrap_or(c.dur)) else { break };
+            // Klip pertama dimulai dari awal supaya tidak ada layar kosong sebelum beat pertama.
+            let a = if i == 0 { 0. } else { a };
+            if let Some(l) = c.layer_mut(*id).filter(|_| end > a) { l.shift(a - l.tin); l.tout = end; n += 1 }
+        });
+        self.say(format!("{n} klip disusun, ganti gambar tiap {every} beat"));
+    }
+    pub fn add_template(&mut self, id: &str) {
+        let Some(t) = templates::TEMPLATES.iter().find(|t| t.0 == id) else { return };
+        let (w, h, fps) = self.cur().map_or((1080, 1920, 30.), |c| (c.w, c.h, c.fps));
+        let audio = |i: &u64| self.proj.footage(*i).filter(|f| f.has_audio).map(|f| (*i, f.dur));
+        let music = if t.3 { self.items.iter().find_map(audio).or_else(|| self.proj.items.iter().find_map(|i| audio(&i.id))) } else { None };
+        let Some(c) = templates::build(id, w, h, fps, music) else { return };
+        let (d, inside) = (c.dur, id == "lower" && self.comp.is_some());
+        let mut n = 0;
+        self.edit(&format!("Template {}", t.1), false, |p| n = p.add(t.1, ItemKind::Comp(c), None));
+        if inside {
+            // Nama narasumber dipasang di atas video yang sedang dikerjakan.
+            self.insert_item(n);
+            return self.say("Nama Narasumber ditambahkan. Klik dua kali layernya untuk mengganti teks.");
+        }
+        self.open_comp(n);
+        let _ = d;
+        if t.3 && music.is_none() { self.err("Impor sebuah lagu, masukkan ke komposisi ini, lalu pilih lagu itu di efek Audio Spectrum") } else { self.say(format!("{} siap. Klik teksnya di timeline untuk mengganti isinya.", t.1)) }
+    }
+    pub fn queue_batch(&mut self, table: &batch::Table, dir: &std::path::Path, name: &str) -> Result<usize, String> {
+        let (Some(cid), Some(work)) = (self.comp, self.cur().map(|c| c.work)) else { return Err("Buka komposisi dulu".into()) };
+        let base = self.path.as_ref().and_then(|p| p.parent()).map(|p| p.to_path_buf());
+        let find = |s: &str| {
+            let p = std::path::Path::new(s);
+            // Jalur relatif dicari dari folder CSV, lalu folder proyek.
+            let c = [Some(p.to_path_buf()), Some(dir.join(p)), base.as_ref().map(|b| b.join(p))];
+            bm_media::probe(c.iter().flatten().find(|p| p.is_file()).ok_or(format!("berkas {s} tidak ditemukan"))?)
+        };
+        let format = if bm_media::ffmpeg::available() { export::Format::Mp4H264 } else { export::Format::Gif };
+        let mut v = vec![];
+        for (i, r) in table.rows.iter().enumerate() {
+            let p = batch::apply(&self.proj, &table.head, r, &find).map_err(|e| format!("Baris {}: {e}", i + 2))?;
+            let n = batch::output_name(table, i, name);
+            let set = export::Settings { format, out: dir.join("hasil").join(format!("{n}.{}", format.ext())), scale: 1., quality: 18, range: work, alpha: false, audio: true };
+            v.push(Job { proj: Some(Arc::new(p)), comp: cid, name: n, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
+        }
+        let n = v.len();
+        self.jobs.extend(v);
+        self.show_queue = true;
+        Ok(n)
+    }
+
     // ---------- Antrean render ----------
     pub fn queue(&mut self) {
         let (Some(id), Some(c)) = (self.comp, self.cur()) else { return self.err("Buka komposisi yang ingin dirender") };
@@ -575,7 +694,7 @@ impl App {
         let dir = self.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())).or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)).unwrap_or_default();
         let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
         let set = export::Settings { format, out: dir.join(format!("{safe}.{}", format.ext())), scale: 1., quality: 18, range: c.work, alpha: false, audio: true };
-        self.jobs.push(Job { comp: id, name, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
+        self.jobs.push(Job { proj: None, comp: id, name, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
         self.show_queue = true;
     }
     pub fn start_jobs(&mut self, ctx: &egui::Context) {
@@ -586,19 +705,20 @@ impl App {
         let proj = self.proj.clone();
         let list: Vec<_> = self.jobs.iter().filter(|j| *j.state.lock().unwrap() == JobState::Waiting).map(|j| {
             let mut s = j.set.clone();
+            let proj = j.proj.clone().unwrap_or(proj.clone());
             if !j.work {
                 s.range = (0., proj.comp(j.comp).map_or(0., |c| c.dur));
             } else if let Some(c) = proj.comp(j.comp) {
                 s.range = c.work;
             }
-            (j.comp, s, j.state.clone(), j.prog.clone())
+            (j.comp, s, j.state.clone(), j.prog.clone(), proj)
         }).collect();
         if let Some(f) = list.first() {
             *f.2.lock().unwrap() = JobState::Running;
         }
         let ctx = ctx.clone();
         std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
-            for (id, s, st, pr) in list {
+            for (id, s, st, pr, proj) in list {
                 *st.lock().unwrap() = JobState::Running;
                 let t = std::time::Instant::now();
                 let m = bm_media::MediaStore::default();

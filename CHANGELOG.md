@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## 0.3.0 (29 Desember 2026)
+Fokus: konten pendek yang selesai lebih cepat.
+
+- Caption otomatis dari SRT, VTT, atau ASS dengan empat gaya, termasuk sorotan per kata
+- Tandai beat musik, preset yang bergerak mengikuti beat, dan susun klip mengikuti beat
+- Buat format lain: satu komposisi ditata ulang ke 9:16, 4:5, 1:1, dan 16:9
+- Render banyak versi dari CSV, di aplikasi maupun `bernka-render --csv`
+- Pustaka baru dengan 10 template dan pratinjau bergerak; preset menjadi 63
+- 7 efek baru: Bokeh Blur, Apply LUT, Green Screen Pro, Light Rays, Long Shadow, Kaleidoscope, Tape Look
+- Teks mengikuti lintasan dan kotak latar teks
+- Perbaikan: titik efek pada teks dan shape sekarang berpusat di isinya
+
 ## 0.2.0 (28 Desember 2026)
 - Windows 10 dan 11: tampilan memakai DirectX 12, dengan cadangan perangkat lunak lalu OpenGL
 - Tajam di layar 125% sampai 200%, jalur panjang, dan nama berkas UTF-8

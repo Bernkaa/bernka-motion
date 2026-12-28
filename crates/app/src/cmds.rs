@@ -28,6 +28,7 @@ cmds! {
     Import, "Berkas", "Impor berkas...", k(C, Key::I);
     ImportSeq, "Berkas", "Impor urutan gambar...", k(CS, Key::I);
     NewFolder, "Berkas", "Folder baru di Project", None;
+    Subtitle, "Berkas", "Impor subtitle jadi caption...", k(CA, Key::I);
     Relink, "Berkas", "Cari media yang hilang...", None;
     Prefs, "Berkas", "Pengaturan...", k(C, Key::Comma);
     Quit, "Berkas", "Keluar", k(C, Key::Q);
@@ -41,6 +42,9 @@ cmds! {
     Palette, "Edit", "Palet perintah...", k(CS, Key::P);
     NewComp, "Komposisi", "Komposisi baru...", k(C, Key::N);
     CompSettings, "Komposisi", "Pengaturan komposisi...", k(C, Key::K);
+    Formats, "Komposisi", "Buat format lain (TikTok, feed, lebar)...", k(CA, Key::K);
+    BatchCsv, "Komposisi", "Render banyak versi dari CSV...", None;
+    SampleCsv, "Komposisi", "Simpan contoh CSV...", None;
     TrimComp, "Komposisi", "Potong komposisi ke work area", None;
     CompMarker, "Komposisi", "Tambah marker komposisi", None;
     Queue, "Komposisi", "Tambahkan ke Render Queue", k(C, Key::M);
@@ -77,6 +81,8 @@ cmds! {
     KeysLeft, "Animasi", "Geser keyframe 1 frame ke kiri", k(A, Key::ArrowLeft);
     KeysRight, "Animasi", "Geser keyframe 1 frame ke kanan", k(A, Key::ArrowRight);
     TrackMotion, "Animasi", "Lacak gerak (klik titik)", None;
+    Beats, "Animasi", "Tandai beat musik", k(CA, Key::B);
+    BeatCut, "Animasi", "Susun klip mengikuti beat...", None;
     AudioKeys, "Animasi", "Ubah audio menjadi keyframe", None;
     KeyPos, "Animasi", "Keyframe posisi", k(A, Key::P);
     KeyScale, "Animasi", "Keyframe skala", k(A, Key::S);
@@ -127,7 +133,7 @@ cmds! {
 }
 pub const MENUS: &[&str] = &["Berkas", "Edit", "Komposisi", "Layer", "Animasi", "Tampilan", "Bantuan"];
 /// Pemisah digambar sebelum perintah ini.
-const SEP: &[Cmd] = &[Cmd::Import, Cmd::Prefs, Cmd::SelectAll, Cmd::Palette, Cmd::Queue, Cmd::Precompose, Cmd::CenterAnchor, Cmd::TrimIn, Cmd::Up, Cmd::KeysLeft, Cmd::TrackMotion, Cmd::KeyPos, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WorkIn, Cmd::ShowP, Cmd::Graph];
+const SEP: &[Cmd] = &[Cmd::Import, Cmd::Prefs, Cmd::SelectAll, Cmd::Palette, Cmd::Queue, Cmd::Precompose, Cmd::Formats, Cmd::Beats, Cmd::CenterAnchor, Cmd::TrimIn, Cmd::Up, Cmd::KeysLeft, Cmd::TrackMotion, Cmd::KeyPos, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WorkIn, Cmd::ShowP, Cmd::Graph];
 
 pub fn shortcut(c: Cmd, ctx: &egui::Context) -> String {
     ALL.iter().find(|x| x.0 == c).and_then(|x| x.3).map(|s| ctx.format_shortcut(&s)).unwrap_or_default()
@@ -154,7 +160,7 @@ impl App {
             Redo => self.hist.redo_label().is_some(),
             New | Open | Save | SaveAs | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About => true,
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
-            Precompose | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
+            Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
             EasyEase | EaseIn | EaseOut | Hold | LinearKeys | KeysLeft | KeysRight => !self.keys.is_empty(),
             _ => self.comp.is_some(),
         }
@@ -309,6 +315,20 @@ impl App {
                 self.edit("Cari media", false, |p| n = bm_media::relink(p, &d));
                 self.engine.clear();
                 self.say(if n > 0 { format!("{n} media ditemukan kembali") } else { "Tidak ada media hilang yang cocok di folder itu".into() });
+            },
+            Subtitle => if self.comp.is_none() { self.err("Buat komposisi dulu (Ctrl+N)") } else if let Some(f) = rfd::FileDialog::new().add_filter("Subtitle", &["srt", "vtt", "ass", "ssa"]).pick_file() { self.load_subtitle(&f) },
+            Formats => self.dialog = Some(Dialog::Reformat { pick: self.cur().map_or([true; 4], |c| FORMATS.map(|f| (f.0, f.1) != (c.w, c.h) && f.3)) }),
+            Beats => self.find_beats(),
+            BeatCut => if self.sel.len() < 2 { self.err("Pilih beberapa klip dulu, sesuai urutan tampilnya") } else if self.cur().is_some_and(|c| c.markers.len() < 2) { self.err("Tandai beat dulu lewat Animasi > Tandai beat musik") } else { self.dialog = Some(Dialog::BeatCut { every: 2 }) },
+            BatchCsv => if let Some(f) = rfd::FileDialog::new().add_filter("CSV", &["csv", "txt"]).pick_file() {
+                match std::fs::read(&f).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b).map_err(|_| "Simpan CSV sebagai UTF-8 dulu (di Excel: CSV UTF-8)".into())).and_then(|s| batch::parse_csv(&s)) {
+                    Ok(t) => self.dialog = Some(Dialog::Batch { table: std::sync::Arc::new(t), dir: f.parent().map(|p| p.to_path_buf()).unwrap_or_default(), name: self.comp.and_then(|c| self.proj.item(c)).map_or("Video".into(), |i| i.name.clone()) }),
+                    Err(e) => self.err(e),
+                }
+            },
+            SampleCsv => if let Some(f) = rfd::FileDialog::new().set_file_name("data.csv").add_filter("CSV", &["csv"]).save_file() {
+                let s = self.cur().map(|c| batch::sample_csv(&self.proj, c)).unwrap_or_default();
+                match std::fs::write(&f, s) { Ok(()) => self.say("Contoh CSV disimpan. Isi satu baris untuk tiap versi video."), Err(e) => self.err(format!("CSV tidak bisa disimpan: {e}")) }
             },
             Prefs => self.dialog = Some(Dialog::Prefs),
             Undo | Redo => {
@@ -503,6 +523,13 @@ impl App {
             About => self.dialog = Some(Dialog::About),
         }
     }
+    pub fn load_subtitle(&mut self, f: &std::path::Path) {
+        // Subtitle lama sering bukan UTF-8; huruf yang tidak dikenal diganti, bukan ditolak.
+        match std::fs::read(f).map_err(|e| e.to_string()).and_then(|b| caption::parse(&String::from_utf8_lossy(&b))) {
+            Ok(cues) => self.dialog = Some(Dialog::Caption { cues, opt: Default::default() }),
+            Err(e) => self.err(e),
+        }
+    }
     pub fn set_tool(&mut self, t: Tool) {
         self.tool = t;
         self.view.pen = None;
@@ -559,3 +586,5 @@ impl App {
     }
 }
 use bm_core::Key as Key_;
+/// lebar, tinggi, nama, dipilih dari awal
+pub const FORMATS: [(u32, u32, &str, bool); 4] = [(1080, 1920, "Vertikal 9:16", true), (1080, 1350, "Feed 4:5", true), (1080, 1080, "Persegi 1:1", true), (1920, 1080, "Lebar 16:9", true)];

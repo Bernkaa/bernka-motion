@@ -94,6 +94,89 @@ impl App {
                     }
                 }
             }
+            Dialog::Caption { cues, opt } => {
+                let mut ok = false;
+                keep &= window(ctx, "Caption dari subtitle", 420., |ui| {
+                    ui.label(format!("{} baris terbaca, mulai {:.1} dtk. Waktu tiap kata diperkirakan dari panjangnya.", cues.len(), cues[0].a));
+                    ui.add_space(6.);
+                    for (i, (n, d)) in caption::STYLES.iter().enumerate() {
+                        ui.radio_value(&mut opt.style, i, *n);
+                        ui.indent(i, |ui| ui.label(RichText::new(*d).small().color(MUTED)));
+                    }
+                    ui.add_space(6.);
+                    egui::Grid::new("cap").num_columns(2).spacing([14., 8.]).show(ui, |ui| {
+                        if opt.style != 3 {
+                            ui.label("Kata per tampilan");
+                            ui.add(egui::DragValue::new(&mut opt.words).range(0..=12).custom_formatter(|v, _| if v == 0. { "Ikuti baris".into() } else { format!("{v}") }));
+                            ui.end_row();
+                            ui.label("Posisi");
+                            ui.horizontal(|ui| for (y, n) in [(0.2, "Atas"), (0.5, "Tengah"), (0.72, "Bawah")] { if ui.selectable_label((opt.y - y).abs() < 0.01, n).clicked() { opt.y = y } });
+                            ui.end_row();
+                        }
+                        ui.label("Warna sorot");
+                        if let Some(c) = crate::widgets::color_edit(ui, opt.color) { opt.color = c }
+                        ui.end_row();
+                    });
+                    ui.add_space(8.);
+                    ok = ui.add(primary("Buat caption")).clicked() || enter;
+                });
+                if ok {
+                    if let Some(l) = self.cur().map(|c| caption::layer(cues, c, opt)) {
+                        self.sel.clear();
+                        self.add_layer(l);
+                        self.seek(cues[0].a + 0.2);
+                        self.say("Caption jadi satu layer teks. Font, warna, dan waktunya tetap bisa diubah.");
+                    }
+                    keep = false;
+                }
+            }
+            Dialog::Reformat { pick } => {
+                let mut ok = false;
+                keep &= window(ctx, "Buat format lain", 380., |ui| {
+                    ui.label("Isi komposisi ini disalin dan ditata ulang ke ukuran baru. Komposisi asli tidak berubah.");
+                    ui.add_space(6.);
+                    for (p, f) in pick.iter_mut().zip(cmds::FORMATS) { ui.checkbox(p, format!("{}  ({} x {})", f.2, f.0, f.1)); }
+                    ui.add_space(4.);
+                    ui.label(RichText::new("Animasi yang memakai angka posisi di dalam ekspresi perlu diperiksa sendiri.").small().color(MUTED));
+                    ui.add_space(8.);
+                    ok = ui.add_enabled(pick.iter().any(|p| *p), primary("Buat")).clicked();
+                });
+                if ok {
+                    let v: Vec<_> = cmds::FORMATS.iter().zip(*pick).filter(|x| x.1).map(|(f, _)| (f.0, f.1, f.2)).collect();
+                    self.make_formats(&v);
+                    keep = false;
+                }
+            }
+            Dialog::BeatCut { every } => {
+                let mut ok = false;
+                keep &= window(ctx, "Susun klip mengikuti beat", 340., |ui| {
+                    ui.label(format!("{} klip dijejerkan menurut urutan Anda memilihnya. Ganti gambar tiap:", self.sel.len()));
+                    ui.horizontal(|ui| for n in [1, 2, 4, 8] { ui.selectable_value(every, n, format!("{n} beat")); });
+                    ui.add_space(8.);
+                    ok = ui.add(primary("Susun")).clicked() || enter;
+                });
+                if ok { self.cut_to_beats(*every); keep = false }
+            }
+            Dialog::Batch { table, dir, name } => {
+                let mut ok = false;
+                keep &= window(ctx, "Render banyak versi", 460., |ui| {
+                    ui.label(format!("{} video akan dibuat dari komposisi ini.", table.rows.len()));
+                    ui.add_space(6.);
+                    egui::ScrollArea::both().max_height(180.).show(ui, |ui| egui::Grid::new("csv").striped(true).spacing([16., 4.]).show(ui, |ui| {
+                        for h in &table.head { ui.label(RichText::new(h).strong()); }
+                        ui.end_row();
+                        for r in table.rows.iter().take(6) { for c in r { ui.label(c.chars().take(28).collect::<String>()); } ui.end_row(); }
+                    }));
+                    if table.rows.len() > 6 { ui.label(RichText::new(format!("dan {} baris lagi", table.rows.len() - 6)).color(MUTED)); }
+                    ui.add_space(4.);
+                    ui.label(RichText::new(format!("Judul kolom dicocokkan dengan nama layer. Hasil disimpan di {}", dir.join("hasil").display())).small().color(MUTED));
+                    ui.add_space(8.);
+                    ok = ui.add(primary("Masukkan ke antrean")).clicked();
+                });
+                if ok {
+                    match self.queue_batch(&table.clone(), &dir.clone(), &name.clone()) { Ok(n) => { self.say(format!("{n} versi masuk antrean. Tekan Mulai render.")); keep = false } Err(e) => self.err(e) }
+                }
+            }
             Dialog::Prefs => {
                 let mut p = self.prefs.clone();
                 let mut clear = false;

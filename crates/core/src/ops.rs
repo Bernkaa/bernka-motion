@@ -255,7 +255,50 @@ pub const PRESETS: &[(&str, &str, bool)] = &[
     ("pulse", "Pulse Scale (Expression)", false),
     ("glow_flicker", "Neon Flicker", false),
     ("cam_push", "Slow Push In", false),
+    ("slide_down", "Slide Down", false),
+    ("slide_right", "Slide From Left", false),
+    ("zoom_in", "Zoom In Soft", false),
+    ("zoom_punch", "Zoom Punch", false),
+    ("drop", "Drop and Settle", false),
+    ("blur_in", "Focus In", false),
+    ("blur_out", "Focus Out", false),
+    ("wipe_right", "Wipe Right", false),
+    ("wipe_up", "Wipe Up", false),
+    ("iris_open", "Iris Close In", false),
+    ("blinds_in", "Blinds In", false),
+    ("pixels_in", "Pixel Dissolve In", false),
+    ("glitch_in", "Glitch In", false),
+    ("flip_x", "Flip Up (3D)", false),
+    ("flip_y", "Card Turn (3D)", false),
+    ("shrink_out", "Shrink Out", false),
+    ("fly_out", "Fly Out Up", false),
+    ("swing", "Swing (Expression)", false),
+    ("shake", "Handheld Camera", false),
+    ("heartbeat", "Heartbeat (Expression)", false),
+    ("hover3d", "Hover Tilt (3D)", false),
+    ("beat_pulse", "Beat: Pulse", false),
+    ("beat_shake", "Beat: Shake", false),
+    ("beat_flash", "Beat: Flash", false),
+    ("beat_turn", "Beat: Quarter Turn", false),
+    ("beat_zoom", "Beat: Zoom Step", false),
+    ("look_film", "Look: Warm Film", false),
+    ("look_teal", "Look: Teal and Amber", false),
+    ("look_dream", "Look: Dreamy Glow", false),
+    ("look_tape", "Look: Old Tape", false),
+    ("look_mono", "Look: Mono Contrast", false),
+    ("look_neon", "Look: Neon Sign", false),
+    ("look_print", "Look: Comic Print", false),
     ("tx_type", "Typewriter", true),
+    ("tx_drop", "Letters Drop", true),
+    ("tx_pop", "Pop by Word", true),
+    ("tx_flip", "Spin Letters", true),
+    ("tx_scatter", "Scatter In", true),
+    ("tx_left", "Words From Left", true),
+    ("tx_lines", "Line by Line", true),
+    ("tx_paint", "Color Sweep", true),
+    ("tx_jitter", "Nervous Jitter", true),
+    ("tx_circle", "Text on Circle", true),
+    ("tx_tag", "Label Box", true),
     ("tx_rise", "Rise by Character", true),
     ("tx_words", "Fade Up Words", true),
     ("tx_bounce", "Bounce Drop", true),
@@ -291,14 +334,42 @@ pub fn apply_preset(l: &mut Layer, id: &str, t: f64, size: [f64; 2]) -> bool {
             "tx_random" => g.with("opacity", n(0.)).with("shape", n(1.)).with("random", n(1.)),
             "tx_blur" => g.with("opacity", n(0.)).with("blur", n(30.)).with("scale", Value::V2([160., 160.])).with("shape", n(1.)),
             "tx_track" => { d = 2.; g.with("tracking", n(300.)).with("opacity", n(0.)) }
+            "tx_drop" => g.with("opacity", n(0.)).with("position", Value::V2([0., -160.])).with("shape", n(1.)),
+            "tx_pop" => { d = 1.5; g.with("opacity", n(0.)).with("scale", Value::V2([20., 20.])).with("shape", n(1.)).with("based", n(2.)) }
+            "tx_flip" => g.with("opacity", n(0.)).with("rotation", n(180.)).with("scale", Value::V2([0., 0.])).with("shape", n(1.)),
+            "tx_scatter" => { d = 1.6; g.with("opacity", n(0.)).with("position", Value::V2([260., -180.])).with("rotation", n(90.)).with("shape", n(1.)).with("random", n(1.)) }
+            "tx_left" => g.with("opacity", n(0.)).with("position", Value::V2([-140., 0.])).with("shape", n(1.)).with("based", n(2.)),
+            "tx_lines" => g.with("opacity", n(0.)).with("position", Value::V2([0., 60.])).with("shape", n(1.)).with("based", n(3.)),
+            "tx_paint" => { d = 1.5; g.with("color_on", n(1.)) }
+            "tx_jitter" => g.with("position", Value::V2([0., 14.])).with("rotation", n(6.)).with("wiggle", n(9.)),
+            "tx_circle" | "tx_tag" => {
+                // Dua preset ini mengatur teksnya sendiri, tanpa animator.
+                let fs = l.root.child("text").and_then(|g| g.prop("size")).map_or(96., |p| p.at(s).num());
+                let mut path = None;
+                if id == "tx_circle" {
+                    let r = size[0].min(size[1]) * 0.3;
+                    let mut m = new_group("mask", size).with("mode", n(4.)).with("path", Value::Path(crate::value::BPath::ellipse(0., 0., r, r)));
+                    m.name = "Lintasan teks".into();
+                    path = Some(m);
+                }
+                if let Some(g) = l.root.child_mut("text") {
+                    let v: &[(&str, f64)] = if path.is_some() { &[("on_path", 1.)] } else { &[("box_on", 1.), ("box_pad", fs * 0.3), ("box_round", fs * 0.22)] };
+                    for (k, x) in v { if let Some(p) = g.prop_mut(k) { p.value = n(*x) } }
+                    if path.is_some() { if let Some(p) = g.prop_mut("path_offset") { p.expr = Some("value + time * 6".into()) } }
+                }
+                if let (Some(m), Some(g)) = (path, l.root.child_mut("masks")) { g.items.insert(0, Node::Group(m)) }
+                return true;
+            }
             _ => g.with("position", Value::V2([0., -40.])).with("shape", n(5.)).with("end", n(30.)),
         };
         let mut g = g;
         match id {
             "tx_type" => anim(g.prop_mut("start").expect("start"), &[(s, n(0.)), (s + d, n(100.))], EaseKind::Linear),
             "tx_track" => anim(g.prop_mut("amount").expect("amount"), &[(s, n(100.)), (s + d, n(0.))], EaseKind::Expo),
+            "tx_jitter" => {}
+            "tx_paint" => anim(g.prop_mut("end").expect("end"), &[(s, n(0.)), (s + d, n(100.))], EaseKind::Easy),
             "tx_wave" => g.prop_mut("offset").expect("offset").expr = Some("(time * 60) % 160 - 30".into()),
-            _ => anim(g.prop_mut("offset").expect("offset"), &[(s, n(-100.)), (s + d, n(100.))], if id == "tx_bounce" { EaseKind::Overshoot } else { EaseKind::Easy }),
+            _ => anim(g.prop_mut("offset").expect("offset"), &[(s, n(-100.)), (s + d, n(100.))], if matches!(id, "tx_bounce" | "tx_drop" | "tx_pop") { EaseKind::Overshoot } else { EaseKind::Easy }),
         }
         // Ramp Up dengan offset -100→100: seleksi menyapu keluar dari teks.
         if let Some(a) = l.root.child_mut("animators") {
@@ -306,7 +377,68 @@ pub fn apply_preset(l: &mut Layer, id: &str, t: f64, size: [f64; 2]) -> bool {
         }
         return true;
     }
+    // Efek dengan satu parameter beranimasi.
+    let fx = |l: &mut Layer, kind: &str, set: &[(&str, f64)], key: Option<(&str, f64, f64, f64, f64)>| {
+        let mut g = new_group(kind, size);
+        for (k, v) in set { if let Some(p) = g.prop_mut(k) { p.value = n(*v) } }
+        if let Some((k, a, va, b, vb)) = key { if let Some(p) = g.prop_mut(k) { anim(p, &[(a, n(va)), (b, n(vb))], EaseKind::Easy) } }
+        if let Some(f) = l.root.child_mut("effects") { f.items.push(Node::Group(g)) }
+    };
+    const BEAT: &str = "var m = thisComp.marker, d = 9;\nif (m.numKeys > 0) {\n  var k = m.nearestKey(time);\n  if (k.time > time && k.index > 1) k = m.key(k.index - 1);\n  if (k.time <= time) d = time - k.time;\n}\n";
     match id {
+        "slide_down" | "slide_right" => {
+            let v = l.tr("position").at(s).v3();
+            let from = if id == "slide_down" { [v[0], v[1] - size[1] * 0.6, v[2]] } else { [v[0] - size[0] * 0.8, v[1], v[2]] };
+            anim(l.tr_mut("position"), &[(s, Value::V3(from)), (s + 0.8, Value::V3(v))], EaseKind::Expo);
+            anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.4, n(100.))], EaseKind::Easy);
+        }
+        "zoom_in" | "zoom_punch" | "shrink_out" => {
+            let v = l.tr("scale").at(s).v3();
+            let k = |f: f64| Value::V3([v[0] * f, v[1] * f, v[2]]);
+            match id {
+                "zoom_in" => { anim(l.tr_mut("scale"), &[(s, k(0.7)), (s + 0.7, k(1.))], EaseKind::Easy); anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.5, n(100.))], EaseKind::Easy) }
+                "zoom_punch" => { anim(l.tr_mut("scale"), &[(s, k(1.6)), (s + 0.35, k(1.))], EaseKind::Expo); l.motion_blur = true }
+                _ => anim(l.tr_mut("scale"), &[((e - 0.5).max(s), k(1.)), (e, k(0.))], EaseKind::Expo),
+            }
+        }
+        "drop" => {
+            let v = l.tr("position").at(s).v3();
+            let y = |d: f64| Value::V3([v[0], v[1] + d, v[2]]);
+            anim(l.tr_mut("position"), &[(s, y(-size[1])), (s + 0.4, y(0.)), (s + 0.55, y(-size[1] * 0.05)), (s + 0.7, y(0.))], EaseKind::Easy);
+            l.motion_blur = true;
+        }
+        "fly_out" => { let v = l.tr("position").at(e).v3(); anim(l.tr_mut("position"), &[((e - 0.6).max(s), Value::V3(v)), (e, Value::V3([v[0], v[1] - size[1], v[2]]))], EaseKind::Expo); l.motion_blur = true }
+        "blur_in" => { fx(l, "fx.gaussian", &[], Some(("radius", s, 80., s + 0.8, 0.))); anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.5, n(100.))], EaseKind::Easy) }
+        "blur_out" => { let a = (e - 0.8).max(s); fx(l, "fx.gaussian", &[], Some(("radius", a, 0., e, 80.))); anim(l.tr_mut("opacity"), &[(a + 0.3, n(100.)), (e, n(0.))], EaseKind::Easy) }
+        "wipe_right" => fx(l, "fx.linwipe", &[("angle", 270.), ("feather", 30.)], Some(("done", s, 100., s + 0.8, 0.))),
+        "wipe_up" => fx(l, "fx.linwipe", &[("angle", 180.), ("feather", 30.)], Some(("done", s, 100., s + 0.8, 0.))),
+        "iris_open" => fx(l, "fx.iris", &[("feather", 10.)], Some(("done", s, 100., s + 0.9, 0.))),
+        "blinds_in" => fx(l, "fx.blinds", &[("angle", 30.)], Some(("done", s, 100., s + 0.8, 0.))),
+        "pixels_in" => fx(l, "fx.dissolve", &[("size", 14.)], Some(("done", s, 100., s + 0.9, 0.))),
+        "glitch_in" => { fx(l, "fx.glitch", &[], Some(("amount", s, 100., s + 0.7, 0.))); anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.12, n(100.))], EaseKind::Hold) }
+        "flip_x" | "flip_y" => {
+            l.three_d = true;
+            let k = if id == "flip_x" { "rotation_x" } else { "rotation_y" };
+            let v = l.tr(k).at(s).num();
+            anim(l.tr_mut(k), &[(s, n(v + if id == "flip_x" { -95. } else { 95. })), (s + 0.9, n(v))], EaseKind::Overshoot);
+            anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.2, n(100.))], EaseKind::Easy);
+        }
+        "swing" => l.tr_mut("rotation").expr = Some("value + Math.sin(time * 3) * 8".into()),
+        "shake" => fx(l, "fx.shake", &[("amp", 14.), ("freq", 1.6), ("rot", 0.7)], None),
+        "heartbeat" => l.tr_mut("scale").expr = Some("var p = (time * 1.2) % 1;\nvar b = Math.exp(-14 * p) + 0.6 * Math.exp(-60 * Math.pow(p - 0.24, 2));\nmul(value, 1 + 0.14 * b)".into()),
+        "hover3d" => { l.three_d = true; l.tr_mut("rotation_y").expr = Some("value + Math.sin(time * 1.1) * 16".into()); l.tr_mut("rotation_x").expr = Some("value + Math.cos(time * 0.9) * 9".into()) }
+        "beat_pulse" => l.tr_mut("scale").expr = Some(format!("{BEAT}mul(value, 1 + 0.16 * Math.exp(-7 * d))")),
+        "beat_shake" => l.tr_mut("position").expr = Some(format!("{BEAT}var a = 34 * Math.exp(-6 * d);\n[value[0] + Math.sin(time * 71) * a, value[1] + Math.cos(time * 57) * a]")),
+        "beat_flash" => l.tr_mut("opacity").expr = Some(format!("{BEAT}value * Math.exp(-5 * d)")),
+        "beat_turn" => l.tr_mut("rotation").expr = Some("var m = thisComp.marker, i = 0, d = 9;\nif (m.numKeys > 0) {\n  var k = m.nearestKey(time);\n  if (k.time > time && k.index > 1) k = m.key(k.index - 1);\n  if (k.time <= time) { i = k.index; d = time - k.time }\n}\nvalue + 90 * (i - 1 + ease(d, 0, 0.25, 0, 1)) * (i > 0 ? 1 : 0)".into()),
+        "beat_zoom" => l.tr_mut("scale").expr = Some("var m = thisComp.marker, i = 0;\nif (m.numKeys > 0) {\n  var k = m.nearestKey(time);\n  if (k.time > time && k.index > 1) k = m.key(k.index - 1);\n  if (k.time <= time) i = k.index;\n}\nmul(value, [1, 1.12, 1.24, 1.06][i % 4])".into()),
+        "look_film" => { fx(l, "fx.temperature", &[("temp", 28.), ("tint", -6.)], None); fx(l, "fx.levels", &[("out_black", 14.), ("out_white", 246.), ("gamma", 1.06)], None); fx(l, "fx.grain", &[("amount", 12.)], None); fx(l, "fx.vignette", &[("amount", 35.)], None) }
+        "look_teal" => { fx(l, "fx.balance", &[("sr", -35.), ("sb", 30.), ("hr", 30.), ("hb", -30.)], None); fx(l, "fx.vibrance", &[("vibrance", 25.)], None); fx(l, "fx.brightness", &[("contrast", 12.)], None) }
+        "look_dream" => { fx(l, "fx.glow", &[("threshold", 35.), ("radius", 60.), ("intensity", 0.7)], None); fx(l, "fx.exposure", &[("exposure", 0.2)], None) }
+        "look_tape" => { fx(l, "fx.vhs", &[], None); fx(l, "fx.scan", &[("strength", 18.)], None) }
+        "look_mono" => { fx(l, "fx.bw", &[], None); fx(l, "fx.brightness", &[("contrast", 35.)], None); fx(l, "fx.grain", &[("amount", 14.)], None) }
+        "look_neon" => { fx(l, "fx.glow", &[("threshold", 10.), ("radius", 14.), ("intensity", 1.1)], None); fx(l, "fx.glow", &[("threshold", 10.), ("radius", 70.), ("intensity", 0.8), ("tint", 1.)], None) }
+        "look_print" => { fx(l, "fx.posterize", &[("levels", 6.)], None); fx(l, "fx.halftone", &[("mode", 1.), ("size", 9.)], None) }
         "fade_in" => anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.6, n(100.))], EaseKind::Easy),
         "fade_out" => anim(l.tr_mut("opacity"), &[((e - 0.6).max(s), n(100.)), (e, n(0.))], EaseKind::Easy),
         "pop" => {

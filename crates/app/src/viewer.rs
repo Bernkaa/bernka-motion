@@ -261,6 +261,7 @@ impl App {
             });
             ui.add_space(12.);
             ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(egui::RichText::new(format!("{}  Pakai template", ic::SQUARES_FOUR)).color(BG)).fill(EMBER)).clicked() { self.right = RightTab::Library; self.search.clear() }
                 if ui.button(format!("{}  Buka proyek...", ic::FOLDER_OPEN)).clicked() { self.run(crate::cmds::Cmd::Open, ui.ctx()) }
                 if ui.button(format!("{}  Impor media...", ic::DOWNLOAD_SIMPLE)).clicked() { self.run(crate::cmds::Cmd::Import, ui.ctx()) }
                 if ui.button(format!("{}  Lihat contoh", ic::SPARKLE)).clicked() { self.open_sample() }
@@ -439,8 +440,9 @@ impl App {
     /// Parameter titik dari efek terpilih.
     fn points_of(&self, p: &Project, c: &Comp, l: &Layer) -> Vec<(u64, [f64; 2])> {
         let Some(g) = self.group.and_then(|g| l.effects().find(|e| e.uid == g && e.enabled)) else { return vec![] };
+        let o = fx_origin(p, c, l);
         g.items.iter().filter_map(|n| match n {
-            Node::Prop(q) if matches!(prop_spec(&g.kind, &q.key).map(|s| (s.kind, s.def)), Some((PKind::Point, bm_core::registry::Def::Rel(..)))) => Some((q.uid, eval_prop(p, c, l, q, self.time).v2())),
+            Node::Prop(q) if matches!(prop_spec(&g.kind, &q.key).map(|s| (s.kind, s.def)), Some((PKind::Point, bm_core::registry::Def::Rel(..)))) => Some((q.uid, { let v = eval_prop(p, c, l, q, self.time).v2(); [v[0] - o[0], v[1] - o[1]] })),
             _ => None,
         }).collect()
     }
@@ -645,8 +647,8 @@ impl App {
                 self.edit_layers("Pindahkan anchor", true, &[id], |l| { let z = if l.is_3d() { w.z } else { p0[2] }; l.tr_mut("anchor").set(lt, Value::V3(a)); l.tr_mut("position").set(lt, Value::V3([w.x, w.y, z])) });
             }
             Drag::PointParam { layer, prop } => {
-                let Some(x) = c.layer(layer).and_then(|l| Plane::new(p, c, l, t).inv(q)) else { return };
-                self.set_prop(layer, prop, Value::V2(x));
+                let Some((x, o)) = c.layer(layer).and_then(|l| Some((Plane::new(p, c, l, t).inv(q)?, fx_origin(p, c, l)))) else { return };
+                self.set_prop(layer, prop, Value::V2([x[0] + o[0], x[1] + o[1]]));
             }
             Drag::Vertex { layer, prop, i, part } => {
                 let Some(l) = c.layer(layer) else { return };
@@ -834,6 +836,10 @@ impl App {
             let _ = tx.send(Msg::Tracked { comp: cid, layer: id, pts, lost });
         });
     }
+}
+/// Teks dan shape berpusat di nol, sedangkan titik efek dihitung dari sudut bidang seukuran komposisi.
+fn fx_origin(p: &Project, c: &Comp, l: &Layer) -> [f64; 2] {
+    if matches!(l.kind, LayerKind::Shape | LayerKind::Text) { p.layer_size(c, l).map(|v| v / 2.) } else { [0.; 2] }
 }
 fn channel(i: &egui::ColorImage, c: usize) -> egui::ColorImage {
     let mut o = i.clone();

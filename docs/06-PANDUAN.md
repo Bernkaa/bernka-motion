@@ -38,3 +38,21 @@ Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk me
 
 ## Bila lambat
 Turunkan Resolusi di bawah viewer, matikan motion blur komposisi selagi menyunting, atau naikkan memori pratinjau di Pengaturan.
+
+## Caption dari subtitle
+**Ctrl+Alt+I**, atau seret berkas `.srt`, `.vtt`, `.ass` ke jendela. Waktu per kata diperkirakan dari panjang kata, karena subtitle hanya menyimpan waktu per baris. Geser keyframe Start dan End pada animator bila perlu lebih tepat.
+
+## Mengikuti musik
+1. Masukkan lagu, lalu **Ctrl+Alt+B**. Beat menjadi marker.
+2. Pasang preset **Beat: Pulse, Shake, Flash, Quarter Turn, Zoom Step** pada layer apa pun.
+3. Untuk montase, pilih beberapa klip sesuai urutan, lalu **Animasi > Susun klip mengikuti beat**.
+
+## Satu video, banyak ukuran
+**Ctrl+Alt+K** menyalin komposisi ke 9:16, 4:5, 1:1, atau 16:9 dan menata ulang isinya. Periksa hasilnya; ekspresi yang memuat angka posisi tidak ikut disesuaikan.
+
+## Banyak versi dari CSV
+1. **Komposisi > Simpan contoh CSV**. Judul kolom adalah nama layer.
+2. Isi satu baris per video. Teks mengganti layer teks, nama berkas mengganti foto atau video, `#RRGGBB` mengganti warna solid. Simpan sebagai CSV UTF-8.
+3. **Komposisi > Render banyak versi dari CSV**.
+
+Dari baris perintah: `bernka-render proyek.bmotion --csv data.csv -o hasil`

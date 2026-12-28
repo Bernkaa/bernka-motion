@@ -24,6 +24,8 @@ pub enum PKind {
     Path,
     Text,
     Font,
+    /// Jalur berkas; ekstensi yang diterima.
+    File(&'static [&'static str]),
     Curve,
 }
 
@@ -193,6 +195,12 @@ pub static GROUPS: &[GSpec] = &[
         n("baseline", "Baseline Shift", 0., -500., 500.),
         ch("align", "Paragraph", 1, &["Left", "Center", "Right"]),
         ch("case", "Case", 0, &["Normal", "ALL CAPS", "lowercase"]),
+        ck("box_on", "Background Box", false),
+        co("box_color", "Box Color", 0.08, 0.09, 0.11),
+        n("box_pad", "Box Padding", 24., 0., 500.),
+        n("box_round", "Box Roundness", 18., 0., 500.),
+        ck("on_path", "Follow First Mask Path", false),
+        pc("path_offset", "Path Offset", 0., -1000., 1000.),
     ]),
     g("animator", "Animator", "", &[
         ch("based", "Based On", 0, &["Characters", "Characters Excluding Spaces", "Words", "Lines"]),
@@ -288,7 +296,9 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.sharpen", "Sharpen", BLUR, &[n("amount", "Sharpen Amount", 50., 0., 500.)]),
     g("fx.unsharp", "Unsharp Mask", BLUR, &[pc("amount", "Amount", 80., 0., 500.), n("radius", "Radius", 3., 0.1, 250.), n("threshold", "Threshold", 0., 0., 255.)]),
     g("fx.bilateral", "Smart Blur", BLUR, &[n("radius", "Radius", 6., 1., 40.), pc("threshold", "Threshold", 12., 0.5, 100.)]),
+    g("fx.bokeh", "Bokeh Blur", BLUR, &[n("radius", "Radius", 14., 0., 80.), n("bright", "Highlight Boost", 3., 0., 20.), pc("threshold", "Highlight Threshold", 70., 0., 100.), n("blades", "Iris Blades (0 = round)", 6., 0., 12.)]),
     // --- Warna ---
+    g("fx.lut", "Apply LUT (.cube)", COL, &[PSpec { key: "file", label: "LUT File", kind: PKind::File(&["cube"]), def: Def::T("") }, pc("amount", "Intensity", 100., 0., 100.)]),
     g("fx.levels", "Levels", COL, &[
         ch("channel", "Channel", 0, &["RGB", "Red", "Green", "Blue", "Alpha"]),
         n("in_black", "Input Black", 0., 0., 255.),
@@ -352,6 +362,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.offset", "Offset", DIS, &[pt("shift", "Shift Center To", 0.5, 0.5)]),
     g("fx.tile", "Motion Tile", DIS, &[pc("tw", "Tile Width", 100., 1., 1000.), pc("th", "Tile Height", 100., 1., 1000.), pc("ow", "Output Width", 200., 1., 2000.), pc("oh", "Output Height", 200., 1., 2000.), ck("mirror", "Mirror Edges", true), pt("center", "Tile Center", 0.5, 0.5)]),
     g("fx.optics", "Lens Distortion", DIS, &[n("amount", "Distortion", 30., -100., 100.), pt("center", "View Center", 0.5, 0.5)]),
+    g("fx.kaleido", "Kaleidoscope", DIS, &[n("seg", "Segments", 6., 2., 48.), pt("center", "Center", 0.5, 0.5), an("rotation", "Rotation", 0.)]),
     g("fx.shake", "Camera Shake", DIS, &[n("amp", "Amplitude", 20., 0., 1000.), n("freq", "Frequency", 6., 0., 60.), n("rot", "Rotation Amount", 1., 0., 90.), n("seed", "Random Seed", 0., 0., 1000.)]),
     // --- Generate ---
     g("fx.fill", "Fill", GEN, &[co("color", "Color", 1., 0.3, 0.2), pc("opacity", "Opacity", 100., 0., 100.)]),
@@ -367,6 +378,17 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.waveform", "Audio Waveform", GEN, &[ly("layer", "Audio Layer"), pt("start", "Start Point", 0.05, 0.5), pt("end", "End Point", 0.95, 0.5), n("samples", "Displayed Samples", 256., 8., 2048.), n("height", "Maximum Height", 200., 0., 8000.), n("width", "Thickness", 4., 0.5, 200.), n("ms", "Duration (ms)", 60., 1., 5000.), co("color", "Color", 1., 0.8, 0.35), ck("over", "Composite Over Original", true)]),
     // --- Keying ---
     g("fx.chroma", "Chroma Key", KEY, &[co("color", "Screen Color", 0.1, 0.8, 0.2), pc("tol", "Tolerance", 18., 0., 100.), pc("soft", "Softness", 12., 0., 100.), pc("spill", "Spill Suppression", 60., 0., 100.), ch("view", "View", 0, &["Final Result", "Matte"])]),
+    g("fx.screen", "Green Screen Pro", KEY, &[
+        ch("color", "Screen", 0, &["Green", "Blue"]),
+        pc("balance", "Screen Balance", 50., 0., 100.),
+        pc("gain", "Screen Strength", 110., 10., 300.),
+        pc("black", "Clip Black", 8., 0., 100.),
+        pc("white", "Clip White", 90., 0., 100.),
+        n("shrink", "Shrink/Grow", 0., -20., 20.),
+        n("soften", "Soften Edge", 0.6, 0., 50.),
+        pc("spill", "Spill Suppression", 100., 0., 100.),
+        ch("view", "View", 0, &["Final Result", "Matte"]),
+    ]),
     g("fx.luma", "Luma Key", KEY, &[ch("type", "Key Type", 0, &["Key Out Darker", "Key Out Brighter"]), n("threshold", "Threshold", 40., 0., 255.), n("soft", "Edge Softness", 20., 0., 255.)]),
     g("fx.spill", "Spill Suppressor", KEY, &[ch("color", "Screen", 0, &["Green", "Blue"]), pc("amount", "Suppression", 100., 0., 200.)]),
     g("fx.choker", "Simple Choker", KEY, &[n("amount", "Choke Matte", 1., -100., 100.)]),
@@ -417,6 +439,9 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.snow", "Snow & Rain", SIM, &[ch("type", "Type", 0, &["Snow", "Rain"]), n("amount", "Amount", 300., 0., 5000.), n("speed", "Speed", 1., 0., 20.), n("size", "Size", 6., 0.5, 100.), n("wind", "Wind", 20., -1000., 1000.), pc("opacity", "Opacity", 80., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.)]),
     // --- Stylize ---
     g("fx.glow", "Glow", STY, &[pc("threshold", "Glow Threshold", 60., 0., 100.), n("radius", "Glow Radius", 25., 0., 1000.), n("intensity", "Glow Intensity", 1., 0., 20.), ck("tint", "Use Glow Color", false), co("color", "Glow Color", 1., 0.5, 0.25)]),
+    g("fx.rays", "Light Rays", STY, &[pt("center", "Source", 0.5, 0.2), n("length", "Ray Length", 60., 0., 100.), n("intensity", "Intensity", 1.2, 0., 10.), pc("threshold", "Threshold", 55., 0., 100.), ck("tint", "Use Ray Color", false), co("color", "Ray Color", 1., 0.8, 0.5)]),
+    g("fx.longshadow", "Long Shadow", STY, &[an("angle", "Direction", 135.), n("length", "Length", 160., 0., 2000.), co("color", "Color", 0.1, 0.08, 0.1), pc("opacity", "Opacity", 60., 0., 100.), pc("fade", "Fade", 60., 0., 100.)]),
+    g("fx.vhs", "Tape Look", STY, &[pc("amount", "Amount", 60., 0., 100.), n("bleed", "Color Bleed", 8., 0., 60.), pc("noise", "Noise", 18., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.)]),
     g("fx.shadow", "Drop Shadow", STY, &[co("color", "Shadow Color", 0., 0., 0.), pc("opacity", "Opacity", 50., 0., 100.), an("dir", "Direction", 135.), n("dist", "Distance", 12., 0., 4000.), n("soft", "Softness", 12., 0., 1000.), ck("only", "Shadow Only", false)]),
     g("fx.outline", "Outline", STY, &[co("color", "Color", 1., 1., 1.), n("width", "Size", 6., 0., 200.), pc("opacity", "Opacity", 100., 0., 100.), ch("pos", "Position", 0, &["Outside", "Inside"])]),
     g("fx.bevel", "Bevel Alpha", STY, &[n("size", "Edge Thickness", 4., 0., 100.), an("angle", "Light Angle", -45.), n("intensity", "Light Intensity", 0.6, 0., 4.)]),

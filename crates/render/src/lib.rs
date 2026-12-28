@@ -1,5 +1,6 @@
 //! Renderer Bernka Motion. Murni fungsi dari (proyek, komposisi, waktu) → piksel,
 //! sehingga pratinjau, ekspor, dan CLI selalu menghasilkan gambar yang sama.
+pub mod beat;
 pub mod blend;
 pub mod buf;
 pub mod fx;
@@ -540,6 +541,10 @@ impl<'r> Renderer<'r> {
     }
     fn effects(&self, mut b: Buf, c: &Comp, l: &Layer, t: f64, depth: u32, until: Option<usize>) -> Buf {
         let size = self.proj.layer_size(c, l);
+        // Teks dan shape berpusat di titik nol; efek melihatnya di tengah bidang seukuran komposisi.
+        let off = if matches!(l.kind, LayerKind::Shape | LayerKind::Text) { [size[0] / 2., size[1] / 2.].map(|v| (v as f32 * b.scale).round() as i32) } else { [0; 2] };
+        b.ox += off[0];
+        b.oy += off[1];
         for (i, g) in l.effects().enumerate() {
             if until.is_some_and(|u| i >= u) {
                 break;
@@ -548,6 +553,8 @@ impl<'r> Renderer<'r> {
                 b = fx::apply(b, &self.params(c, l, g, t), &fx::Ctx { r: self, comp: c, layer: l, t, size, depth, index: i });
             }
         }
+        b.ox -= off[0];
+        b.oy -= off[1];
         b
     }
     fn masks(&self, mut b: Buf, c: &Comp, l: &Layer, t: f64) -> Buf {
