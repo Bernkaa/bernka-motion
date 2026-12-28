@@ -58,10 +58,11 @@ impl App {
                 // Alur cepat: caption, format lain, template, dan render massal.
                 let cues = caption::parse("1\n00:00:00,500 --> 00:00:04,000\nIni caption otomatis per kata").unwrap_or_default();
                 if let Some(l) = self.cur().map(|c| caption::layer(&cues, c, &Default::default())) { self.add_layer(l); }
+                // Komposisi utama dan satu komposisi bersarang (Kartu 3D) sama-sama disalin.
                 let n = self.proj.comps().count();
                 self.make_formats(&[(1080, 1920, "Vertikal")]);
                 let v = self.cur().map_or((0, 0), |c| (c.w, c.h));
-                t.log.push(format!("{} format vertikal {}x{}", if v == (1080, 1920) && self.proj.comps().count() == n + 1 { "OK" } else { "GAGAL" }, v.0, v.1));
+                t.log.push(format!("{} format vertikal {}x{}", if v == (1080, 1920) && self.proj.comps().count() == n + 2 { "OK" } else { "GAGAL" }, v.0, v.1));
                 self.set_time(2.9);
                 next = true;
             }
