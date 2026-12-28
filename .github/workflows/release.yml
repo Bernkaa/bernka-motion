@@ -21,6 +21,7 @@ jobs:
       - run: cargo test --workspace --release --locked
       - run: cargo build --release --locked -p bm-app -p bm-cli
       - run: choco install nsis -y --no-progress
+      - run: python installer/ambil-ffmpeg.py
       - name: Buat installer
         shell: bash
         run: |

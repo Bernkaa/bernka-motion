@@ -107,14 +107,14 @@ impl App {
                         ui.end_row();
                         ui.label("Folder FFmpeg");
                         ui.horizontal(|ui| {
-                            ui.label(p.ffmpeg.as_ref().map_or("Otomatis (PATH)".into(), |d| d.display().to_string()));
+                            ui.label(p.ffmpeg.as_ref().map_or("Bawaan".into(), |d| d.display().to_string()));
                             if ui.button("Pilih...").clicked() { if let Some(d) = rfd::FileDialog::new().pick_folder() { p.ffmpeg = Some(d) } }
-                            if p.ffmpeg.is_some() && ui.button("Otomatis").clicked() { p.ffmpeg = None }
+                            if p.ffmpeg.is_some() && ui.button("Pakai bawaan").clicked() { p.ffmpeg = None }
                         });
                         ui.end_row();
                     });
                     ui.add_space(4.);
-                    ui.label(RichText::new("FFmpeg dipakai untuk membaca video dan membuat MP4, MOV, WebM. Di Windows: winget install Gyan.FFmpeg").small().color(MUTED));
+                    ui.label(RichText::new("FFmpeg membaca video dan membuat MP4, MOV, WebM. Sudah disertakan di installer Windows; pilih folder lain hanya bila ingin versi sendiri.").small().color(MUTED));
                     ui.add_space(8.);
                     clear = ui.button(format!("Kosongkan cache ({} MB)", self.engine.bytes() >> 20)).clicked();
                 });
@@ -248,6 +248,7 @@ impl App {
                 ui.add_space(6.);
                 ui.label("Motion graphics dan compositing, ditulis dengan Rust. Lisensi MIT.");
                 ui.label(RichText::new("Produk independen. Tidak berafiliasi dengan Adobe.").small().color(MUTED));
+                ui.label(RichText::new("Installer Windows menyertakan FFmpeg (GPL v3) build gyan.dev sebagai program terpisah. Lisensi dan tautan kode sumber ada di folder ffmpeg.").small().color(MUTED));
             }),
         }
         // Tindakan di atas boleh membuka dialog lain.

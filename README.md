@@ -10,11 +10,7 @@ Produk independen dengan kode, nama, dan tampilan sendiri. Tidak berafiliasi den
 
 Windows 10/11 64-bit: jalankan `BernkaMotion-<versi>-Setup.exe`. Tidak butuh hak admin.
 
-Video dan ekspor MP4, MOV, WebM memakai FFmpeg yang dipasang terpisah:
-
-    winget install Gyan.FFmpeg
-
-Tanpa FFmpeg, gambar, WAV, GIF, dan urutan PNG tetap berfungsi.
+FFmpeg 9.0.2 (build gyan.dev) sudah disertakan, jadi video dan ekspor MP4, MOV, WebM langsung bisa dipakai. Versi lain bisa dipilih di Pengaturan.
 
 ## Membangun dari sumber
 
@@ -37,4 +33,4 @@ Linux butuh `libasound2-dev`. Render tanpa GUI:
 | [docs/06-PANDUAN.md](docs/06-PANDUAN.md) | Panduan pemakaian dan ekspresi |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Alur kerja, cara menambah efek, cara merilis |
 
-Lisensi MIT. Font bawaan berlisensi SIL OFL, lihat `assets/fonts`.
+Lisensi MIT. FFmpeg di dalam installer adalah program terpisah berlisensi GPL v3, lihat `installer/ffmpeg`. Font bawaan berlisensi SIL OFL, lihat `assets/fonts`.

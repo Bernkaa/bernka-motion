@@ -1,0 +1,14 @@
+FFmpeg 9.0.2 (essentials build, gyan.dev)
+
+Program terpisah yang dijalankan Bernka Motion untuk membaca dan membuat video.
+Berkasnya tidak diubah. FFmpeg build ini berlisensi GNU GPL versi 3; teks lengkap
+ada di LISENSI-GPLv3.txt. Bernka Motion sendiri berlisensi MIT.
+
+Kode sumber FFmpeg 9.0.2 : https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+Build dan pustakanya     : https://www.gyan.dev/ffmpeg/builds/
+Situs FFmpeg             : https://ffmpeg.org
+
+FFmpeg adalah merek dagang Fabrice Bellard. Bernka Motion tidak berafiliasi
+dengan proyek FFmpeg maupun gyan.dev.
+
+Ingin memakai versi lain? Pilih foldernya di Berkas > Pengaturan.

@@ -36,6 +36,6 @@ Piksel berformat RGBA f32 premultiplied. Pembauran dilakukan di ruang sRGB.
 |---|---|---|
 | Renderer CPU dengan rayon | Deterministik, bisa diuji tanpa GPU | Lebih lambat dari GPU; GPU ada di roadmap |
 | Mesin ekspresi sendiri | Akses langsung ke proyek, batas langkah dan rekursi, tanpa mesin JS besar | Hanya subset JavaScript |
-| FFmpeg sebagai proses terpisah | Codec lengkap tanpa mengikat lisensinya | Pengguna memasang FFmpeg sendiri |
+| FFmpeg sebagai proses terpisah | Codec lengkap; kode aplikasi tetap MIT | Installer membawa `ffmpeg.exe` GPL v3 beserta lisensi dan tautan sumbernya |
 | Undo dengan snapshot `Arc` | Sederhana dan sulit salah | Memori naik untuk komposisi sangat besar |
 | Proyek berformat JSON | Bisa dibaca, di-diff, dan dibuat skrip | Lebih besar dari biner |

@@ -19,4 +19,4 @@ Panel, timeline, undo, ekspresi, dan uji `every_effect_is_finite` mengenalinya o
 ## Merilis
 1. Naikkan versi di `Cargo.toml`, perbarui `CHANGELOG.md`, jalankan daftar periksa di `docs/04-RENCANA-UJI.md`.
 2. Terbitkan rilis di GitHub dengan tag `v<versi>`.
-3. GitHub Actions membangun installer dan melampirkannya ke rilis itu.
+3. GitHub Actions mengambil FFmpeg (`installer/ambil-ffmpeg.py`, SHA-256 dipatok), membangun installer dan melampirkannya ke rilis itu.

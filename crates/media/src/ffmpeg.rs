@@ -34,7 +34,7 @@ pub fn command(name: &str) -> Command {
 pub fn available() -> bool {
     command("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
-pub const MISSING: &str = "FFmpeg tidak ditemukan. Pasang FFmpeg (mis. `winget install Gyan.FFmpeg`) atau pilih foldernya di Pengaturan.";
+pub const MISSING: &str = "FFmpeg tidak ditemukan. Pasang ulang Bernka Motion, atau pilih folder FFmpeg di Pengaturan.";
 
 /// Encoder yang tersedia pada FFmpeg terpasang.
 pub fn has_encoder(n: &str) -> bool {
@@ -49,7 +49,11 @@ fn ratio(s: &str) -> f64 {
 }
 
 pub fn probe(p: &Path) -> Result<Footage, String> {
-    let o = command("ffprobe").args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"]).arg(p).output().map_err(|_| MISSING.to_string())?;
+    // FFmpeg bawaan installer tidak menyertakan ffprobe; info dibaca dari keluaran ffmpeg.
+    let Ok(o) = command("ffprobe").args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"]).arg(p).output() else {
+        let o = command("ffmpeg").args(["-hide_banner", "-i"]).arg(p).stdin(Stdio::null()).output().map_err(|_| MISSING.to_string())?;
+        return parse_info(&p.to_string_lossy(), &String::from_utf8_lossy(&o.stderr));
+    };
     let j: serde_json::Value = serde_json::from_slice(&o.stdout).map_err(|e| e.to_string())?;
     let st = j["streams"].as_array().cloned().unwrap_or_default();
     // Sampul album pada MP3/M4A bukan video.
@@ -78,6 +82,36 @@ pub fn probe(p: &Path) -> Result<Footage, String> {
         return Ok(Footage { path, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio });
     }
     Err(format!("Berkas tidak bisa dibaca: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("tidak ada stream")))
+}
+
+/// Angka fps yang dibulatkan FFmpeg dikembalikan ke pecahan NTSC aslinya.
+fn exact_fps(f: f64) -> f64 {
+    [24., 30., 48., 60., 120., 240.].into_iter().map(|b| b * 1000. / 1001.).find(|n| (n - f).abs() < 0.006).unwrap_or(f)
+}
+/// Baca keluaran `ffmpeg -i`.
+fn parse_info(path: &str, s: &str) -> Result<Footage, String> {
+    let dur = s.lines().find_map(|l| l.trim().strip_prefix("Duration: ")).and_then(|l| l.split(',').next()).and_then(|t| t.split(':').try_fold(0., |a, x| Some(a * 60. + x.trim().parse::<f64>().ok()?))).unwrap_or(0.);
+    // Hanya stream masukan; sampul album bukan video.
+    let st: Vec<&str> = s.lines().map(str::trim).filter(|l| l.starts_with("Stream #")).collect();
+    let has_audio = st.iter().any(|l| l.contains(": Audio: "));
+    if let Some(v) = st.iter().find(|l| l.contains(": Video: ") && !l.contains("(attached pic)")) {
+        // Koma di dalam kurung tidak memisahkan kolom.
+        let mut d = 0;
+        let cols: Vec<&str> = v.split(|c| { match c { '(' | '[' => d += 1, ')' | ']' => d -= 1, _ => {} } c == ',' && d == 0 }).map(str::trim).collect();
+        let size = cols.iter().skip(1).find_map(|c| { let (a, b) = c.split(' ').next()?.split_once('x')?; Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)) });
+        let rate = |u: &str| cols.iter().find_map(|c| c.strip_suffix(u)?.trim().parse::<f64>().ok()).filter(|f| *f > 0.);
+        let (mut w, mut h) = size.filter(|s| s.0 > 0 && s.1 > 0).ok_or("Ukuran video tidak terbaca")?;
+        let fps = exact_fps(rate(" fps").or_else(|| rate(" tbr")).unwrap_or(25.)).min(240.);
+        let rot = s.lines().find_map(|l| l.split_once("rotation of ")?.1.split(' ').next()?.parse::<f64>().ok()).unwrap_or(0.);
+        if (rot.abs() / 90.).round() as i64 % 2 == 1 {
+            std::mem::swap(&mut w, &mut h);
+        }
+        return Ok(Footage { path: path.into(), kind: FootageKind::Video, w, h, fps, dur: dur.max(1. / fps), has_audio });
+    }
+    if has_audio && dur > 0. {
+        return Ok(Footage { path: path.into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio });
+    }
+    Err(format!("Berkas tidak bisa dibaca: {}", s.lines().rev().find(|l| !l.trim().is_empty() && !l.contains("At least one output")).unwrap_or("tidak ada stream").trim()))
 }
 
 pub fn decode_audio(p: &Path) -> Result<Audio, String> {
@@ -149,5 +183,39 @@ impl Reader {
 impl Drop for Reader {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn info_from_ffmpeg_output() {
+        let s = "  Duration: 00:01:02.50, start: 0.0, bitrate: 1 kb/s\n  Stream #0:0[0x1](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 780 kb/s, 29.97 fps, 30 tbr, 15360 tbn (default)\n      Side data:\n        displaymatrix: rotation of -90.00 degrees\n  Stream #0:1(und): Audio: aac (LC), 44100 Hz, mono";
+        let f = parse_info("a.mp4", s).unwrap();
+        assert_eq!((f.w, f.h, f.dur, f.has_audio), (1080, 1920, 62.5, true));
+        assert_eq!(f.fps, 30000. / 1001.);
+        let s = "  Duration: 00:00:03.00\n  Stream #0:0: Audio: mp3, 44100 Hz\n  Stream #0:1: Video: mjpeg, yuvj444p(pc), 500x500, 90k tbr (attached pic)";
+        assert_eq!(parse_info("a.mp3", s).unwrap().kind, FootageKind::Audio);
+        assert!(parse_info("x", "x: Invalid data found when processing input").unwrap_err().contains("Invalid data"));
+    }
+    /// Kedua jalur harus sepakat pada berkas sungguhan.
+    #[test]
+    fn info_matches_ffprobe() {
+        if !available() || command("ffprobe").arg("-version").output().is_err() {
+            return;
+        }
+        let d = std::env::temp_dir();
+        for (rate, name) in [("30", "a.mp4"), ("24000/1001", "b.mkv"), ("25", "c.webm"), ("60", "d.mov")] {
+            let p = d.join(format!("bm-info-{}-{name}", std::process::id()));
+            let src = format!("testsrc=s=320x180:r={rate}:d=1");
+            assert!(command("ffmpeg").args(["-y", "-v", "error", "-f", "lavfi", "-i", &src, "-f", "lavfi", "-i", "sine=d=1"]).arg(&p).status().unwrap().success());
+            let a = probe(&p).unwrap();
+            let o = command("ffmpeg").args(["-hide_banner", "-i"]).arg(&p).output().unwrap();
+            let b = parse_info(&a.path, &String::from_utf8_lossy(&o.stderr)).unwrap();
+            std::fs::remove_file(&p).unwrap();
+            assert_eq!((a.w, a.h, a.has_audio, &a.kind), (b.w, b.h, b.has_audio, &b.kind), "{name}");
+            assert!((a.fps - b.fps).abs() < 0.001 && (a.dur - b.dur).abs() < 0.06, "{name}: {a:?} {b:?}");
+        }
     }
 }

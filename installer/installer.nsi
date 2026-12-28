@@ -1,9 +1,10 @@
-; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.1.0 -DBIN=<folder exe> installer/installer.nsi
+; Jalankan installer/ambil-ffmpeg.py sekali sebelumnya untuk mengisi installer/ffmpeg/ffmpeg.exe.
+; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.1.1 -DBIN=<folder exe> installer/installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
 !include MUI2.nsh
 !ifndef VERSION
-  !define VERSION "0.1.0"
+  !define VERSION "0.1.1"
 !endif
 !ifndef BIN
   !define BIN "..\target\release"
@@ -34,6 +35,10 @@ Section
   File "${BIN}/bernka-motion.exe"
   File "${BIN}/bernka-render.exe"
   File "../LICENSE"
+  SetOutPath "$INSTDIR\ffmpeg"
+  File "ffmpeg/ffmpeg.exe"
+  File "ffmpeg/LISENSI-GPLv3.txt"
+  File "ffmpeg/BACA-SAYA.txt"
   SetOutPath "$INSTDIR\examples"
   File "../examples/pembuka.bmotion"
   SetOutPath "$INSTDIR"
@@ -55,6 +60,10 @@ Section "Uninstall"
   Delete "$INSTDIR\bernka-motion.exe"
   Delete "$INSTDIR\bernka-render.exe"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\ffmpeg\ffmpeg.exe"
+  Delete "$INSTDIR\ffmpeg\LISENSI-GPLv3.txt"
+  Delete "$INSTDIR\ffmpeg\BACA-SAYA.txt"
+  RMDir "$INSTDIR\ffmpeg"
   Delete "$INSTDIR\examples\pembuka.bmotion"
   RMDir "$INSTDIR\examples"
   Delete "$INSTDIR\uninstall.exe"

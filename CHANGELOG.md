@@ -1,5 +1,9 @@
 # Catatan perubahan
 
+## 0.1.1 (28 Desember 2026)
+- FFmpeg 9.0.2 (build gyan.dev) disertakan di installer Windows; tidak perlu dipasang terpisah
+- Info media bisa dibaca tanpa `ffprobe`
+
 ## 0.1.0 (28 Desember 2026)
 Rilis pertama.
 
