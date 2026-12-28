@@ -1,10 +1,12 @@
 ; Jalankan installer/ambil-ffmpeg.py sekali sebelumnya untuk mengisi installer/ffmpeg/ffmpeg.exe.
-; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.1.1 -DBIN=<folder exe> installer/installer.nsi
+; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.2.0 -DBIN=<folder exe> installer/installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
 !include MUI2.nsh
+!include x64.nsh
+!include WinVer.nsh
 !ifndef VERSION
-  !define VERSION "0.1.1"
+  !define VERSION "0.2.0"
 !endif
 !ifndef BIN
   !define BIN "..\target\release"
@@ -30,7 +32,29 @@ VIAddVersionKey "FileDescription" "Bernka Motion Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "MIT License"
 
+Function .onInit
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "Bernka Motion membutuhkan Windows 64-bit." /SD IDOK
+    Abort
+  ${EndIf}
+  ${IfNot} ${AtLeastWin10}
+    MessageBox MB_ICONSTOP "Bernka Motion membutuhkan Windows 10 atau 11." /SD IDOK
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Section
+  ; Aplikasi yang masih terbuka mengunci berkasnya sendiri.
+  retry:
+  ClearErrors
+  ${If} ${FileExists} "$INSTDIR\bernka-motion.exe"
+    FileOpen $0 "$INSTDIR\bernka-motion.exe" a
+    ${If} ${Errors}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Bernka Motion masih terbuka. Simpan pekerjaan Anda, tutup aplikasinya, lalu pilih Retry." /SD IDCANCEL IDRETRY retry
+      Abort
+    ${EndIf}
+    FileClose $0
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File "${BIN}/bernka-motion.exe"
   File "${BIN}/bernka-render.exe"

@@ -1,0 +1,89 @@
+//! Uji mandiri GUI: `bernka-motion --uji-mandiri <folder>`.
+//! Menjalankan alur pengguna sungguhan di jendela asli, menyimpan tangkapan layar, lalu keluar.
+use crate::cmds::Cmd;
+use crate::state::*;
+use eframe::egui;
+use std::path::PathBuf;
+
+pub struct SelfTest {
+    pub dir: PathBuf,
+    step: usize,
+    frames: u32,
+    shot: Option<&'static str>,
+    log: Vec<String>,
+}
+impl SelfTest {
+    pub fn new(dir: PathBuf) -> Self {
+        let _ = std::fs::create_dir_all(&dir);
+        // Penjaga: jendela yang macet dianggap gagal.
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(240));
+            eprintln!("uji mandiri melewati batas waktu");
+            std::process::exit(3);
+        });
+        SelfTest { dir, step: 0, frames: 0, shot: None, log: vec![] }
+    }
+}
+impl App {
+    pub fn self_test(&mut self, ctx: &egui::Context) {
+        let Some(mut t) = self.test.take() else { return };
+        ctx.request_repaint();
+        t.frames += 1;
+        if let Some(name) = t.shot {
+            let img = ctx.input(|i| i.raw.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
+            if let Some(i) = img {
+                let d: Vec<u8> = i.pixels.iter().flat_map(|p| p.to_array()).collect();
+                let flat = i.pixels.iter().all(|p| *p == i.pixels[0]);
+                let ok = image::save_buffer(t.dir.join(format!("{name}.png")), &d, i.size[0] as u32, i.size[1] as u32, image::ColorType::Rgba8).is_ok() && !flat;
+                t.log.push(format!("{} {name} {}x{}", if ok { "OK" } else { "GAGAL" }, i.size[0], i.size[1]));
+                t.shot = None;
+                t.step += 1;
+                t.frames = 0;
+            }
+            self.test = Some(t);
+            return;
+        }
+        let ready = self.frame_key().is_some_and(|k| self.engine.get(&k).is_some());
+        let mut snap = |n| { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot); t.shot = Some(n) };
+        let mut next = false;
+        match t.step {
+            0 if t.frames > 20 => snap("1-awal"),
+            1 => { self.open_sample(); self.set_time(2.9); next = true }
+            2 if ready && t.frames > 5 => { if let Some(id) = self.cur().and_then(|c| c.layers.get(1)).map(|l| l.id) { self.select(id, false) } self.run(Cmd::ShowU, ctx); next = true }
+            3 if ready && t.frames > 5 => snap("2-proyek"),
+            4 => { self.add_effect("fx.glow"); self.run(Cmd::NewText, ctx); self.run(Cmd::Graph, ctx); next = true }
+            5 if ready && t.frames > 5 => { let n = self.cur().map_or(0, |c| c.layers.len()); t.log.push(format!("{} tambah layer: {n}", if n == 9 { "OK" } else { "GAGAL" })); self.run(Cmd::Undo, ctx); let m = self.cur().map_or(0, |c| c.layers.len()); t.log.push(format!("{} urungkan: {m}", if m == 8 { "OK" } else { "GAGAL" })); next = true }
+            6 => { self.edit_comp("uji", false, |c| c.work = (2., 2.5)); self.toggle_play(); next = true }
+            7 if t.frames > 60 && self.engine.cached(self.frame_key().unwrap_or(crate::engine::FrameKey { rev: 0, comp: 0, frame: 0, res: 0 })).len() >= 15 => { t.log.push("OK putar pratinjau".into()); self.playing = false; next = true }
+            8 => {
+                self.queue();
+                if let Some(j) = self.jobs.last_mut() { j.set.out = t.dir.join("hasil.mp4"); j.set.scale = 0.25 }
+                self.start_jobs(ctx);
+                next = true;
+            }
+            9 => match self.jobs.last().map(|j| j.state.lock().unwrap().clone()) {
+                Some(JobState::Done(_)) => {
+                    let r = bm_media::probe(&t.dir.join("hasil.mp4"));
+                    t.log.push(match r { Ok(f) if (f.w, f.h) == (480, 270) => format!("OK render MP4 {:.2} dtk", f.dur), r => format!("GAGAL render MP4: {r:?}") });
+                    next = true;
+                }
+                Some(JobState::Failed(e)) => { t.log.push(format!("GAGAL render: {e}")); next = true }
+                _ => {}
+            },
+            10 if t.frames > 5 => snap("3-render"),
+            11 => {
+                let bad = t.log.iter().any(|l| l.starts_with("GAGAL"));
+                let s = format!("Bernka Motion {}\ngrafis: {}\n{}\n", env!("CARGO_PKG_VERSION"), self.title_gfx(), t.log.join("\n"));
+                let _ = std::fs::write(t.dir.join("hasil.txt"), &s);
+                println!("{s}");
+                std::process::exit(bad as i32);
+            }
+            _ => {}
+        }
+        if next { t.step += 1; t.frames = 0 }
+        self.test = Some(t);
+    }
+    fn title_gfx(&self) -> &'static str {
+        crate::GFX.get().map_or("?", |s| s.as_str())
+    }
+}

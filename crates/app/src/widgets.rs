@@ -75,7 +75,7 @@ pub fn value(ui: &mut Ui, id: egui::Id, s: &PSpec, v: &Value, three_d: bool, com
         (PKind::Font, Value::Text(t)) => {
             let mut n = t.clone();
             let q = id.with("q");
-            egui::ComboBox::from_id_salt(id).selected_text(t).width(150.).height(320.).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt(id).selected_text(t).truncate().width((ui.available_width() - 4.).clamp(60., 150.)).height(320.).show_ui(ui, |ui| {
                 let mut f: String = ui.data(|d| d.get_temp(q)).unwrap_or_default();
                 ui.add(egui::TextEdit::singleline(&mut f).hint_text("Cari font"));
                 let lf = f.to_lowercase();

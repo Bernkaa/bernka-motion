@@ -41,10 +41,14 @@ pub struct Prefs {
     pub ffmpeg: Option<PathBuf>,
     pub recent: Vec<PathBuf>,
     pub seen_welcome: bool,
+    /// Skala antarmuka pilihan pengguna (Ctrl + dan Ctrl -).
+    pub zoom: f32,
+    /// Paksa OpenGL bila DirectX bermasalah.
+    pub opengl: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false }
     }
 }
 pub fn config_dir() -> PathBuf {
@@ -154,6 +158,9 @@ pub struct App {
     pub prefs: Prefs,
     pub dialog: Option<Dialog>,
     pub toast: Option<(String, bool, f64)>,
+    /// Pemberitahuan ini menawarkan tombol Urungkan.
+    pub toast_undo: bool,
+    pub test: Option<crate::selftest::SelfTest>,
     pub gesture: u64,
     pub jobs: Vec<Job>,
     pub show_queue: bool,
@@ -173,13 +180,14 @@ impl App {
     pub fn new(cc: &eframe::CreationContext, open: Option<PathBuf>) -> App {
         crate::theme::setup(&cc.egui_ctx);
         let prefs = Prefs::load();
+        cc.egui_ctx.set_zoom_factor(prefs.zoom.clamp(0.6, 2.));
         bm_media::ffmpeg::set_dir(prefs.ffmpeg.clone());
         let (tx, rx) = mpsc::channel();
         let proj = Arc::new(Project::default());
         let mut a = App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20),
-            audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
+            audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., focus_text: false, force_close: false, title: String::new(), bounds: Default::default(),
         };
         let auto = autosave_path();
@@ -193,9 +201,16 @@ impl App {
     }
     pub fn say(&mut self, s: impl Into<String>) {
         self.toast = Some((s.into(), false, 0.));
+        self.toast_undo = false;
+    }
+    /// Kabar setelah tindakan yang menghilangkan sesuatu: bisa langsung diurungkan.
+    pub fn say_undo(&mut self, s: impl Into<String>) {
+        self.say(s);
+        self.toast_undo = true;
     }
     pub fn err(&mut self, s: impl Into<String>) {
         self.toast = Some((s.into(), true, 0.));
+        self.toast_undo = false;
     }
     pub fn dirty(&self) -> bool {
         !Arc::ptr_eq(&self.proj, &self.saved)
@@ -218,6 +233,7 @@ impl App {
         self.set_proj(Arc::new(n));
     }
     pub fn set_proj(&mut self, p: Arc<Project>) {
+        crate::crash::watch(&p);
         self.proj = p;
         self.rev += 1;
         self.fix_selection();
@@ -594,8 +610,28 @@ impl App {
                 };
                 ctx.request_repaint();
             }
+            // Tombol di taskbar berkedip bila pengguna sedang di aplikasi lain.
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
         }).expect("thread ekspor");
     }
+}
+/// Tampilkan berkas di pengelola berkas.
+pub fn reveal(p: &std::path::Path) {
+    let r = if cfg!(windows) {
+        let mut a = std::ffi::OsString::from("/select,");
+        a.push(p);
+        std::process::Command::new("explorer").arg(a).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(p)).spawn()
+    };
+    drop(r);
+}
+/// Nama berkas pertama urutan PNG; format lain memakai tujuan apa adanya.
+pub fn output_file(s: &export::Settings) -> PathBuf {
+    if s.format != export::Format::PngSeq {
+        return s.out.clone();
+    }
+    s.out.parent().map(|p| p.to_path_buf()).unwrap_or_default()
 }
 pub fn autosave_path() -> PathBuf {
     config_dir().join("autosave.bmotion")

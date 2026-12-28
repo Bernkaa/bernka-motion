@@ -3,24 +3,68 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  linux:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev ffmpeg
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: ${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: linux-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --workspace --release --locked
-      - run: cargo run --release --locked -p bm-cli -- examples/pembuka.bmotion --scale 0.25 --range 2:2.5 -o hasil.gif
+
+  # windows-2022 satu generasi inti dengan Windows 10, windows-2025 dengan Windows 11.
+  # Runner tanpa kartu grafis menguji jalur DirectX 12 perangkat lunak (WARP).
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: python installer/ambil-ffmpeg.py
+      - shell: bash
+        run: echo "$PWD/installer/ffmpeg" >> "$GITHUB_PATH"
+      - run: cargo test --workspace --release --locked
+      - run: cargo build --release --locked -p bm-app -p bm-cli
+      - run: choco install nsis -y --no-progress
+      - name: Buat installer
+        shell: bash
+        run: |
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          mkdir -p dist
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN=../target/release installer/installer.nsi
+      - name: Pasang, jalankan, dan uji aplikasi yang terpasang
+        shell: pwsh
+        run: |
+          $s = Get-ChildItem dist/*-Setup.exe
+          $p = Start-Process $s.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer gagal: $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\Bernka Motion\bernka-motion.exe"
+          $p = Start-Process $exe -ArgumentList '--uji-mandiri', "$PWD\uji" -Wait -PassThru
+          Get-Content uji\hasil.txt, "$env:APPDATA\BernkaMotion\catatan.txt" -ErrorAction Continue
+          if ($p.ExitCode -ne 0) { throw "Uji mandiri gagal: $($p.ExitCode)" }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hasil-${{ matrix.os }}
+          path: |
+            uji
+            dist/*.exe

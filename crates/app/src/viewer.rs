@@ -32,7 +32,11 @@ impl Default for View {
 }
 impl View {
     /// Skala render x1000 untuk komposisi ini.
-    pub fn res_for(&self, _c: &Comp) -> u32 {
+    pub fn res_for(&self, c: &Comp) -> u32 {
+        // Kartu grafis dasar menerima tekstur paling besar 8192 piksel.
+        self.want_res().min(8_000_000 / c.w.max(c.h).max(1))
+    }
+    fn want_res(&self) -> u32 {
         match self.res {
             0 => [1., 0.5, 1. / 3., 0.25].into_iter().rev().find(|r| *r >= self.zoom * 0.95).map_or(1000, |r| (r * 1000f32) as u32),
             d => 1000 / d,
@@ -218,22 +222,65 @@ impl App {
     }
 
     fn welcome(&mut self, ui: &mut Ui, area: Rect) {
-        let mut b = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(area.center(), vec2(300., 250.))).layout(egui::Layout::top_down(egui::Align::Center)));
-        b.heading("Mulai komposisi");
-        b.label(egui::RichText::new("Seret berkas gambar, video, atau audio ke jendela ini, atau pilih salah satu.").color(MUTED));
-        b.add_space(8.);
-        let z = vec2(220., 30.);
-        if b.add_sized(z, egui::Button::new(egui::RichText::new("Komposisi baru").color(BG)).fill(EMBER)).clicked() {
-            self.dialog = Some(Dialog::Comp(self.comp_form(None)));
-        }
-        if b.add_sized(z, egui::Button::new("Impor berkas...")).clicked() {
-            self.run(crate::cmds::Cmd::Import, ui.ctx());
-        }
-        if b.add_sized(z, egui::Button::new("Buka contoh proyek")).clicked() {
-            match Project::from_json(include_str!("../../../examples/pembuka.bmotion")) {
-                Ok(p) => self.reset(p),
-                Err(e) => self.err(e),
+        let recent: Vec<_> = self.prefs.recent.iter().filter(|p| p.is_file()).take(4).cloned().collect();
+        let w = (area.width() - 32.).min(560.);
+        let h = (330. + if recent.is_empty() { 0. } else { 40. + recent.len() as f32 * 30. }).min(area.height() - 16.);
+        let mut b = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(area.center(), vec2(w, h))));
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut b, |ui| {
+            ui.label(egui::RichText::new("Mau buat apa hari ini?").font(sans(24.)));
+            ui.label(egui::RichText::new("Pilih ukuran kanvas. Semuanya bisa diubah nanti.").color(MUTED));
+            ui.add_space(10.);
+            let gap = 10.;
+            let cw = (w - 3. * gap - 12.) / 4.;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (n, d, cwid, chei) in [("Video lebar", "1920 x 1080", 1920u32, 1080u32), ("TikTok, Reels", "1080 x 1920", 1080, 1920), ("Feed Instagram", "1080 x 1350", 1080, 1350), ("Ukuran lain", "Atur sendiri", 0, 0)] {
+                    let (r, resp) = ui.allocate_exact_size(vec2(cw, 132.), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{n}, {d}")));
+                    let hot = resp.hovered() || resp.has_focus();
+                    let pt = ui.painter();
+                    pt.rect(r, 8., if hot { HOVER } else { RAISED }, Stroke::new(1f32, if hot { EMBER } else { LINE }));
+                    let c = pos2(r.center().x, r.top() + 46.);
+                    if cwid > 0 {
+                        let k = 56. / cwid.max(chei) as f32;
+                        pt.rect(Rect::from_center_size(c, vec2(cwid as f32, chei as f32) * k), 3., BG, Stroke::new(1.5f32, if hot { EMBER } else { MUTED }));
+                    } else {
+                        pt.text(c, Align2::CENTER_CENTER, ic::SLIDERS_HORIZONTAL, sans(30.), if hot { EMBER } else { MUTED });
+                    }
+                    pt.text(pos2(c.x, r.bottom() - 34.), Align2::CENTER_CENTER, n, sans(13.), TEXT);
+                    pt.text(pos2(c.x, r.bottom() - 16.), Align2::CENTER_CENTER, d, sans(11.), MUTED);
+                    if resp.clicked() {
+                        let mut f = self.comp_form(None);
+                        if cwid == 0 { self.dialog = Some(Dialog::Comp(f)); continue }
+                        (f.c.w, f.c.h) = (cwid, chei);
+                        let mut id = 0;
+                        self.edit("Komposisi baru", false, |p| id = p.add(&f.name, ItemKind::Comp(f.c), None));
+                        self.open_comp(id);
+                    }
+                }
+            });
+            ui.add_space(12.);
+            ui.horizontal(|ui| {
+                if ui.button(format!("{}  Buka proyek...", ic::FOLDER_OPEN)).clicked() { self.run(crate::cmds::Cmd::Open, ui.ctx()) }
+                if ui.button(format!("{}  Impor media...", ic::DOWNLOAD_SIMPLE)).clicked() { self.run(crate::cmds::Cmd::Import, ui.ctx()) }
+                if ui.button(format!("{}  Lihat contoh", ic::SPARKLE)).clicked() { self.open_sample() }
+            });
+            if !recent.is_empty() {
+                ui.add_space(14.);
+                ui.label(egui::RichText::new("Terakhir dibuka").color(MUTED));
+                for p in recent {
+                    let n = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    if ui.add(egui::Button::new(format!("{}  {n}", ic::FILM_STRIP)).frame(false)).on_hover_text(p.display().to_string()).clicked() { self.guard(After::Open(Some(p)), ui.ctx()) }
+                }
             }
+            ui.add_space(14.);
+            ui.label(egui::RichText::new("Anda juga bisa menyeret video, gambar, atau musik ke jendela ini.").color(MUTED));
+        });
+    }
+    pub fn open_sample(&mut self) {
+        match Project::from_json(include_str!("../../../examples/pembuka.bmotion")) {
+            Ok(p) => self.reset(p),
+            Err(e) => self.err(e),
         }
     }
 

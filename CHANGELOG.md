@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 0.2.0 (28 Desember 2026)
+- Windows 10 dan 11: tampilan memakai DirectX 12, dengan cadangan perangkat lunak lalu OpenGL
+- Tajam di layar 125% sampai 200%, jalur panjang, dan nama berkas UTF-8
+- Layar awal baru: pilih kanvas video lebar, TikTok, atau feed; proyek terakhir
+- Panduan Langkah pertama, baris petunjuk, dan tombol + pada efek dan preset
+- Hapus menampilkan tombol Urungkan; hasil render bisa langsung dibuka di foldernya
+- Ukuran tampilan bisa diatur dan diingat; dukungan awal pembaca layar
+- Proyek diselamatkan bila aplikasi berhenti mendadak
+- Installer menolak Windows lama dan mengingatkan bila aplikasi masih terbuka
+
 ## 0.1.1 (28 Desember 2026)
 - FFmpeg 9.0.2 (build gyan.dev) disertakan di installer Windows; tidak perlu dipasang terpisah
 - Info media bisa dibaca tanpa `ffprobe`

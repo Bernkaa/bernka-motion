@@ -90,6 +90,7 @@ impl App {
             if icon_button(ui, ic::TRASH, false, "Hapus item terpilih").clicked() && !self.items.is_empty() {
                 let it = std::mem::take(&mut self.items);
                 self.edit("Hapus item", false, |p| ops::delete_items(p, &it));
+                self.say_undo("Item dihapus dari proyek, beserta layer yang memakainya");
             }
             ui.add(egui::TextEdit::singleline(&mut self.item_search).hint_text("Cari").desired_width(f32::INFINITY));
         });
@@ -184,7 +185,7 @@ impl App {
         ui.label(RichText::new(&l.name).strong());
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if l.effects().next().is_none() {
-                ui.label(RichText::new("Belum ada efek. Klik dua kali efek di tab Efek & Preset.").color(MUTED));
+                ui.label(RichText::new("Belum ada efek. Klik + pada efek di tab Efek & Preset.").color(MUTED));
             }
             for g in l.effects() {
                 self.group_box(ui, &p, c, l, g);
@@ -267,6 +268,7 @@ impl App {
         let p = self.proj.clone();
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else {
             ui.weak("Belum ada komposisi.");
+            self.first_steps(ui);
             return;
         };
         let Some(l) = self.sel.last().and_then(|i| c.layer(*i)) else {
@@ -280,6 +282,7 @@ impl App {
             if ui.button("Pengaturan komposisi...").clicked() { self.run(Cmd::CompSettings, ui.ctx()) }
             ui.add_space(8.);
             ui.label(RichText::new("Pilih layer untuk mengubah propertinya.").color(MUTED));
+            self.first_steps(ui);
             return;
         };
         ui.label(RichText::new(if self.sel.len() > 1 { format!("{} layer terpilih", self.sel.len()) } else { l.name.clone() }).strong());
@@ -350,17 +353,67 @@ impl App {
         }
         self.gesture += 1;
     }
+    /// Langkah pertama: tercentang sendiri saat pengguna benar-benar melakukannya.
+    fn first_steps(&mut self, ui: &mut Ui) {
+        if self.prefs.seen_welcome { return }
+        let c = self.cur();
+        let mut animated = false;
+        if let Some(c) = c { c.layers.iter().for_each(|l| l.root.visit(&mut |_, p| animated |= p.animated() || p.expr.is_some())) }
+        let steps = [
+            ("Buat komposisi", "Kanvas tempat semua layer disusun.", c.is_some(), "Buat", Cmd::NewComp),
+            ("Tambah layer", "Teks, bentuk, gambar, atau video.", c.is_some_and(|c| !c.layers.is_empty()), "Tambah teks", Cmd::NewText),
+            ("Gerakkan sesuatu", "Klik ikon jam di samping properti, pindahkan playhead, lalu ubah nilainya. Atau klik dua kali sebuah preset animasi.", animated, "Lihat preset", Cmd::Presets),
+            ("Render hasilnya", "Simpan sebagai MP4 untuk dibagikan.", self.jobs.iter().any(|j| matches!(*j.state.lock().unwrap(), JobState::Done(_))), "Siapkan render", Cmd::Queue),
+        ];
+        let done = steps.iter().filter(|s| s.2).count();
+        let mut run = None;
+        ui.add_space(14.);
+        egui::Frame::none().fill(RAISED).rounding(8.).inner_margin(12.).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(if done == 4 { "Semua langkah beres" } else { "Langkah pertama" }).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if icon_button(ui, ic::X, false, "Tutup. Bisa dibuka lagi dari menu Bantuan").clicked() { self.prefs.seen_welcome = true; self.prefs.save() });
+            });
+            let next = steps.iter().position(|s| !s.2);
+            for (i, (t, d, ok, b, c)) in steps.into_iter().enumerate() {
+                ui.add_space(4.);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(if ok { ic::CHECK_CIRCLE } else { ic::CIRCLE }).size(16.).color(if ok { MINT } else { MUTED }));
+                    ui.label(RichText::new(t).color(if ok { MUTED } else { TEXT }));
+                });
+                // Hanya langkah berikutnya yang dijelaskan supaya tidak ramai.
+                if next == Some(i) {
+                    ui.label(RichText::new(d).color(MUTED));
+                    if ui.add_enabled(self.enabled(c), egui::Button::new(b).fill(HOVER)).clicked() { run = Some(c) }
+                }
+            }
+        });
+        if let Some(c) = run { self.run(c, ui.ctx()) }
+    }
     fn library(&mut self, ui: &mut Ui) {
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(format!("{} Cari efek atau preset", ic::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
         let q = self.search.to_lowercase();
-        let row = |ui: &mut Ui, n: &str| { let r = ui.add_sized(vec2(ui.available_width(), 20.), egui::SelectableLabel::new(false, "")); ui.painter_at(r.rect).text(r.rect.left_center() + vec2(8., 0.), Align2::LEFT_CENTER, n, sans(13.), TEXT); r };
+        let usable = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
+        if !usable { ui.label(RichText::new("Pilih layer dulu, lalu klik + pada efek atau preset.").color(MUTED)); }
+        // Benar bila tombol + diklik atau barisnya diklik dua kali.
+        let row = |ui: &mut Ui, n: &str| -> bool {
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, usable, n));
+            let b = Rect::from_min_max(egui::pos2(r.right() - 28., r.top()), r.max);
+            let br = ui.interact(b, resp.id.with("+"), Sense::click()).on_hover_text("Tambahkan ke layer terpilih");
+            let hot = resp.hovered() || br.hovered();
+            if hot { ui.painter().rect_filled(r, 4., RAISED); }
+            ui.painter_at(r).text(r.left_center() + vec2(8., 0.), Align2::LEFT_CENTER, n, sans(13.), if usable { TEXT } else { MUTED });
+            ui.painter().text(b.center(), Align2::CENTER_CENTER, ic::PLUS_CIRCLE, sans(16.), if br.hovered() && usable { EMBER } else if hot { MUTED } else { LINE });
+            br.clicked() || resp.double_clicked()
+        };
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let force = if q.is_empty() { None } else { Some(true) };
             let pr: Vec<_> = ops::PRESETS.iter().filter(|p| p.1.to_lowercase().contains(&q)).collect();
             if !pr.is_empty() {
                 egui::CollapsingHeader::new("Preset animasi").open(force).default_open(true).show(ui, |ui| for (id, n, text) in pr {
-                    let r = row(ui, &if *text { format!("Teks: {n}") } else { n.to_string() }).on_hover_text("Klik dua kali untuk menerapkan di playhead");
-                    if r.double_clicked() {
+                    let r = row(ui, &if *text { format!("Teks: {n}") } else { n.to_string() });
+                    if r {
                         let (ids, t, s) = (self.sel.clone(), self.time, self.size());
                         if ids.is_empty() { self.err("Pilih layer dulu"); return }
                         let mut ok = false;
@@ -373,7 +426,7 @@ impl App {
                 let v: Vec<_> = effects().filter(|e| e.cat == *cat && (e.label.to_lowercase().contains(&q) || cat.to_lowercase().contains(&q))).collect();
                 if v.is_empty() { continue }
                 egui::CollapsingHeader::new(*cat).open(force).show(ui, |ui| for e in v {
-                    if row(ui, e.label).on_hover_text("Klik dua kali untuk menambahkan").double_clicked() { self.add_effect(e.kind) }
+                    if row(ui, e.label) { self.add_effect(e.kind) }
                 });
             }
         });
@@ -457,8 +510,8 @@ impl App {
                     match &st {
                         JobState::Waiting => {}
                         JobState::Running => { let (a, b) = (j.prog.done.load(Relaxed), j.prog.total.load(Relaxed).max(1)); ui.add(egui::ProgressBar::new(a as f32 / b as f32).fill(EMBER).text(format!("{a} / {b}"))); ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
-                        JobState::Done(s) => { ui.label(RichText::new(format!("{} Selesai dalam {s:.1} dtk", ic::CHECK)).color(MINT)); }
-                        JobState::Failed(e) => { ui.label(RichText::new(e).color(ROSE)); }
+                        JobState::Done(s) => { let f = output_file(&j.set); ui.horizontal(|ui| { ui.label(RichText::new(format!("{} Selesai dalam {s:.1} dtk", ic::CHECK)).color(MINT)); if ui.button(format!("{}  Tampilkan di folder", ic::FOLDER_OPEN)).clicked() { reveal(&f) } }); }
+                        JobState::Failed(e) => { ui.horizontal_wrapped(|ui| { ui.label(RichText::new(e).color(ROSE)); if ui.button("Coba lagi").clicked() { j.prog = Default::default(); *j.state.lock().unwrap() = JobState::Waiting } }); }
                     }
                 });
             }

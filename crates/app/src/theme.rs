@@ -8,7 +8,7 @@ pub const LINE: Color32 = Color32::from_rgb(0x2e, 0x33, 0x3a);
 pub const TEXT: Color32 = Color32::from_rgb(0xdd, 0xdf, 0xe2);
 pub const MUTED: Color32 = Color32::from_rgb(0x93, 0x99, 0xa3);
 /// Sakelar yang mati: masih terbaca, tetapi jelas tidak aktif.
-pub const OFF: Color32 = Color32::from_rgb(0x55, 0x5c, 0x67);
+pub const OFF: Color32 = Color32::from_rgb(0x6b, 0x73, 0x80);
 /// Warna khas: bara. Dipakai hanya untuk pilihan, playhead, dan tindakan utama.
 pub const EMBER: Color32 = Color32::from_rgb(0xff, 0x8a, 0x4c);
 pub const EMBER_DIM: Color32 = Color32::from_rgb(0x5c, 0x38, 0x26);

@@ -105,6 +105,16 @@ impl App {
                         ui.label("Simpan otomatis");
                         ui.add(egui::DragValue::new(&mut p.autosave_min).range(0..=60).custom_formatter(|v, _| if v == 0. { "Mati".into() } else { format!("tiap {v} menit") }));
                         ui.end_row();
+                        ui.label("Ukuran tampilan");
+                        ui.horizontal(|ui| for (z, n) in [(0.85, "Kecil"), (1., "Normal"), (1.2, "Besar"), (1.4, "Sangat besar")] {
+                            if ui.selectable_label((p.zoom - z).abs() < 0.03, n).clicked() { p.zoom = z; ctx.set_zoom_factor(z) }
+                        });
+                        ui.end_row();
+                        if cfg!(windows) {
+                            ui.label("Grafis");
+                            ui.checkbox(&mut p.opengl, "Pakai OpenGL").on_hover_text("Nyalakan hanya bila tampilan rusak atau berkedip. Berlaku setelah aplikasi dibuka ulang.");
+                            ui.end_row();
+                        }
                         ui.label("Folder FFmpeg");
                         ui.horizontal(|ui| {
                             ui.label(p.ffmpeg.as_ref().map_or("Bawaan".into(), |d| d.display().to_string()));
@@ -245,6 +255,7 @@ impl App {
             Dialog::About => keep &= window(ctx, "Tentang", 360., |ui| {
                 ui.heading("Bernka Motion");
                 ui.label(format!("Versi {}", env!("CARGO_PKG_VERSION")));
+                ui.label(RichText::new(format!("Grafis: {}", crate::GFX.get().map_or("-", |s| s.as_str()))).small().color(MUTED));
                 ui.add_space(6.);
                 ui.label("Motion graphics dan compositing, ditulis dengan Rust. Lisensi MIT.");
                 ui.label(RichText::new("Produk independen. Tidak berafiliasi dengan Adobe.").small().color(MUTED));

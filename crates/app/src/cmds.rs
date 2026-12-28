@@ -104,6 +104,7 @@ cmds! {
     ShowU, "Tampilan", "Buka properti beranimasi", k(N, Key::U);
     ShowM, "Tampilan", "Buka mask", k(N, Key::M);
     ShowE, "Tampilan", "Buka efek", k(N, Key::E);
+    Presets, "Animasi", "Pustaka efek dan preset", None;
     Graph, "Tampilan", "Graph editor", k(S, Key::F3);
     ZoomFit, "Tampilan", "Pas jendela", k(S, Key::Slash);
     TlFit, "Tampilan", "Timeline: seluruh durasi", None;
@@ -120,6 +121,8 @@ cmds! {
     ToolPanCam, "Alat", "Geser kamera", None;
     ToolDolly, "Alat", "Maju-mundur kamera", None;
     Keys, "Bantuan", "Daftar pintasan", k(N, Key::F1);
+    Guide, "Bantuan", "Tampilkan langkah pertama", None;
+    LogDir, "Bantuan", "Buka folder catatan galat", None;
     About, "Bantuan", "Tentang Bernka Motion", None;
 }
 pub const MENUS: &[&str] = &["Berkas", "Edit", "Komposisi", "Layer", "Animasi", "Tampilan", "Bantuan"];
@@ -149,7 +152,7 @@ impl App {
         match c {
             Undo => self.hist.undo_label().is_some(),
             Redo => self.hist.redo_label().is_some(),
-            New | Open | Save | SaveAs | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | About => true,
+            New | Open | Save | SaveAs | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About => true,
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
             Precompose | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
             EasyEase | EaseIn | EaseOut | Hold | LinearKeys | KeysLeft | KeysRight => !self.keys.is_empty(),
@@ -333,10 +336,13 @@ impl App {
                     self.group = None;
                 } else if !ids.is_empty() {
                     let ids: Vec<u64> = ids.into_iter().filter(|i| self.layer(*i).is_some_and(|l| !l.lock)).collect();
+                    let n = ids.len();
                     self.edit_comp("Hapus layer", false, |c| ops::delete_layers(c, &ids));
+                    if n > 0 { self.say_undo(if n == 1 { "Layer dihapus".into() } else { format!("{n} layer dihapus") }) }
                 } else if !self.items.is_empty() {
                     let it = std::mem::take(&mut self.items);
                     self.edit("Hapus item", false, |p| ops::delete_items(p, &it));
+                    self.say_undo("Item dihapus dari proyek, beserta layer yang memakainya");
                 }
             }
             Palette => self.dialog = Some(Dialog::Palette { q: String::new(), sel: 0 }),
@@ -475,6 +481,7 @@ impl App {
                 self.tl.open.extend(ids);
                 self.tl.open.extend(g);
             }
+            Presets => { self.right = RightTab::Library; if self.sel.is_empty() { if let Some(i) = self.cur().and_then(|c| c.layers.first()).map(|l| l.id) { self.select(i, false) } } }
             Graph => self.tl.graph = !self.tl.graph,
             ZoomFit => self.view.fit = true,
             TlFit => self.tl.fit = true,
@@ -491,6 +498,8 @@ impl App {
             ToolPanCam => self.set_tool(Tool::PanCam),
             ToolDolly => self.set_tool(Tool::Dolly),
             Keys => self.dialog = Some(Dialog::Keys),
+            Guide => { self.prefs.seen_welcome = false; self.prefs.save(); self.sel.clear(); self.right = RightTab::Props }
+            LogDir => { let _ = std::fs::create_dir_all(config_dir()); reveal(&crate::crash::log_path()) }
             About => self.dialog = Some(Dialog::About),
         }
     }
