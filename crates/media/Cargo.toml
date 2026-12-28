@@ -1,0 +1,17 @@
+[package]
+name = "bm-media"
+description = "Impor, decode, dan ekspor media Bernka Motion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+bm-core.workspace = true
+bm-render.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "tga", "hdr", "exr"] }
+hound = "3.5"

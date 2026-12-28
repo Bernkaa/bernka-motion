@@ -1,0 +1,40 @@
+# Panduan singkat
+
+## Alur dasar
+1. **Ctrl+N** membuat komposisi. **Ctrl+I** mengimpor media, atau seret berkas ke jendela.
+2. Klik dua kali item di Project untuk memasukkannya ke komposisi.
+3. Klik ikon jam di samping properti untuk mulai menganimasikan. Pindahkan playhead, ubah nilai, keyframe dibuat otomatis.
+4. Pilih keyframe lalu **F9** untuk easing. **Shift+F3** membuka graph editor.
+5. **Spasi** memutar pratinjau. Garis hijau di penggaris menandai frame yang siap.
+6. **Ctrl+M** menambahkan ke Render Queue.
+
+**F1** menampilkan semua pintasan. **Ctrl+Shift+P** mencari perintah dan efek.
+
+## Alat gambar
+Kotak, elips, bintang, dan pena membuat **mask** bila satu layer solid, media, atau teks sedang terpilih. Bila tidak ada yang terpilih, alat itu membuat **shape layer** baru. Batalkan pilihan dengan **Ctrl+Shift+A**.
+
+Dengan pena: klik menambah titik, seret membuat lengkung, klik titik pertama menutup path, **Enter** selesai.
+
+## 3D
+Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Cahaya.
+
+## Ekspresi
+Klik kanan properti, pilih Tambah ekspresi. Hasil dan galat tampil langsung.
+
+```js
+wiggle(2, 30)                                       // goyang 2x per detik, 30 px
+loopOut("pingpong")                                 // ulangi keyframe bolak-balik
+value + time * 90                                   // berputar terus
+thisComp.layer("Logo").position.valueAtTime(time - 0.2)   // mengikuti dengan jeda
+linear(time, 0, 2, 0, 100)                          // petakan rentang
+effect("Slider Control")("Slider")                  // dikendalikan slider
+[value[0], thisComp.height / 2]                     // satu sumbu saja
+```
+
+Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOut key nearestKey numKeys valueAtTime velocityAtTime linear ease easeIn easeOut clamp random seedRandom gaussRandom noise length add sub mul div normalize lookAt timeToFrames framesToTime toComp toWorld marker Math`, ditambah variabel, `if`, `for`, `while`, fungsi, larik, dan template teks.
+
+## Visual musik
+Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk menggerakkan properti lain, pilih layer musik lalu **Animasi > Ubah audio menjadi keyframe**, dan rujuk slider hasilnya lewat ekspresi.
+
+## Bila lambat
+Turunkan Resolusi di bawah viewer, matikan motion blur komposisi selagi menyunting, atau naikkan memori pratinjau di Pengaturan.

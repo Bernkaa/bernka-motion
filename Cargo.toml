@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/render", "crates/media", "crates/cli", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Bernka"]
+repository = "https://github.com/Bernkaa/bernka-motion"
+
+[workspace.dependencies]
+bm-core = { path = "crates/core" }
+bm-render = { path = "crates/render" }
+bm-media = { path = "crates/media" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+glam = "0.29"
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Renderer CPU terlalu lambat tanpa optimasi, jadi build dev tetap dioptimasi.
+[profile.dev]
+opt-level = 2
+debug = 1

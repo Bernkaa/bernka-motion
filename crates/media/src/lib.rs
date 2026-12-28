@@ -1,0 +1,246 @@
+//! Media: impor berkas, decode gambar/video/audio, dan ekspor.
+//! Video dan audio terkompresi ditangani proses FFmpeg terpisah; gambar, WAV, GIF, dan PNG ditangani langsung.
+pub mod export;
+pub mod ffmpeg;
+
+use bm_core::{Footage, FootageKind};
+use bm_render::{Audio, Buf, Media};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "tga", "hdr", "exr"];
+pub const VIDEO_EXT: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mpg", "mpeg", "ts", "wmv", "flv", "gif"];
+pub const AUDIO_EXT: &[&str] = &["wav", "mp3", "aac", "m4a", "flac", "ogg", "opus", "wma"];
+
+fn ext(p: &Path) -> String {
+    p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
+}
+
+/// Baca metadata berkas menjadi footage.
+pub fn probe(path: &Path) -> Result<Footage, String> {
+    let e = ext(path);
+    let ps = path.to_string_lossy().to_string();
+    if !path.is_file() {
+        return Err(format!("Berkas tidak ditemukan: {ps}"));
+    }
+    if IMAGE_EXT.contains(&e.as_str()) {
+        let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.into_dimensions().map_err(|e| format!("Gambar tidak bisa dibaca: {e}"))?;
+        return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false });
+    }
+    if e == "wav" {
+        if let Ok(r) = hound::WavReader::open(path) {
+            let dur = r.duration() as f64 / r.spec().sample_rate as f64;
+            return Ok(Footage { path: ps, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio: true });
+        }
+    }
+    if VIDEO_EXT.contains(&e.as_str()) || AUDIO_EXT.contains(&e.as_str()) {
+        return ffmpeg::probe(path);
+    }
+    Err(format!("Format .{e} belum didukung"))
+}
+
+/// Kumpulkan urutan gambar bernomor yang memuat `path` (mis. shot_0001.png, shot_0002.png, ...).
+pub fn find_sequence(path: &Path) -> Vec<String> {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem().and_then(|s| s.to_str())) else { return vec![] };
+    let digits = stem.chars().rev().take_while(char::is_ascii_digit).count();
+    if digits == 0 {
+        return vec![];
+    }
+    let (prefix, e) = (&stem[..stem.len() - digits], ext(path));
+    let mut v: Vec<(u64, String)> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| {
+        let p = f.path();
+        let s = p.file_stem()?.to_str()?;
+        let n = s.strip_prefix(prefix)?;
+        (ext(&p) == e && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).then(|| Some((n.parse().ok()?, p.to_string_lossy().to_string())))?
+    }).collect();
+    v.sort();
+    if v.len() < 2 { vec![] } else { v.into_iter().map(|x| x.1).collect() }
+}
+pub fn sequence(path: &Path, fps: f64) -> Result<Footage, String> {
+    let files = find_sequence(path);
+    if files.is_empty() {
+        return Err("Tidak ada urutan gambar bernomor".into());
+    }
+    let mut f = probe(path)?;
+    f.dur = files.len() as f64 / fps;
+    f.fps = fps;
+    f.path = files[0].clone();
+    f.kind = FootageKind::Sequence { files };
+    Ok(f)
+}
+
+fn load_image(p: &str) -> Result<Buf, String> {
+    let i = image::ImageReader::open(p).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.decode().map_err(|e| e.to_string())?;
+    let i = i.into_rgba8();
+    Ok(Buf::from_rgba8(i.width() as usize, i.height() as usize, &i))
+}
+
+#[derive(Default)]
+struct Cache {
+    m: HashMap<(String, i64), (Arc<Buf>, u64)>,
+    tick: u64,
+    bytes: usize,
+}
+/// Penyimpanan media dengan cache frame LRU; aman dipakai beberapa thread.
+pub struct MediaStore {
+    cache: Mutex<Cache>,
+    audio: Mutex<HashMap<String, Option<Arc<Audio>>>>,
+    readers: Mutex<HashMap<String, ffmpeg::Reader>>,
+    /// Kesalahan pertama per berkas, untuk ditampilkan di GUI.
+    pub errors: Mutex<HashMap<String, String>>,
+    pub limit: usize,
+}
+impl Default for MediaStore {
+    fn default() -> Self {
+        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), errors: Mutex::default(), limit: 1 << 30 }
+    }
+}
+impl MediaStore {
+    pub fn clear(&self) {
+        *self.cache.lock().unwrap() = Cache::default();
+        self.audio.lock().unwrap().clear();
+        self.readers.lock().unwrap().clear();
+        self.errors.lock().unwrap().clear();
+    }
+    fn get(&self, k: &(String, i64)) -> Option<Arc<Buf>> {
+        let mut c = self.cache.lock().unwrap();
+        c.tick += 1;
+        let t = c.tick;
+        c.m.get_mut(k).map(|e| {
+            e.1 = t;
+            e.0.clone()
+        })
+    }
+    fn put(&self, k: (String, i64), b: Arc<Buf>) {
+        let mut c = self.cache.lock().unwrap();
+        c.tick += 1;
+        let t = c.tick;
+        c.bytes += b.px.len() * 16;
+        if let Some(o) = c.m.insert(k, (b, t)) {
+            c.bytes -= o.0.px.len() * 16;
+        }
+        while c.bytes > self.limit && c.m.len() > 1 {
+            let Some(k) = c.m.iter().min_by_key(|e| e.1 .1).map(|e| e.0.clone()) else { break };
+            if let Some(o) = c.m.remove(&k) {
+                c.bytes -= o.0.px.len() * 16;
+            }
+        }
+    }
+    fn fail(&self, path: &str, e: String) {
+        self.errors.lock().unwrap().entry(path.into()).or_insert(e);
+    }
+}
+impl Media for MediaStore {
+    fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>> {
+        let n = (f.dur * f.fps).round().max(1.) as i64;
+        let i = ((t * f.fps + 1e-3).floor() as i64).clamp(0, n - 1);
+        let (path, idx) = match &f.kind {
+            FootageKind::Image => (f.path.clone(), 0),
+            FootageKind::Sequence { files } => (files.get(i as usize)?.clone(), 0),
+            FootageKind::Video => (f.path.clone(), i),
+            FootageKind::Audio => return None,
+        };
+        let k = (path, idx);
+        if let Some(b) = self.get(&k) {
+            return Some(b);
+        }
+        if self.errors.lock().unwrap().contains_key(&k.0) {
+            return None;
+        }
+        if f.kind != FootageKind::Video {
+            return match load_image(&k.0) {
+                Ok(b) => {
+                    let b = Arc::new(b);
+                    self.put(k, b.clone());
+                    Some(b)
+                }
+                Err(e) => {
+                    self.fail(&k.0, e);
+                    None
+                }
+            };
+        }
+        let mut rs = self.readers.lock().unwrap();
+        if let Some(b) = self.get(&k) {
+            return Some(b);
+        }
+        if rs.len() > 6 && !rs.contains_key(&k.0) {
+            rs.clear();
+        }
+        let r = rs.entry(k.0.clone()).or_insert_with(|| ffmpeg::Reader::new(f));
+        match r.read(i) {
+            Ok(b) => {
+                let b = Arc::new(b);
+                self.put(k, b.clone());
+                Some(b)
+            }
+            Err(e) => {
+                self.fail(&k.0, e);
+                None
+            }
+        }
+    }
+    fn audio(&self, f: &Footage) -> Option<Arc<Audio>> {
+        let mut m = self.audio.lock().unwrap();
+        if let Some(a) = m.get(&f.path) {
+            return a.clone();
+        }
+        let r = load_audio(Path::new(&f.path));
+        if let Err(e) = &r {
+            self.fail(&f.path, e.clone());
+        }
+        let a = r.ok().map(Arc::new);
+        m.insert(f.path.clone(), a.clone());
+        a
+    }
+}
+
+fn load_audio(p: &Path) -> Result<Audio, String> {
+    if ext(p) == "wav" {
+        if let Ok(mut r) = hound::WavReader::open(p) {
+            let s = r.spec();
+            let v: Result<Vec<f32>, _> = match s.sample_format {
+                hound::SampleFormat::Float => r.samples::<f32>().collect(),
+                hound::SampleFormat::Int => { let k = 1. / (1i64 << (s.bits_per_sample - 1)) as f32; r.samples::<i32>().map(|x| x.map(|x| x as f32 * k)).collect() }
+            };
+            let v = v.map_err(|e| e.to_string())?;
+            let c = s.channels.max(1) as usize;
+            return Ok(Audio { rate: s.sample_rate, data: v.chunks_exact(c).map(|x| [x[0], x[if c > 1 { 1 } else { 0 }]]).collect() });
+        }
+    }
+    ffmpeg::decode_audio(p)
+}
+
+/// Cari berkas yang hilang di folder proyek (dan subfoldernya) menurut nama.
+pub fn relink(p: &mut bm_core::Project, dir: &Path) -> usize {
+    let mut found: HashMap<std::ffi::OsString, PathBuf> = HashMap::new();
+    let mut stack = vec![(dir.to_path_buf(), 0)];
+    while let Some((d, n)) = stack.pop() {
+        for f in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let q = f.path();
+            if q.is_dir() && n < 4 { stack.push((q, n + 1)) } else if let Some(k) = q.file_name() { found.insert(k.into(), q.clone()); }
+        }
+    }
+    let fix = |s: &str| -> Option<String> {
+        if Path::new(s).is_file() { return None }
+        // Pisahkan nama berkas dari jalur Windows maupun Unix.
+        let n = s.rsplit(['/', '\\']).next()?;
+        found.get(std::ffi::OsStr::new(n)).map(|q| q.to_string_lossy().to_string())
+    };
+    let mut n = 0;
+    for id in p.items.iter().filter(|i| matches!(i.kind, bm_core::ItemKind::Footage(_))).map(|i| i.id).collect::<Vec<_>>() {
+        let Some(f) = p.footage(id) else { continue };
+        let mut f = f.clone();
+        let mut ch = false;
+        if let Some(q) = fix(&f.path) { f.path = q; ch = true }
+        if let FootageKind::Sequence { files } = &mut f.kind {
+            for s in files { if let Some(q) = fix(s) { *s = q; ch = true } }
+        }
+        if ch {
+            n += 1;
+            if let Some(i) = p.item_mut(id) { i.kind = bm_core::ItemKind::Footage(f) }
+        }
+    }
+    n
+}

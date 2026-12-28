@@ -1,0 +1,66 @@
+; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.1.0 -DBIN=<folder exe> installer/installer.nsi
+Unicode true
+SetCompressor /SOLID lzma
+!include MUI2.nsh
+!ifndef VERSION
+  !define VERSION "0.1.0"
+!endif
+!ifndef BIN
+  !define BIN "..\target\release"
+!endif
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BernkaMotion"
+Name "Bernka Motion"
+OutFile "..\dist\BernkaMotion-${VERSION}-Setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\Bernka Motion"
+RequestExecutionLevel user
+!define MUI_ICON "../assets/icon.ico"
+!define MUI_UNICON "../assets/icon.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\bernka-motion.exe"
+!insertmacro MUI_PAGE_LICENSE "../LICENSE"
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Indonesian"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "Bernka Motion"
+VIAddVersionKey "FileDescription" "Bernka Motion Setup"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "MIT License"
+
+Section
+  SetOutPath "$INSTDIR"
+  File "${BIN}/bernka-motion.exe"
+  File "${BIN}/bernka-render.exe"
+  File "../LICENSE"
+  SetOutPath "$INSTDIR\examples"
+  File "../examples/pembuka.bmotion"
+  SetOutPath "$INSTDIR"
+  CreateShortcut "$SMPROGRAMS\Bernka Motion.lnk" "$INSTDIR\bernka-motion.exe"
+  WriteRegStr HKCU "Software\Classes\.bmotion" "" "BernkaMotion.Project"
+  WriteRegStr HKCU "Software\Classes\BernkaMotion.Project" "" "Proyek Bernka Motion"
+  WriteRegStr HKCU "Software\Classes\BernkaMotion.Project\DefaultIcon" "" "$INSTDIR\bernka-motion.exe,0"
+  WriteRegStr HKCU "Software\Classes\BernkaMotion.Project\shell\open\command" "" '"$INSTDIR\bernka-motion.exe" "%1"'
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "Bernka Motion"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Bernka"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\bernka-motion.exe"
+  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegDWORD HKCU "${KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+SectionEnd
+Section "Uninstall"
+  Delete "$INSTDIR\bernka-motion.exe"
+  Delete "$INSTDIR\bernka-render.exe"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\examples\pembuka.bmotion"
+  RMDir "$INSTDIR\examples"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\Bernka Motion.lnk"
+  DeleteRegKey HKCU "${KEY}"
+  DeleteRegKey HKCU "Software\Classes\.bmotion"
+  DeleteRegKey HKCU "Software\Classes\BernkaMotion.Project"
+SectionEnd

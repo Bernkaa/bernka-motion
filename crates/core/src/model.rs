@@ -1,0 +1,487 @@
+use crate::anim::Prop;
+use crate::registry::{migrate, new_group};
+use crate::value::Value;
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Id unik untuk item, layer, grup, dan properti.
+pub fn next_id() -> u64 {
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+fn reserve(id: u64) {
+    NEXT.fetch_max(id + 1, Ordering::Relaxed);
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub uid: u64,
+    pub kind: String,
+    pub name: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    pub items: Vec<Node>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Node {
+    Group(Group),
+    Prop(Prop),
+}
+fn yes() -> bool {
+    true
+}
+
+impl Group {
+    pub fn prop(&self, key: &str) -> Option<&Prop> {
+        self.items.iter().find_map(|n| match n {
+            Node::Prop(p) if p.key == key => Some(p),
+            _ => None,
+        })
+    }
+    pub fn prop_mut(&mut self, key: &str) -> Option<&mut Prop> {
+        self.items.iter_mut().find_map(|n| match n {
+            Node::Prop(p) if p.key == key => Some(p),
+            _ => None,
+        })
+    }
+    pub fn groups(&self) -> impl Iterator<Item = &Group> {
+        self.items.iter().filter_map(|n| if let Node::Group(g) = n { Some(g) } else { None })
+    }
+    pub fn child(&self, kind: &str) -> Option<&Group> {
+        self.groups().find(|g| g.kind == kind)
+    }
+    pub fn child_mut(&mut self, kind: &str) -> Option<&mut Group> {
+        self.items.iter_mut().find_map(|n| match n {
+            Node::Group(g) if g.kind == kind => Some(g),
+            _ => None,
+        })
+    }
+    /// Setel nilai statis; panik hanya bila kunci salah ketik (kesalahan program).
+    pub fn with(mut self, key: &str, v: Value) -> Self {
+        self.prop_mut(key).unwrap_or_else(|| panic!("properti tidak ada: {key}")).value = v;
+        self
+    }
+    pub fn push(mut self, g: Group) -> Self {
+        self.items.push(Node::Group(g));
+        self
+    }
+    /// Kunjungi semua properti beserta kind grup pemiliknya.
+    pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Group, &'a Prop)) {
+        for n in &self.items {
+            match n {
+                Node::Prop(p) => f(self, p),
+                Node::Group(g) => g.visit(f),
+            }
+        }
+    }
+    pub fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Prop)) {
+        for n in &mut self.items {
+            match n {
+                Node::Prop(p) => f(p),
+                Node::Group(g) => g.visit_mut(f),
+            }
+        }
+    }
+    pub fn find_prop(&self, uid: u64) -> Option<(&Group, &Prop)> {
+        for n in &self.items {
+            match n {
+                Node::Prop(p) if p.uid == uid => return Some((self, p)),
+                Node::Group(g) => {
+                    if let Some(r) = g.find_prop(uid) {
+                        return Some(r);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    pub fn find_prop_mut(&mut self, uid: u64) -> Option<&mut Prop> {
+        for n in &mut self.items {
+            match n {
+                Node::Prop(p) if p.uid == uid => return Some(p),
+                Node::Group(g) => {
+                    if let Some(r) = g.find_prop_mut(uid) {
+                        return Some(r);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    pub fn find_group(&self, uid: u64) -> Option<&Group> {
+        if self.uid == uid {
+            return Some(self);
+        }
+        self.groups().find_map(|g| g.find_group(uid))
+    }
+    pub fn find_group_mut(&mut self, uid: u64) -> Option<&mut Group> {
+        if self.uid == uid {
+            return Some(self);
+        }
+        self.items.iter_mut().find_map(|n| if let Node::Group(g) = n { g.find_group_mut(uid) } else { None })
+    }
+    /// Hapus subgrup di mana pun dalam pohon.
+    pub fn remove_group(&mut self, uid: u64) -> bool {
+        let n = self.items.len();
+        self.items.retain(|i| !matches!(i, Node::Group(g) if g.uid == uid));
+        self.items.len() != n || self.items.iter_mut().any(|i| if let Node::Group(g) = i { g.remove_group(uid) } else { false })
+    }
+    /// Pindahkan subgrup sebanyak `d` langkah di antara saudaranya.
+    pub fn move_group(&mut self, uid: u64, d: i32) -> bool {
+        if let Some(i) = self.items.iter().position(|n| matches!(n, Node::Group(g) if g.uid == uid)) {
+            let j = i as i32 + d;
+            if j >= 0 && (j as usize) < self.items.len() && matches!(self.items[j as usize], Node::Group(_)) {
+                self.items.swap(i, j as usize);
+            }
+            return true;
+        }
+        self.items.iter_mut().any(|i| if let Node::Group(g) = i { g.move_group(uid, d) } else { false })
+    }
+    /// Beri id baru untuk seluruh pohon (dipakai saat menduplikasi).
+    pub fn renew(&mut self) {
+        self.uid = next_id();
+        for n in &mut self.items {
+            match n {
+                Node::Prop(p) => p.uid = next_id(),
+                Node::Group(g) => g.renew(),
+            }
+        }
+    }
+    fn max_id(&self) -> u64 {
+        self.items.iter().map(|n| match n { Node::Prop(p) => p.uid, Node::Group(g) => g.max_id() }).max().unwrap_or(0).max(self.uid)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Blend {
+    Normal, Dissolve, Darken, Multiply, ColorBurn, LinearBurn, DarkerColor, Add, Lighten, Screen, ColorDodge, LighterColor,
+    Overlay, SoftLight, HardLight, LinearLight, VividLight, PinLight, HardMix, Difference, Exclusion, Subtract, Divide,
+    Hue, Saturation, Color, Luminosity, StencilAlpha, StencilLuma, SilhouetteAlpha, SilhouetteLuma,
+}
+impl Blend {
+    pub const ALL: &'static [(Blend, &'static str)] = &[
+        (Blend::Normal, "Normal"), (Blend::Dissolve, "Dissolve"), (Blend::Darken, "Darken"), (Blend::Multiply, "Multiply"),
+        (Blend::ColorBurn, "Color Burn"), (Blend::LinearBurn, "Linear Burn"), (Blend::DarkerColor, "Darker Color"), (Blend::Add, "Add"),
+        (Blend::Lighten, "Lighten"), (Blend::Screen, "Screen"), (Blend::ColorDodge, "Color Dodge"), (Blend::LighterColor, "Lighter Color"),
+        (Blend::Overlay, "Overlay"), (Blend::SoftLight, "Soft Light"), (Blend::HardLight, "Hard Light"), (Blend::LinearLight, "Linear Light"),
+        (Blend::VividLight, "Vivid Light"), (Blend::PinLight, "Pin Light"), (Blend::HardMix, "Hard Mix"), (Blend::Difference, "Difference"),
+        (Blend::Exclusion, "Exclusion"), (Blend::Subtract, "Subtract"), (Blend::Divide, "Divide"), (Blend::Hue, "Hue"),
+        (Blend::Saturation, "Saturation"), (Blend::Color, "Color"), (Blend::Luminosity, "Luminosity"), (Blend::StencilAlpha, "Stencil Alpha"),
+        (Blend::StencilLuma, "Stencil Luma"), (Blend::SilhouetteAlpha, "Silhouette Alpha"), (Blend::SilhouetteLuma, "Silhouette Luma"),
+    ];
+    pub fn label(self) -> &'static str {
+        Self::ALL.iter().find(|b| b.0 == self).map_or("", |b| b.1)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MatteMode {
+    Alpha,
+    AlphaInv,
+    Luma,
+    LumaInv,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Matte {
+    pub layer: u64,
+    pub mode: MatteMode,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum LayerKind {
+    /// Footage atau komposisi di panel Project.
+    Item(u64),
+    Solid,
+    Shape,
+    Text,
+    Null,
+    Camera,
+    Light,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Marker {
+    pub t: f64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Layer {
+    pub id: u64,
+    pub name: String,
+    pub kind: LayerKind,
+    /// Posisi waktu lokal nol pada komposisi.
+    pub start: f64,
+    pub tin: f64,
+    pub tout: f64,
+    /// Persen; 200 = dua kali lebih lambat, negatif = mundur.
+    pub stretch: f64,
+    pub visible: bool,
+    pub audio: bool,
+    pub solo: bool,
+    pub lock: bool,
+    pub shy: bool,
+    pub fx_on: bool,
+    pub motion_blur: bool,
+    pub three_d: bool,
+    pub adjustment: bool,
+    #[serde(default)]
+    pub remap: bool,
+    pub blend: Blend,
+    pub matte: Option<Matte>,
+    pub parent: Option<u64>,
+    pub color: u8,
+    #[serde(default)]
+    pub markers: Vec<Marker>,
+    pub root: Group,
+}
+
+impl Layer {
+    pub fn new(name: &str, kind: LayerKind, dur: f64, size: [f64; 2]) -> Layer {
+        let c = [size[0] / 2., size[1] / 2.];
+        let mut root = new_group("root", size);
+        let mut add = |k: &str| root.items.push(Node::Group(new_group(k, size)));
+        match kind {
+            LayerKind::Item(_) => { add("remap"); add("audio"); }
+            LayerKind::Solid => add("source"),
+            LayerKind::Shape => add("contents"),
+            LayerKind::Text => { add("text"); add("animators"); }
+            LayerKind::Camera => add("camera"),
+            LayerKind::Light => add("light"),
+            LayerKind::Null => {}
+        }
+        if !matches!(kind, LayerKind::Camera | LayerKind::Light) {
+            add("masks");
+            add("effects");
+        }
+        add("transform");
+        if !matches!(kind, LayerKind::Camera | LayerKind::Light | LayerKind::Null) {
+            add("material");
+        }
+        let color = match kind { LayerKind::Item(_) => 1, LayerKind::Solid => 2, LayerKind::Shape => 3, LayerKind::Text => 4, LayerKind::Null => 5, LayerKind::Camera => 6, LayerKind::Light => 7 };
+        let mut l = Layer {
+            id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false,
+            lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, blend: Blend::Normal,
+            matte: None, parent: None, color, markers: vec![], root,
+        };
+        l.tr_mut("position").value = Value::V3([c[0], c[1], 0.]);
+        l
+    }
+    pub fn transform(&self) -> &Group {
+        self.root.child("transform").expect("layer selalu punya transform")
+    }
+    pub fn tr(&self, key: &str) -> &Prop {
+        self.transform().prop(key).expect("properti transform")
+    }
+    pub fn tr_mut(&mut self, key: &str) -> &mut Prop {
+        self.root.child_mut("transform").and_then(|t| t.prop_mut(key)).expect("properti transform")
+    }
+    pub fn effects(&self) -> impl Iterator<Item = &Group> {
+        self.root.child("effects").into_iter().flat_map(|g| g.groups())
+    }
+    pub fn masks(&self) -> impl Iterator<Item = &Group> {
+        self.root.child("masks").into_iter().flat_map(|g| g.groups())
+    }
+    /// Waktu komposisi → waktu lokal layer.
+    pub fn local(&self, t: f64) -> f64 {
+        (t - self.start) * 100. / if self.stretch.abs() < 1e-6 { 100. } else { self.stretch }
+    }
+    pub fn to_comp(&self, local: f64) -> f64 {
+        self.start + local * self.stretch / 100.
+    }
+    pub fn active(&self, t: f64) -> bool {
+        t >= self.tin - 1e-6 && t < self.tout - 1e-6
+    }
+    pub fn is_visual(&self) -> bool {
+        !matches!(self.kind, LayerKind::Null | LayerKind::Camera | LayerKind::Light)
+    }
+    pub fn is_3d(&self) -> bool {
+        self.three_d || matches!(self.kind, LayerKind::Camera | LayerKind::Light)
+    }
+    /// Geser layer tanpa mengubah isinya.
+    pub fn shift(&mut self, d: f64) {
+        self.start += d;
+        self.tin += d;
+        self.tout += d;
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Comp {
+    pub w: u32,
+    pub h: u32,
+    pub fps: f64,
+    pub dur: f64,
+    pub bg: [f64; 3],
+    /// Indeks 0 = paling atas.
+    pub layers: Vec<Layer>,
+    pub work: (f64, f64),
+    pub motion_blur: bool,
+    /// Derajat (180 = setengah frame).
+    pub shutter: f64,
+    pub mb_samples: u32,
+    #[serde(default)]
+    pub markers: Vec<Marker>,
+}
+impl Comp {
+    pub fn new(w: u32, h: u32, fps: f64, dur: f64) -> Self {
+        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![] }
+    }
+    pub fn layer(&self, id: u64) -> Option<&Layer> {
+        self.layers.iter().find(|l| l.id == id)
+    }
+    pub fn layer_mut(&mut self, id: u64) -> Option<&mut Layer> {
+        self.layers.iter_mut().find(|l| l.id == id)
+    }
+    pub fn index_of(&self, id: u64) -> Option<usize> {
+        self.layers.iter().position(|l| l.id == id)
+    }
+    pub fn frames(&self) -> i64 {
+        (self.dur * self.fps).round().max(1.) as i64
+    }
+    pub fn frame_of(&self, t: f64) -> i64 {
+        (t * self.fps + 1e-4).floor() as i64
+    }
+    pub fn time_of(&self, f: i64) -> f64 {
+        f as f64 / self.fps
+    }
+    pub fn snap(&self, t: f64) -> f64 {
+        (t * self.fps).round() / self.fps
+    }
+    /// Apakah `parent` boleh menjadi induk `child` tanpa membuat siklus.
+    pub fn can_parent(&self, child: u64, parent: u64) -> bool {
+        let mut p = Some(parent);
+        while let Some(x) = p {
+            if x == child {
+                return false;
+            }
+            p = self.layer(x).and_then(|l| l.parent);
+        }
+        true
+    }
+    pub fn timecode(&self, t: f64) -> String {
+        let base = self.fps.round().max(1.) as i64;
+        let f = self.frame_of(t.max(0.));
+        format!("{:02}:{:02}:{:02}:{:02}", f / base / 3600, f / base / 60 % 60, f / base % 60, f % base)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum FootageKind {
+    Image,
+    /// Folder berisi frame berurutan; `path` = berkas pertama.
+    Sequence { files: Vec<String> },
+    Video,
+    Audio,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Footage {
+    pub path: String,
+    pub kind: FootageKind,
+    pub w: u32,
+    pub h: u32,
+    pub fps: f64,
+    pub dur: f64,
+    pub has_audio: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ItemKind {
+    Folder,
+    Footage(Footage),
+    Comp(Comp),
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: u64,
+    pub name: String,
+    pub folder: Option<u64>,
+    pub kind: ItemKind,
+}
+
+pub const FORMAT: u32 = 1;
+
+/// Proyek. Item dibungkus `Arc` sehingga snapshot undo dan thread render murah.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub format: u32,
+    pub items: Vec<Arc<Item>>,
+}
+impl Default for Project {
+    fn default() -> Self {
+        Project { format: FORMAT, items: vec![] }
+    }
+}
+
+impl Project {
+    pub fn item(&self, id: u64) -> Option<&Item> {
+        self.items.iter().find(|i| i.id == id).map(|i| &**i)
+    }
+    pub fn item_mut(&mut self, id: u64) -> Option<&mut Item> {
+        self.items.iter_mut().find(|i| i.id == id).map(Arc::make_mut)
+    }
+    pub fn comp(&self, id: u64) -> Option<&Comp> {
+        match &self.item(id)?.kind { ItemKind::Comp(c) => Some(c), _ => None }
+    }
+    pub fn comp_mut(&mut self, id: u64) -> Option<&mut Comp> {
+        match &mut self.item_mut(id)?.kind { ItemKind::Comp(c) => Some(c), _ => None }
+    }
+    pub fn footage(&self, id: u64) -> Option<&Footage> {
+        match &self.item(id)?.kind { ItemKind::Footage(f) => Some(f), _ => None }
+    }
+    pub fn add(&mut self, name: &str, kind: ItemKind, folder: Option<u64>) -> u64 {
+        let id = next_id();
+        self.items.push(Arc::new(Item { id, name: name.into(), folder, kind }));
+        id
+    }
+    pub fn comps(&self) -> impl Iterator<Item = (u64, &str, &Comp)> {
+        self.items.iter().filter_map(|i| if let ItemKind::Comp(c) = &i.kind { Some((i.id, i.name.as_str(), c)) } else { None })
+    }
+    pub fn item_size(&self, id: u64) -> Option<([f64; 2], f64)> {
+        match &self.item(id)?.kind {
+            ItemKind::Comp(c) => Some(([c.w as f64, c.h as f64], c.dur)),
+            ItemKind::Footage(f) => Some(([f.w as f64, f.h as f64], f.dur)),
+            ItemKind::Folder => None,
+        }
+    }
+    /// Ukuran sumber layer dalam piksel; shape/teks memakai origin (0,0) tanpa ukuran tetap.
+    pub fn layer_size(&self, comp: &Comp, l: &Layer) -> [f64; 2] {
+        match &l.kind {
+            LayerKind::Item(i) => self.item_size(*i).map_or([100.; 2], |s| s.0),
+            LayerKind::Solid => l.root.child("source").and_then(|g| g.prop("size")).map_or([100.; 2], |p| p.value.v2()),
+            LayerKind::Null => [100.; 2],
+            _ => [comp.w as f64, comp.h as f64],
+        }
+    }
+    /// Apakah comp `a` (langsung atau tidak) memuat item `b`.
+    pub fn contains(&self, a: u64, b: u64) -> bool {
+        a == b || self.comp(a).is_some_and(|c| c.layers.iter().any(|l| matches!(l.kind, LayerKind::Item(i) if self.contains(i, b))))
+    }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("model selalu bisa diserialisasi")
+    }
+    pub fn from_json(s: &str) -> Result<Project, String> {
+        let mut p: Project = serde_json::from_str(s).map_err(|e| format!("Berkas proyek rusak: {e}"))?;
+        if p.format > FORMAT {
+            return Err(format!("Proyek dibuat dengan versi yang lebih baru (format {}).", p.format));
+        }
+        p.format = FORMAT;
+        let sizes: Vec<(u64, [f64; 2])> = p.items.iter().filter_map(|i| p.item_size(i.id).map(|s| (i.id, s.0))).collect();
+        for it in &mut p.items {
+            let it = Arc::make_mut(it);
+            reserve(it.id);
+            if let ItemKind::Comp(c) = &mut it.kind {
+                let cs = [c.w as f64, c.h as f64];
+                for l in &mut c.layers {
+                    reserve(l.id);
+                    let s = match l.kind { LayerKind::Item(i) => sizes.iter().find(|s| s.0 == i).map_or(cs, |s| s.1), _ => cs };
+                    migrate(&mut l.root, s);
+                    reserve(l.root.max_id());
+                }
+            }
+        }
+        Ok(p)
+    }
+}

@@ -1,0 +1,435 @@
+//! Operasi edit tingkat tinggi. Semua murni terhadap model sehingga bisa diuji tanpa GUI.
+use crate::anim::{Handle, Interp, Prop, EASE};
+use crate::eval::layer_matrix;
+use crate::model::*;
+use crate::registry::new_group;
+use crate::value::Value;
+use glam::{DVec3, EulerRot};
+use std::collections::HashMap;
+
+/// Salinan layer dengan id baru; tautan parent/matte antar salinan ikut dipetakan.
+pub fn clone_layers(src: &[Layer]) -> Vec<Layer> {
+    let map: HashMap<u64, u64> = src.iter().map(|l| (l.id, next_id())).collect();
+    src.iter()
+        .map(|l| {
+            let mut n = l.clone();
+            n.id = map[&l.id];
+            n.root.renew();
+            n.parent = l.parent.map(|p| *map.get(&p).unwrap_or(&p));
+            if let Some(m) = &mut n.matte {
+                m.layer = *map.get(&m.layer).unwrap_or(&m.layer);
+            }
+            n
+        })
+        .collect()
+}
+pub fn duplicate(c: &mut Comp, ids: &[u64]) -> Vec<u64> {
+    let src: Vec<Layer> = c.layers.iter().filter(|l| ids.contains(&l.id)).cloned().collect();
+    let new = clone_layers(&src);
+    let out = new.iter().map(|l| l.id).collect();
+    for (old, mut n) in src.iter().zip(new) {
+        n.name = bump_name(&old.name, c);
+        let i = c.index_of(old.id).unwrap_or(0);
+        c.layers.insert(i, n);
+    }
+    out
+}
+fn bump_name(n: &str, c: &Comp) -> String {
+    let (base, mut k) = match n.rsplit_once(' ') { Some((b, d)) if d.parse::<u32>().is_ok() => (b, d.parse::<u32>().unwrap_or(1)), _ => (n, 1) };
+    loop {
+        k += 1;
+        let s = format!("{base} {k}");
+        if !c.layers.iter().any(|l| l.name == s) {
+            return s;
+        }
+    }
+}
+/// Hapus layer dan bersihkan tautan yang menunjuk kepadanya.
+pub fn delete_layers(c: &mut Comp, ids: &[u64]) {
+    c.layers.retain(|l| !ids.contains(&l.id));
+    for l in &mut c.layers {
+        if l.parent.is_some_and(|p| ids.contains(&p)) {
+            l.parent = None;
+        }
+        if l.matte.is_some_and(|m| ids.contains(&m.layer)) {
+            l.matte = None;
+        }
+    }
+}
+/// Belah layer pada `t`; bagian kedua diletakkan di atas.
+pub fn split(c: &mut Comp, id: u64, t: f64) -> Option<u64> {
+    let i = c.index_of(id)?;
+    let l = &c.layers[i];
+    if t <= l.tin + 1e-6 || t >= l.tout - 1e-6 {
+        return None;
+    }
+    let mut b = clone_layers(std::slice::from_ref(l)).remove(0);
+    b.tin = t;
+    c.layers[i].tout = t;
+    let nid = b.id;
+    c.layers.insert(i, b);
+    Some(nid)
+}
+/// Geser urutan tumpukan layer terpilih sebanyak `d` (negatif = ke atas).
+pub fn reorder(c: &mut Comp, ids: &[u64], d: i32) {
+    let mut idx: Vec<usize> = ids.iter().filter_map(|i| c.index_of(*i)).collect();
+    idx.sort();
+    if d > 0 {
+        idx.reverse();
+    }
+    for i in idx {
+        let j = i as i64 + d as i64;
+        if j >= 0 && (j as usize) < c.layers.len() && !ids.contains(&c.layers[j as usize].id) {
+            c.layers.swap(i, j as usize);
+        }
+    }
+}
+/// Pindahkan layer terpilih ke dalam komposisi baru, digantikan satu layer.
+pub fn precompose(p: &mut Project, cid: u64, ids: &[u64], name: &str) -> Option<(u64, u64)> {
+    let folder = p.item(cid)?.folder;
+    let c = p.comp(cid)?;
+    let top = c.layers.iter().position(|l| ids.contains(&l.id))?;
+    let moved: Vec<Layer> = c.layers.iter().filter(|l| ids.contains(&l.id)).cloned().collect();
+    let mut nc = Comp { layers: moved, markers: vec![], ..c.clone() };
+    for l in &mut nc.layers {
+        l.parent = l.parent.filter(|p| ids.contains(p));
+        l.matte = l.matte.filter(|m| ids.contains(&m.layer));
+    }
+    nc.bg = [0.; 3];
+    let (dur, size) = (nc.dur, [nc.w as f64, nc.h as f64]);
+    let nid = p.add(name, ItemKind::Comp(nc), folder);
+    let mut l = Layer::new(name, LayerKind::Item(nid), dur, size);
+    l.tr_mut("anchor").value = Value::V3([size[0] / 2., size[1] / 2., 0.]);
+    let lid = l.id;
+    let c = p.comp_mut(cid)?;
+    delete_layers(c, ids);
+    c.layers.insert(top.min(c.layers.len()), l);
+    Some((nid, lid))
+}
+/// Hapus item proyek beserta semua layer yang memakainya.
+pub fn delete_items(p: &mut Project, ids: &[u64]) {
+    let mut all = ids.to_vec();
+    loop {
+        let more: Vec<u64> = p.items.iter().filter(|i| i.folder.is_some_and(|f| all.contains(&f)) && !all.contains(&i.id)).map(|i| i.id).collect();
+        if more.is_empty() {
+            break;
+        }
+        all.extend(more);
+    }
+    p.items.retain(|i| !all.contains(&i.id));
+    for id in p.comps().map(|c| c.0).collect::<Vec<_>>() {
+        let used: Vec<u64> = p.comp(id).map_or(vec![], |c| c.layers.iter().filter(|l| matches!(l.kind, LayerKind::Item(i) if all.contains(&i))).map(|l| l.id).collect());
+        if !used.is_empty() {
+            if let Some(c) = p.comp_mut(id) {
+                delete_layers(c, &used);
+            }
+        }
+    }
+}
+
+/// Setel induk sambil mempertahankan posisi visual pada waktu `t`.
+pub fn set_parent(p: &mut Project, cid: u64, child: u64, parent: Option<u64>, t: f64) -> bool {
+    let Some(c) = p.comp(cid) else { return false };
+    if parent.is_some_and(|x| !c.can_parent(child, x)) {
+        return false;
+    }
+    let Some(l) = c.layer(child) else { return false };
+    let three_d = l.is_3d();
+    let world = |tt: f64| layer_matrix(p, c, l, tt);
+    let pm = |tt: f64| parent.and_then(|x| c.layer(x)).map_or(glam::DMat4::IDENTITY, |x| layer_matrix(p, c, x, tt));
+    let old = |tt: f64| l.parent.and_then(|x| c.layer(x)).map_or(glam::DMat4::IDENTITY, |x| layer_matrix(p, c, x, tt));
+    let fix = |tt: f64, v: [f64; 3]| (pm(tt).inverse() * old(tt)).transform_point3(DVec3::from_array(v)).to_array();
+    let mut pos = l.tr("position").clone();
+    pos.value = Value::V3(fix(t, pos.value.v3()));
+    for k in &mut pos.keys {
+        k.v = Value::V3(fix(l.to_comp(k.t), k.v.v3()));
+    }
+    let rel = pm(t).inverse() * world(t);
+    let (s, q, _) = rel.to_scale_rotation_translation();
+    let l = p.comp_mut(cid).and_then(|c| c.layer_mut(child)).expect("layer sudah dicek");
+    l.parent = parent;
+    *l.tr_mut("position") = pos;
+    let mut put = |k: &str, v: Value| {
+        let x = l.tr_mut(k);
+        if !x.animated() && x.expr.is_none() {
+            x.value = v;
+        }
+    };
+    if three_d {
+        let (x, y, z) = q.to_euler(EulerRot::XYZ);
+        put("orientation", Value::V3([x.to_degrees(), y.to_degrees(), z.to_degrees()]));
+        for k in ["rotation_x", "rotation_y", "rotation"] {
+            put(k, Value::Num(0.));
+        }
+    } else {
+        put("rotation", Value::Num(rel.x_axis.y.atan2(rel.x_axis.x).to_degrees()));
+    }
+    if !matches!(l.kind, LayerKind::Camera | LayerKind::Light) {
+        let sy = if three_d { s.y } else { (rel.x_axis.x * rel.y_axis.y - rel.x_axis.y * rel.y_axis.x) / rel.x_axis.truncate().length().max(1e-9) };
+        let v = [rel.x_axis.truncate().length() * 100., sy * 100., s.z * 100.];
+        let x = l.tr_mut("scale");
+        if !x.animated() && x.expr.is_none() {
+            x.value = Value::V3(v);
+        }
+    }
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EaseKind {
+    Linear,
+    Easy,
+    In,
+    Out,
+    Hold,
+    Overshoot,
+    Expo,
+}
+/// Terapkan easing pada keyframe terpilih.
+pub fn apply_ease(p: &mut Prop, sel: &[usize], e: EaseKind) {
+    let lin = Handle { x: 1. / 3., y: 1. / 3. };
+    for &i in sel {
+        if i >= p.keys.len() {
+            continue;
+        }
+        // Segmen sebelumnya ikut menjadi bezier supaya handle masuk berlaku.
+        if e != EaseKind::Hold && i > 0 && p.keys[i - 1].interp == Interp::Linear && e != EaseKind::Linear {
+            p.keys[i - 1].interp = Interp::Bezier;
+            if !sel.contains(&(i - 1)) {
+                p.keys[i - 1].hout = lin;
+            }
+        }
+        if e != EaseKind::Hold && e != EaseKind::Linear && p.keys[i].interp == Interp::Linear && i + 1 < p.keys.len() && !sel.contains(&(i + 1)) {
+            p.keys[i + 1].hin = lin;
+        }
+        let k = &mut p.keys[i];
+        match e {
+            EaseKind::Linear => { k.interp = Interp::Linear; k.hin = lin; k.hout = lin; }
+            EaseKind::Hold => k.interp = Interp::Hold,
+            EaseKind::Easy => { k.interp = Interp::Bezier; k.hin = EASE; k.hout = EASE; }
+            EaseKind::In => { k.interp = Interp::Bezier; k.hin = EASE; k.hout = lin; }
+            EaseKind::Out => { k.interp = Interp::Bezier; k.hin = lin; k.hout = EASE; }
+            EaseKind::Overshoot => { k.interp = Interp::Bezier; k.hin = Handle { x: 0.45, y: -0.45 }; k.hout = EASE; }
+            EaseKind::Expo => { k.interp = Interp::Bezier; k.hin = Handle { x: 0.85, y: 0. }; k.hout = Handle { x: 0.85, y: 0. }; }
+        }
+    }
+}
+/// Balik urutan keyframe terpilih dalam rentang waktunya.
+pub fn reverse_keys(p: &mut Prop, sel: &[usize]) {
+    let ts: Vec<f64> = sel.iter().filter_map(|i| p.keys.get(*i)).map(|k| k.t).collect();
+    let (Some(a), Some(b)) = (ts.iter().copied().reduce(f64::min), ts.iter().copied().reduce(f64::max)) else { return };
+    let interp: Vec<Interp> = p.keys.iter().map(|k| k.interp).collect();
+    for &i in sel {
+        let prev = i.checked_sub(1).filter(|j| sel.contains(j)).map(|j| interp[j]);
+        if let Some(k) = p.keys.get_mut(i) {
+            k.t = a + b - k.t;
+            std::mem::swap(&mut k.hin, &mut k.hout);
+            k.interp = prev.unwrap_or(k.interp);
+        }
+    }
+    p.sort_keys();
+}
+/// Nyalakan time remap dengan dua keyframe identitas.
+pub fn enable_remap(l: &mut Layer, dur: f64, on: bool) {
+    l.remap = on;
+    if let Some(p) = l.root.child_mut("remap").and_then(|g| g.prop_mut("time")) {
+        if on && p.keys.is_empty() {
+            p.set_key(0., Value::Num(0.));
+            p.set_key(dur, Value::Num(dur));
+        }
+    }
+}
+
+// ---------- Preset ----------
+pub const PRESETS: &[(&str, &str, bool)] = &[
+    // id, nama, khusus teks
+    ("fade_in", "Fade In", false),
+    ("fade_out", "Fade Out", false),
+    ("pop", "Pop In (Overshoot)", false),
+    ("slide_up", "Slide Up", false),
+    ("slide_left", "Slide From Right", false),
+    ("spin_in", "Spin In", false),
+    ("float", "Float (Expression)", false),
+    ("wiggle", "Wiggle Position (Expression)", false),
+    ("spin", "Spin Forever (Expression)", false),
+    ("pulse", "Pulse Scale (Expression)", false),
+    ("glow_flicker", "Neon Flicker", false),
+    ("cam_push", "Slow Push In", false),
+    ("tx_type", "Typewriter", true),
+    ("tx_rise", "Rise by Character", true),
+    ("tx_words", "Fade Up Words", true),
+    ("tx_bounce", "Bounce Drop", true),
+    ("tx_random", "Random Fade", true),
+    ("tx_blur", "Blur In", true),
+    ("tx_track", "Tracking Expand", true),
+    ("tx_wave", "Wave", true),
+];
+/// Terapkan preset animasi mulai waktu komposisi `t`.
+pub fn apply_preset(l: &mut Layer, id: &str, t: f64, size: [f64; 2]) -> bool {
+    let s = l.local(t);
+    let e = l.local(l.tout);
+    let anim = |p: &mut Prop, ks: &[(f64, Value)], ez: EaseKind| {
+        for (t, v) in ks {
+            p.set_key(*t, v.clone());
+        }
+        let ix: Vec<usize> = ks.iter().filter_map(|k| p.key_at(k.0)).collect();
+        apply_ease(p, &ix, ez);
+    };
+    let n = Value::Num;
+    if id.starts_with("tx_") {
+        if l.kind != LayerKind::Text {
+            return false;
+        }
+        let mut g = new_group("animator", size);
+        g.name = PRESETS.iter().find(|p| p.0 == id).map_or("Animator", |p| p.1).into();
+        let mut d = 1.2;
+        let g = match id {
+            "tx_type" => g.with("opacity", n(0.)),
+            "tx_rise" => g.with("opacity", n(0.)).with("position", Value::V2([0., 80.])).with("shape", n(1.)),
+            "tx_words" => g.with("opacity", n(0.)).with("position", Value::V2([0., 40.])).with("shape", n(1.)).with("based", n(2.)),
+            "tx_bounce" => { d = 1.6; g.with("opacity", n(0.)).with("position", Value::V2([0., -220.])).with("rotation", n(-25.)).with("shape", n(1.)) }
+            "tx_random" => g.with("opacity", n(0.)).with("shape", n(1.)).with("random", n(1.)),
+            "tx_blur" => g.with("opacity", n(0.)).with("blur", n(30.)).with("scale", Value::V2([160., 160.])).with("shape", n(1.)),
+            "tx_track" => { d = 2.; g.with("tracking", n(300.)).with("opacity", n(0.)) }
+            _ => g.with("position", Value::V2([0., -40.])).with("shape", n(5.)).with("end", n(30.)),
+        };
+        let mut g = g;
+        match id {
+            "tx_type" => anim(g.prop_mut("start").expect("start"), &[(s, n(0.)), (s + d, n(100.))], EaseKind::Linear),
+            "tx_track" => anim(g.prop_mut("amount").expect("amount"), &[(s, n(100.)), (s + d, n(0.))], EaseKind::Expo),
+            "tx_wave" => g.prop_mut("offset").expect("offset").expr = Some("(time * 60) % 160 - 30".into()),
+            _ => anim(g.prop_mut("offset").expect("offset"), &[(s, n(-100.)), (s + d, n(100.))], if id == "tx_bounce" { EaseKind::Overshoot } else { EaseKind::Easy }),
+        }
+        // Ramp Up dengan offset -100→100: seleksi menyapu keluar dari teks.
+        if let Some(a) = l.root.child_mut("animators") {
+            a.items.push(Node::Group(g));
+        }
+        return true;
+    }
+    match id {
+        "fade_in" => anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.6, n(100.))], EaseKind::Easy),
+        "fade_out" => anim(l.tr_mut("opacity"), &[((e - 0.6).max(s), n(100.)), (e, n(0.))], EaseKind::Easy),
+        "pop" => {
+            let v = l.tr("scale").at(s).v3();
+            anim(l.tr_mut("scale"), &[(s, Value::V3([0., 0., v[2]])), (s + 0.5, Value::V3(v))], EaseKind::Overshoot);
+        }
+        "slide_up" | "slide_left" => {
+            let v = l.tr("position").at(s).v3();
+            let from = if id == "slide_up" { [v[0], v[1] + size[1] * 0.6, v[2]] } else { [v[0] + size[0] * 0.8, v[1], v[2]] };
+            anim(l.tr_mut("position"), &[(s, Value::V3(from)), (s + 0.8, Value::V3(v))], EaseKind::Expo);
+            anim(l.tr_mut("opacity"), &[(s, n(0.)), (s + 0.4, n(100.))], EaseKind::Easy);
+        }
+        "spin_in" => {
+            let (r, v) = (l.tr("rotation").at(s).num(), l.tr("scale").at(s).v3());
+            anim(l.tr_mut("rotation"), &[(s, n(r - 180.)), (s + 0.8, n(r))], EaseKind::Expo);
+            anim(l.tr_mut("scale"), &[(s, Value::V3([0., 0., v[2]])), (s + 0.8, Value::V3(v))], EaseKind::Expo);
+        }
+        "float" => l.tr_mut("position").expr = Some("value + [Math.sin(time * 1.3) * 12, Math.sin(time * 2) * 18]".into()),
+        "wiggle" => l.tr_mut("position").expr = Some("wiggle(2, 25)".into()),
+        "spin" => l.tr_mut("rotation").expr = Some("value + time * 90".into()),
+        "pulse" => l.tr_mut("scale").expr = Some("var s = 1 + 0.08 * Math.sin(time * 5);\nmul(value, s)".into()),
+        "glow_flicker" => {
+            l.tr_mut("opacity").expr = Some("seedRandom(Math.floor(time * 18), true);\nrandom() > 0.15 ? value : value * 0.25".into());
+            if let Some(f) = l.root.child_mut("effects") {
+                f.items.push(Node::Group(new_group("fx.glow", size).with("threshold", n(20.)).with("intensity", n(1.6))));
+            }
+        }
+        "cam_push" => {
+            let v = l.tr("scale").at(s).v3();
+            anim(l.tr_mut("scale"), &[(s, Value::V3(v)), (e, Value::V3([v[0] * 1.12, v[1] * 1.12, v[2]]))], EaseKind::Linear);
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn comp() -> (Project, u64, Vec<u64>) {
+        let mut p = Project::default();
+        let mut c = Comp::new(800, 600, 25., 4.);
+        for n in ["A", "B", "C"] {
+            c.layers.push(Layer::new(n, LayerKind::Solid, 4., [800., 600.]));
+        }
+        let ids = c.layers.iter().map(|l| l.id).collect();
+        let id = p.add("C1", ItemKind::Comp(c), None);
+        (p, id, ids)
+    }
+    #[test]
+    fn duplicate_remaps_links() {
+        let (mut p, id, l) = comp();
+        let c = p.comp_mut(id).unwrap();
+        c.layer_mut(l[0]).unwrap().parent = Some(l[1]);
+        let n = duplicate(c, &[l[0], l[1]]);
+        assert_eq!(c.layers.len(), 5);
+        assert_eq!(c.layer(n[0]).unwrap().parent, Some(n[1]));
+        assert_eq!(c.layer(n[0]).unwrap().name, "A 2");
+    }
+    #[test]
+    fn split_and_delete() {
+        let (mut p, id, l) = comp();
+        let c = p.comp_mut(id).unwrap();
+        let b = split(c, l[1], 2.).unwrap();
+        assert_eq!((c.layer(l[1]).unwrap().tout, c.layer(b).unwrap().tin), (2., 2.));
+        assert!(split(c, l[1], 3.).is_none());
+        c.layer_mut(l[0]).unwrap().parent = Some(b);
+        delete_layers(c, &[b]);
+        assert_eq!(c.layer(l[0]).unwrap().parent, None);
+    }
+    #[test]
+    fn precompose_moves_layers() {
+        let (mut p, id, l) = comp();
+        let (n, nl) = precompose(&mut p, id, &[l[1], l[2]], "Pre").unwrap();
+        assert_eq!(p.comp(n).unwrap().layers.len(), 2);
+        let c = p.comp(id).unwrap();
+        assert_eq!(c.layers.len(), 2);
+        assert_eq!(c.index_of(nl), Some(1));
+        assert!(p.contains(id, n) && !p.contains(n, id));
+        delete_items(&mut p, &[n]);
+        assert_eq!(p.comp(id).unwrap().layers.len(), 1);
+    }
+    #[test]
+    fn parenting_keeps_world_transform() {
+        let (mut p, id, l) = comp();
+        {
+            let c = p.comp_mut(id).unwrap();
+            let a = c.layer_mut(l[0]).unwrap();
+            a.tr_mut("rotation").value = Value::Num(30.);
+            a.tr_mut("scale").value = Value::V3([50., 50., 100.]);
+            let b = c.layer_mut(l[1]).unwrap();
+            b.tr_mut("position").value = Value::V3([100., 50., 0.]);
+            b.tr_mut("rotation").value = Value::Num(-70.);
+        }
+        let w = |p: &Project| { let c = p.comp(id).unwrap(); layer_matrix(p, c, c.layer(l[1]).unwrap(), 0.) };
+        let before = w(&p);
+        assert!(set_parent(&mut p, id, l[1], Some(l[0]), 0.));
+        assert!(before.abs_diff_eq(w(&p), 1e-6));
+        assert!(!set_parent(&mut p, id, l[0], Some(l[1]), 0.), "siklus harus ditolak");
+        assert!(set_parent(&mut p, id, l[1], None, 0.));
+        assert!(before.abs_diff_eq(w(&p), 1e-6));
+    }
+    #[test]
+    fn presets_apply_and_project_roundtrips() {
+        let (mut p, id, _) = comp();
+        let c = p.comp_mut(id).unwrap();
+        for (k, _, text) in PRESETS {
+            let mut l = Layer::new("x", if *text { LayerKind::Text } else { LayerKind::Solid }, 4., [800., 600.]);
+            assert!(apply_preset(&mut l, k, 0.5, [800., 600.]), "{k}");
+            c.layers.push(l);
+        }
+        let q = Project::from_json(&p.to_json()).unwrap();
+        assert_eq!(p, q);
+        assert!(Project::from_json("{\"format\":99,\"items\":[]}").is_err());
+        assert!(Project::from_json("bukan json").is_err());
+    }
+    #[test]
+    fn reverse_keys_swaps_values() {
+        let mut p = Prop::new(1, "opacity", Value::Num(0.));
+        for (t, v) in [(0., 0.), (1., 10.), (4., 40.)] {
+            p.set_key(t, Value::Num(v));
+        }
+        reverse_keys(&mut p, &[0, 1, 2]);
+        assert_eq!(p.keys.iter().map(|k| (k.t, k.v.num())).collect::<Vec<_>>(), [(0., 40.), (3., 10.), (4., 0.)]);
+    }
+}

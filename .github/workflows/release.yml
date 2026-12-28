@@ -1,0 +1,31 @@
+name: Rilis
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cocokkan versi dengan tag
+        shell: bash
+        run: |
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          [ "v$V" = "$TAG" ] || { echo "Tag $TAG tidak cocok dengan versi $V"; exit 1; }
+          echo "V=$V" >> "$GITHUB_ENV"
+      - run: cargo test --workspace --release --locked
+      - run: cargo build --release --locked -p bm-app -p bm-cli
+      - run: choco install nsis -y --no-progress
+      - name: Buat installer
+        shell: bash
+        run: |
+          mkdir -p dist
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN=../target/release installer/installer.nsi
+          cd dist && sha256sum *.exe > SHA256SUMS.txt
+      - shell: bash
+        run: gh release upload "$TAG" dist/* --clobber

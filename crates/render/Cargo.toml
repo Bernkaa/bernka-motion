@@ -1,0 +1,16 @@
+[package]
+name = "bm-render"
+description = "Renderer CPU Bernka Motion: compositing, mask, shape, teks, 3D, efek"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+bm-core.workspace = true
+glam.workspace = true
+rayon.workspace = true
+tiny-skia = "0.11"
+rustybuzz = "0.20"
+fontdb = "0.23"

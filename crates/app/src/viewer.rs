@@ -1,0 +1,797 @@
+use crate::state::*;
+use crate::theme::*;
+use crate::widgets::icon_button;
+use bm_core::eval::{camera_view, layer_matrix, Params};
+use bm_core::*;
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui_phosphor::regular as ic;
+use glam::{DMat3, DMat4, DVec3, DVec4};
+
+pub struct View {
+    pub zoom: f32,
+    pub pan: Vec2,
+    pub fit: bool,
+    /// 0 = otomatis mengikuti zoom, selain itu pembagi.
+    pub res: u32,
+    pub guides: bool,
+    pub grid: bool,
+    pub overlay: bool,
+    pub channel: usize,
+    pub checker: bool,
+    tex: Option<egui::TextureHandle>,
+    shown: Option<(crate::engine::FrameKey, usize)>,
+    drag: Option<Drag>,
+    /// Path yang sedang digambar: (layer, prop).
+    pub pen: Option<(u64, u64)>,
+    pub area: Rect,
+}
+impl Default for View {
+    fn default() -> Self {
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, tex: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
+    }
+}
+impl View {
+    /// Skala render x1000 untuk komposisi ini.
+    pub fn res_for(&self, _c: &Comp) -> u32 {
+        match self.res {
+            0 => [1., 0.5, 1. / 3., 0.25].into_iter().rev().find(|r| *r >= self.zoom * 0.95).map_or(1000, |r| (r * 1000f32) as u32),
+            d => 1000 / d,
+        }
+    }
+}
+#[derive(Clone)]
+enum Drag {
+    Pan,
+    Move { start: [f64; 2], pos: Vec<(u64, [f64; 3])>, moved: bool },
+    Scale { id: u64, anchor: [f64; 2], start: [f64; 2], scale: [f64; 3], axes: [bool; 2] },
+    Rotate { id: u64, center: Pos2, from: f64, rot: f64 },
+    Anchor { id: u64, a0: [f64; 3], p0: [f64; 3] },
+    Draw { start: [f64; 2] },
+    Vertex { layer: u64, prop: u64, i: usize, part: u8 },
+    PointParam { layer: u64, prop: u64 },
+    Cam { id: u64, pos: DVec3, tgt: DVec3, m: Pos2 },
+}
+/// Pemetaan bidang layer ↔ piksel komposisi.
+#[derive(Clone, Copy)]
+pub struct Plane(DMat3, DMat3);
+impl Plane {
+    pub fn new(p: &Project, c: &Comp, l: &Layer, t: f64) -> Plane {
+        let m = layer_matrix(p, c, l, t);
+        let h = if l.is_3d() {
+            let k = camera_view(p, c, t);
+            let v = k.view * m;
+            let f = |q: DVec4| DVec3::new(k.zoom * q.x + k.center[0] * q.z, k.zoom * q.y + k.center[1] * q.z, q.z);
+            DMat3::from_cols(f(v.x_axis), f(v.y_axis), f(v.w_axis))
+        } else {
+            let f = |q: DVec4, w| DVec3::new(q.x, q.y, w);
+            DMat3::from_cols(f(m.x_axis, 0.), f(m.y_axis, 0.), f(m.w_axis, 1.))
+        };
+        Plane(h, h.inverse())
+    }
+    fn ap(m: DMat3, p: [f64; 2]) -> Option<[f64; 2]> {
+        let v = m * DVec3::new(p[0], p[1], 1.);
+        (v.z.abs() > 1e-9 && v.is_finite()).then(|| [v.x / v.z, v.y / v.z])
+    }
+    pub fn fwd(&self, p: [f64; 2]) -> Option<[f64; 2]> {
+        let v = self.0 * DVec3::new(p[0], p[1], 1.);
+        (v.z > 1e-6).then(|| [v.x / v.z, v.y / v.z])
+    }
+    pub fn inv(&self, p: [f64; 2]) -> Option<[f64; 2]> {
+        Self::ap(self.1, p)
+    }
+}
+
+impl App {
+    /// Kotak isi layer dalam ruang layer.
+    pub fn layer_bounds(&mut self, id: u64) -> Option<[f64; 4]> {
+        let p = self.proj.clone();
+        let c = p.comp(self.comp?)?;
+        let l = c.layer(id)?;
+        if !matches!(l.kind, LayerKind::Shape | LayerKind::Text) {
+            let s = p.layer_size(c, l);
+            return Some([0., 0., s[0], s[1]]);
+        }
+        let f = c.frame_of(self.time);
+        if let Some((r, g, b)) = self.bounds.get(&id) {
+            if *r == self.rev && *g == f {
+                return *b;
+            }
+        }
+        let rn = bm_render::Renderer::new(&p, &bm_render::NoMedia, &self.engine.content);
+        let b = rn.layer_content(c, l, self.time, 0.5, 0, Some(0)).map(|b| {
+            let s = b.scale as f64;
+            [(b.ox as f64 + 1.) / s, (b.oy as f64 + 1.) / s, (b.ox as f64 + b.w as f64 - 1.) / s, (b.oy as f64 + b.h as f64 - 1.) / s]
+        });
+        self.bounds.insert(id, (self.rev, f, b));
+        b
+    }
+    fn hit(&mut self, q: [f64; 2]) -> Option<u64> {
+        let p = self.proj.clone();
+        let c = p.comp(self.comp?)?;
+        let solo = c.layers.iter().any(|l| l.solo);
+        let t = self.time;
+        for l in c.layers.iter().filter(|l| l.active(t) && !l.lock && !l.adjustment && if solo { l.solo } else { l.visible } && !matches!(l.kind, LayerKind::Camera | LayerKind::Light)) {
+            let (Some(b), Some(x)) = (self.layer_bounds(l.id), Plane::new(&p, c, l, self.time).inv(q)) else { continue };
+            if x[0] >= b[0] && x[0] <= b[2] && x[1] >= b[1] && x[1] <= b[3] {
+                return Some(l.id);
+            }
+        }
+        None
+    }
+
+    pub fn viewer(&mut self, ui: &mut Ui) {
+        let full = ui.available_rect_before_wrap();
+        let foot = Rect::from_min_max(pos2(full.left(), full.bottom() - 32.), full.max);
+        let area = Rect::from_min_max(full.min, pos2(full.right(), foot.top()));
+        self.view.area = area;
+        ui.painter().rect_filled(area, 0., BG);
+        self.viewer_footer(ui, foot);
+        let p = self.proj.clone();
+        let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return self.welcome(ui, area) };
+        let cs = vec2(c.w as f32, c.h as f32);
+        if self.view.fit {
+            let k = ((area.width() - 40.) / cs.x).min((area.height() - 40.) / cs.y).max(0.02);
+            self.view.zoom = k;
+            self.view.pan = Vec2::ZERO;
+        }
+        let resp = ui.interact(area, ui.id().with("viewer"), Sense::click_and_drag());
+        // Zoom di posisi kursor.
+        if resp.hovered() {
+            let (sc, zd, m) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
+            let f = zd * (sc.y * 0.003).exp();
+            if (f - 1.).abs() > 1e-4 {
+                if let Some(m) = m {
+                    let ctr = area.center() + self.view.pan;
+                    let z = (self.view.zoom * f).clamp(0.02, 32.);
+                    self.view.pan += (m - ctr) * (1. - z / self.view.zoom);
+                    self.view.zoom = z;
+                    self.view.fit = false;
+                }
+            }
+        }
+        let img = Rect::from_center_size(area.center() + self.view.pan, cs * self.view.zoom);
+        let pt = ui.painter_at(area);
+        let bg = c.bg.map(|v| (v * 255.) as u8);
+        pt.rect_filled(img, 0., Color32::from_rgb(bg[0], bg[1], bg[2]));
+        if self.view.checker {
+            let v = img.intersect(area);
+            let n = 10.;
+            let (mut y, mut j) = (v.top(), 0);
+            while y < v.bottom() {
+                let (mut x, mut i) = (v.left(), 0);
+                while x < v.right() {
+                    if (i + j) % 2 == 0 {
+                        pt.rect_filled(Rect::from_min_size(pos2(x, y), vec2(n, n)).intersect(v), 0., Color32::from_gray(70));
+                    }
+                    x += n;
+                    i += 1;
+                }
+                y += n;
+                j += 1;
+            }
+        }
+        // Ambil frame yang siap; sambil menunggu, frame lama tetap tampil.
+        if let Some(k) = self.frame_key() {
+            if self.view.shown != Some((k, self.view.channel)) {
+                if let Some(i) = self.engine.get(&k) {
+                    let i = channel(&i, self.view.channel);
+                    let o = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..Default::default() };
+                    match &mut self.view.tex { Some(t) => t.set(i, o), None => self.view.tex = Some(ui.ctx().load_texture("frame", i, o)) }
+                    self.view.shown = Some((k, self.view.channel));
+                }
+            }
+        }
+        if let (Some(t), Some(s)) = (&self.view.tex, &self.view.shown) {
+            if Some(s.0.comp) == self.comp {
+                pt.image(t.id(), img, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), Color32::WHITE);
+            }
+        }
+        pt.rect_stroke(img, 0., Stroke::new(1f32, LINE));
+        let z = self.view.zoom as f64;
+        let to = |q: [f64; 2]| pos2(img.left() + (q[0] * z) as f32, img.top() + (q[1] * z) as f32);
+        let from = |m: Pos2| [((m.x - img.left()) as f64) / z, ((m.y - img.top()) as f64) / z];
+        if self.view.grid {
+            for i in 1..16 {
+                let (x, y) = (i as f64 / 16. * c.w as f64, i as f64 / 9. * c.h as f64);
+                pt.line_segment([to([x, 0.]), to([x, c.h as f64])], Stroke::new(1f32, Color32::from_white_alpha(28)));
+                if i < 9 {
+                    pt.line_segment([to([0., y]), to([c.w as f64, y])], Stroke::new(1f32, Color32::from_white_alpha(28)));
+                }
+            }
+        }
+        if self.view.guides {
+            for k in [0.05, 0.1] {
+                let (w, h) = (c.w as f64, c.h as f64);
+                pt.rect_stroke(Rect::from_two_pos(to([w * k, h * k]), to([w * (1. - k), h * (1. - k)])), 0., Stroke::new(1f32, Color32::from_white_alpha(90)));
+            }
+            let m = to([c.w as f64 / 2., c.h as f64 / 2.]);
+            pt.line_segment([m - vec2(8., 0.), m + vec2(8., 0.)], Stroke::new(1f32, Color32::from_white_alpha(120)));
+            pt.line_segment([m - vec2(0., 8.), m + vec2(0., 8.)], Stroke::new(1f32, Color32::from_white_alpha(120)));
+        }
+        if self.view.overlay && !self.playing {
+            self.overlay(&pt, &p, c, &to);
+        }
+        self.tools(ui, &resp, &p, c, &to, &from);
+        if let Some(e) = self.engine.error.lock().unwrap().clone() {
+            pt.text(area.left_top() + vec2(12., 10.), Align2::LEFT_TOP, e, sans(12.), ROSE);
+        }
+    }
+
+    fn welcome(&mut self, ui: &mut Ui, area: Rect) {
+        let mut b = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(area.center(), vec2(300., 250.))).layout(egui::Layout::top_down(egui::Align::Center)));
+        b.heading("Mulai komposisi");
+        b.label(egui::RichText::new("Seret berkas gambar, video, atau audio ke jendela ini, atau pilih salah satu.").color(MUTED));
+        b.add_space(8.);
+        let z = vec2(220., 30.);
+        if b.add_sized(z, egui::Button::new(egui::RichText::new("Komposisi baru").color(BG)).fill(EMBER)).clicked() {
+            self.dialog = Some(Dialog::Comp(self.comp_form(None)));
+        }
+        if b.add_sized(z, egui::Button::new("Impor berkas...")).clicked() {
+            self.run(crate::cmds::Cmd::Import, ui.ctx());
+        }
+        if b.add_sized(z, egui::Button::new("Buka contoh proyek")).clicked() {
+            match Project::from_json(include_str!("../../../examples/pembuka.bmotion")) {
+                Ok(p) => self.reset(p),
+                Err(e) => self.err(e),
+            }
+        }
+    }
+
+    fn viewer_footer(&mut self, ui: &mut Ui, r: Rect) {
+        ui.painter().rect_filled(r, 0., PANEL);
+        let mut u = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(8., 3.))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let Some(c) = self.cur().cloned() else { return };
+        let z = (self.view.zoom * 100.).round();
+        egui::ComboBox::from_id_salt("zoom").selected_text(if self.view.fit { format!("Pas {z}%") } else { format!("{z}%") }).width(80.).show_ui(&mut u, |ui| {
+            if ui.selectable_label(self.view.fit, "Pas jendela").clicked() {
+                self.view.fit = true;
+            }
+            for k in [25, 50, 100, 200, 400, 800] {
+                if ui.selectable_label(false, format!("{k}%")).clicked() {
+                    self.view.zoom = k as f32 / 100.;
+                    self.view.fit = false;
+                    self.view.pan = Vec2::ZERO;
+                }
+            }
+        });
+        let names = ["Otomatis", "Penuh", "1/2", "1/3", "1/4"];
+        egui::ComboBox::from_id_salt("res").selected_text(names[self.view.res as usize]).width(80.).show_ui(&mut u, |ui| {
+            for (i, n) in names.iter().enumerate() {
+                ui.selectable_value(&mut self.view.res, i as u32, *n);
+            }
+        }).response.on_hover_text("Resolusi pratinjau");
+        egui::ComboBox::from_id_salt("ch").selected_text(["RGB", "R", "G", "B", "Alpha"][self.view.channel]).width(56.).show_ui(&mut u, |ui| {
+            for (i, n) in ["RGB", "R", "G", "B", "Alpha"].iter().enumerate() {
+                ui.selectable_value(&mut self.view.channel, i, *n);
+            }
+        });
+        for (i, v, t) in [(ic::CHECKERBOARD, &mut self.view.checker, "Latar transparan"), (ic::GRID_FOUR, &mut self.view.grid, "Grid"), (ic::FRAME_CORNERS, &mut self.view.guides, "Area aman"), (ic::BOUNDING_BOX, &mut self.view.overlay, "Kontrol layer")] {
+            if icon_button(&mut u, i, *v, t).clicked() {
+                *v = !*v;
+            }
+        }
+        u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let ms = self.engine.ms.load(std::sync::atomic::Ordering::Relaxed);
+            ui.label(egui::RichText::new(format!("{ms} ms/frame   {}x{}   {} fps", c.w, c.h, (c.fps * 1000.).round() / 1000.)).font(mono(11.)).color(MUTED));
+        });
+    }
+
+    fn overlay(&mut self, pt: &egui::Painter, p: &Project, c: &Comp, to: &dyn Fn([f64; 2]) -> Pos2) {
+        let t = self.time;
+        for id in self.sel.clone() {
+            let Some(l) = c.layer(id) else { continue };
+            let col = LABELS[l.color as usize % 10].gamma_multiply(1.4);
+            let pl = Plane::new(p, c, l, t);
+            if matches!(l.kind, LayerKind::Camera | LayerKind::Light) {
+                if l.kind == LayerKind::Light {
+                    if let Some(q) = camera_view(p, c, t).project(layer_matrix(p, c, l, t).transform_point3(DVec3::ZERO)) {
+                        pt.text(to(q), Align2::CENTER_CENTER, ic::LIGHTBULB, sans(22.), col);
+                    }
+                }
+                continue;
+            }
+            if let Some(b) = self.layer_bounds(id) {
+                let q: Vec<Pos2> = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].iter().filter_map(|k| pl.fwd(*k)).map(to).collect();
+                if q.len() == 4 {
+                    pt.add(egui::Shape::closed_line(q.clone(), Stroke::new(1f32, col)));
+                    if self.tool == Tool::Select && !l.lock {
+                        for i in 0..4 {
+                            for h in [q[i], q[i].lerp(q[(i + 1) % 4], 0.5)] {
+                                pt.rect(Rect::from_center_size(h, vec2(7., 7.)), 1., TEXT, Stroke::new(1f32, BG));
+                            }
+                        }
+                    }
+                }
+            }
+            // Lintasan gerak.
+            let pos = l.tr("position");
+            if pos.keys.len() > 1 && !l.is_3d() {
+                let par = l.parent.and_then(|x| c.layer(x)).map_or(DMat4::IDENTITY, |x| layer_matrix(p, c, x, t));
+                let f = |v: [f64; 3]| { let w = par.transform_point3(DVec3::new(v[0], v[1], 0.)); to([w.x, w.y]) };
+                let (a, z) = (pos.keys[0].t, pos.keys[pos.keys.len() - 1].t);
+                let n = (((z - a) * c.fps) as usize).clamp(2, 400);
+                let line: Vec<Pos2> = (0..=n).map(|i| f(pos.at(a + (z - a) * i as f64 / n as f64).v3())).collect();
+                pt.add(egui::Shape::line(line.clone(), Stroke::new(1f32, col)));
+                if n < 200 {
+                    line.iter().for_each(|q| { pt.circle_filled(*q, 1.6, col); });
+                }
+                for k in &pos.keys {
+                    pt.rect_filled(Rect::from_center_size(f(k.v.v3()), vec2(6., 6.)), 0., EMBER);
+                }
+            }
+            let a = Params { proj: p, comp: c, layer: l, group: l.transform(), t }.get("anchor").v3();
+            if let Some(q) = pl.fwd([a[0], a[1]]).map(to) {
+                pt.circle_stroke(q, 5., Stroke::new(1.5f32, TEXT));
+                pt.line_segment([q - vec2(9., 0.), q + vec2(9., 0.)], Stroke::new(1f32, TEXT));
+                pt.line_segment([q - vec2(0., 9.), q + vec2(0., 9.)], Stroke::new(1f32, TEXT));
+            }
+            // Mask dan path terpilih.
+            for (prop, path, active, xf) in self.paths_of(l) {
+                let f = |q: [f64; 2]| pl.fwd(xf(q)).map(to);
+                let line: Vec<Pos2> = path.flatten(16).into_iter().filter_map(f).collect();
+                if line.len() > 1 {
+                    pt.add(if path.closed { egui::Shape::closed_line(line, Stroke::new(1.5f32, MINT)) } else { egui::Shape::line(line, Stroke::new(1.5f32, MINT)) });
+                }
+                if active || self.view.pen == Some((id, prop)) {
+                    for q in &path.pts {
+                        let Some(o) = f(q.p) else { continue };
+                        for h in [q.i, q.o] {
+                            if h != [0., 0.] {
+                                if let Some(e) = f([q.p[0] + h[0], q.p[1] + h[1]]) {
+                                    pt.line_segment([o, e], Stroke::new(1f32, MINT));
+                                    pt.circle_filled(e, 3., MINT);
+                                }
+                            }
+                        }
+                        pt.rect(Rect::from_center_size(o, vec2(7., 7.)), 0., BG, Stroke::new(1.5f32, MINT));
+                    }
+                }
+            }
+            for (_, q) in self.points_of(p, c, l) {
+                if let Some(o) = pl.fwd(q).map(to) {
+                    pt.circle(o, 6., Color32::from_black_alpha(90), Stroke::new(1.5f32, EMBER));
+                    pt.line_segment([o - vec2(3., 0.), o + vec2(3., 0.)], Stroke::new(1f32, EMBER));
+                    pt.line_segment([o - vec2(0., 3.), o + vec2(0., 3.)], Stroke::new(1f32, EMBER));
+                }
+            }
+        }
+    }
+    /// Path mask dan shape yang bisa disunting di viewer.
+    #[allow(clippy::type_complexity)]
+    fn paths_of<'a>(&self, l: &'a Layer) -> Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)> {
+        let lt = l.local(self.time);
+        let mut v: Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)> = vec![];
+        for g in l.masks().filter(|g| g.enabled) {
+            if let Some(p) = g.prop("path") {
+                if let Value::Path(b) = p.at(lt) {
+                    v.push((p.uid, b, self.group == Some(g.uid) || self.prop == Some((l.id, p.uid)), Box::new(|q| q)));
+                }
+            }
+        }
+        fn rec<'a>(g: &'a Group, off: [f64; 2], lt: f64, s: &App, l: &Layer, v: &mut Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)>) {
+            // Hanya translasi grup yang diikuti; rotasi dan skala grup memakai panel properti.
+            let o = g.child("shape.transform").map_or([0.; 2], |t| { let (p, a) = (t.prop("position").map_or([0.; 2], |p| p.at(lt).v2()), t.prop("anchor").map_or([0.; 2], |p| p.at(lt).v2())); [p[0] - a[0], p[1] - a[1]] });
+            let off = [off[0] + o[0], off[1] + o[1]];
+            for c in g.groups() {
+                if c.kind == "shape.group" {
+                    rec(c, off, lt, s, l, v);
+                } else if c.kind == "shape.path" {
+                    if let Some(p) = c.prop("path") {
+                        if let Value::Path(b) = p.at(lt) {
+                            v.push((p.uid, b, s.group == Some(c.uid) || s.group == Some(g.uid) || s.prop == Some((l.id, p.uid)), Box::new(move |q| [q[0] + off[0], q[1] + off[1]])));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(g) = l.root.child("contents") {
+            rec(g, [0.; 2], lt, self, l, &mut v);
+        }
+        v
+    }
+    /// Parameter titik dari efek terpilih.
+    fn points_of(&self, p: &Project, c: &Comp, l: &Layer) -> Vec<(u64, [f64; 2])> {
+        let Some(g) = self.group.and_then(|g| l.effects().find(|e| e.uid == g && e.enabled)) else { return vec![] };
+        g.items.iter().filter_map(|n| match n {
+            Node::Prop(q) if matches!(prop_spec(&g.kind, &q.key).map(|s| (s.kind, s.def)), Some((PKind::Point, bm_core::registry::Def::Rel(..)))) => Some((q.uid, eval_prop(p, c, l, q, self.time).v2())),
+            _ => None,
+        }).collect()
+    }
+
+    fn tools(&mut self, ui: &mut Ui, r: &egui::Response, p: &Project, c: &Comp, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2]) {
+        let (mid, space, shift, alt) = ui.input(|i| (i.pointer.middle_down(), i.key_down(egui::Key::Space), i.modifiers.shift, i.modifiers.alt));
+        let t = self.time;
+        let press = ui.input(|i| i.pointer.press_origin());
+        let now = r.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()));
+        if r.hovered() {
+            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track => egui::CursorIcon::Crosshair, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
+            ui.ctx().set_cursor_icon(cur);
+        }
+        if r.drag_started() {
+            self.playing = false;
+            if let Some(m) = press {
+                self.view.drag = if mid || self.tool == Tool::Hand { Some(Drag::Pan) } else { self.begin(p, c, m, to, from, shift) };
+            }
+        }
+        if r.dragged() {
+            if let (Some(d), Some(m), Some(o)) = (self.view.drag.clone(), now, press) {
+                self.drag(ui, d, p, c, m, o, from, shift, alt, r.drag_delta());
+            }
+        }
+        if let (Some(Drag::Draw { start }), Some(m)) = (&self.view.drag, now) {
+            let (a, b) = (to(*start), m);
+            let b = if shift { let d = (b - a).abs().max_elem(); a + vec2(d * (b.x - a.x).signum(), d * (b.y - a.y).signum()) } else { b };
+            let rc = Rect::from_two_pos(a, b);
+            let pt = ui.painter_at(self.view.area);
+            match self.tool { Tool::Ellipse => { pt.add(egui::epaint::EllipseShape::stroke(rc.center(), rc.size() / 2., Stroke::new(1.5f32, EMBER))); } _ => { pt.rect_stroke(rc, 0., Stroke::new(1.5f32, EMBER)); } }
+        }
+        if r.drag_stopped() {
+            if let (Some(Drag::Draw { start }), Some(m)) = (self.view.drag.take(), now) {
+                self.finish_shape(start, from(m), shift);
+            }
+            self.view.drag = None;
+        }
+        if r.clicked() && !space {
+            if let Some(m) = now {
+                self.click(p, c, m, to, from, shift);
+            }
+        }
+        if r.double_clicked() && self.tool == Tool::Select {
+            if let Some(l) = self.sel.first().and_then(|i| c.layer(*i)) {
+                match l.kind {
+                    LayerKind::Text => { self.right = RightTab::Props; self.focus_text = true }
+                    LayerKind::Item(i) if p.comp(i).is_some() => { let st = l.local(t); self.open_comp(i); self.set_time(st) }
+                    _ => {}
+                }
+            }
+        }
+        r.context_menu(|ui| self.layer_menu(ui));
+    }
+    fn begin(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool) -> Option<Drag> {
+        let (t, q) = (self.time, from(m));
+        match self.tool {
+            Tool::Rect | Tool::Ellipse | Tool::Star => return Some(Drag::Draw { start: q }),
+            Tool::Orbit | Tool::PanCam | Tool::Dolly => {
+                let Some(l) = c.layers.iter().find(|l| l.kind == LayerKind::Camera && l.active(t) && l.visible) else {
+                    self.err("Tambahkan layer Camera dulu (Layer > Camera)");
+                    return None;
+                };
+                let g = l.root.child("camera")?;
+                return Some(Drag::Cam { id: l.id, pos: DVec3::from_array(l.tr("position").at(l.local(t)).v3()), tgt: DVec3::from_array(g.prop("target")?.at(l.local(t)).v3()), m });
+            }
+            Tool::Pen => {
+                // Menyeret setelah klik pertama membentuk tangen.
+                self.click(p, c, m, to, from, shift);
+                let (layer, prop) = self.view.pen?;
+                let n = self.layer(layer)?.root.find_prop(prop)?.1.at(self.layer(layer)?.local(t)).path()?.pts.len();
+                return Some(Drag::Vertex { layer, prop, i: n.checked_sub(1)?, part: 3 });
+            }
+            _ => {}
+        }
+        // Titik path, lalu parameter titik efek, lalu gagang skala.
+        for id in self.sel.clone() {
+            let l = c.layer(id).filter(|l| !l.lock)?;
+            let pl = Plane::new(p, c, l, t);
+            for (prop, path, active, xf) in self.paths_of(l) {
+                if !active { continue }
+                for (i, k) in path.pts.iter().enumerate() {
+                    let near = |o: [f64; 2]| pl.fwd(xf([k.p[0] + o[0], k.p[1] + o[1]])).is_some_and(|z| to(z).distance(m) < 8.);
+                    if k.o != [0.; 2] && near(k.o) { return Some(Drag::Vertex { layer: id, prop, i, part: 2 }) }
+                    if k.i != [0.; 2] && near(k.i) { return Some(Drag::Vertex { layer: id, prop, i, part: 1 }) }
+                    if near([0.; 2]) { return Some(Drag::Vertex { layer: id, prop, i, part: 0 }) }
+                }
+            }
+            if let Some((prop, _)) = self.points_of(p, c, l).into_iter().find(|k| pl.fwd(k.1).is_some_and(|z| to(z).distance(m) < 10.)) {
+                return Some(Drag::PointParam { layer: id, prop });
+            }
+        }
+        if let [id] = self.sel[..] {
+            let l = c.layer(id).filter(|l| !l.lock)?;
+            let g = Params { proj: p, comp: c, layer: l, group: l.transform(), t };
+            let a = g.get("anchor").v3();
+            let pl = Plane::new(p, c, l, t);
+            match self.tool {
+                Tool::Rotate => {
+                    let ctr = to(pl.fwd([a[0], a[1]])?);
+                    return Some(Drag::Rotate { id, center: ctr, from: (m - ctr).angle() as f64, rot: l.tr("rotation").at(l.local(t)).num() });
+                }
+                Tool::Anchor => return Some(Drag::Anchor { id, a0: a, p0: l.tr("position").at(l.local(t)).v3() }),
+                Tool::Select if !matches!(l.kind, LayerKind::Camera | LayerKind::Light) => {
+                    if let Some(b) = self.layer_bounds(id) {
+                        let (mx, my) = ((b[0] + b[2]) / 2., (b[1] + b[3]) / 2.);
+                        for (h, ax) in [([b[0], b[1]], [true, true]), ([b[2], b[1]], [true, true]), ([b[2], b[3]], [true, true]), ([b[0], b[3]], [true, true]), ([mx, b[1]], [false, true]), ([mx, b[3]], [false, true]), ([b[0], my], [true, false]), ([b[2], my], [true, false])] {
+                            if pl.fwd(h).is_some_and(|z| to(z).distance(m) < 8.) {
+                                return Some(Drag::Scale { id, anchor: [a[0], a[1]], start: h, scale: l.tr("scale").at(l.local(t)).v3(), axes: ax });
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.tool == Tool::Select || self.tool == Tool::Rotate || self.tool == Tool::Anchor {
+            match self.hit(q) {
+                Some(h) if !self.sel.contains(&h) => self.select(h, shift),
+                None => {
+                    if !shift { self.sel.clear(); self.keys.clear() }
+                    return None;
+                }
+                _ => {}
+            }
+            let pos = self.sel.iter().filter_map(|i| self.layer(*i)).filter(|l| !l.lock).map(|l| (l.id, l.tr("position").at(l.local(t)).v3())).collect();
+            return (self.tool == Tool::Select).then_some(Drag::Move { start: q, pos, moved: false });
+        }
+        None
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn drag(&mut self, ui: &Ui, d: Drag, p: &Project, c: &Comp, m: Pos2, o: Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool, alt: bool, delta: Vec2) {
+        let (t, q) = (self.time, from(m));
+        match d {
+            Drag::Pan => {
+                self.view.pan += delta;
+                self.view.fit = false;
+            }
+            Drag::Move { start, pos, moved } => {
+                let mut dx = [q[0] - start[0], q[1] - start[1]];
+                if !moved && (m - o).length() < 3. { return }
+                self.view.drag = Some(Drag::Move { start, pos: pos.clone(), moved: true });
+                if shift { if dx[0].abs() > dx[1].abs() { dx[1] = 0. } else { dx[0] = 0. } }
+                let cam = camera_view(p, c, t);
+                let new: Vec<(u64, [f64; 3])> = pos.iter().filter_map(|(id, v)| {
+                    let l = c.layer(*id)?;
+                    let par = l.parent.and_then(|x| c.layer(x)).map_or(DMat4::IDENTITY, |x| layer_matrix(p, c, x, t));
+                    let mut w = DVec3::new(dx[0], dx[1], 0.);
+                    if l.is_3d() {
+                        // Geser pada bidang sejajar kamera di kedalaman layer.
+                        let z = cam.view.transform_point3(par.transform_point3(DVec3::from_array(*v))).z.max(1.);
+                        w = cam.view.inverse().transform_vector3(w * z / cam.zoom);
+                    }
+                    let k = DVec3::from_array(*v) + par.inverse().transform_vector3(w);
+                    let r = |x: f64| (x * 10.).round() / 10.;
+                    Some((*id, [r(k.x), r(k.y), if l.is_3d() { r(k.z) } else { v[2] }]))
+                }).collect();
+                let ids: Vec<u64> = new.iter().map(|n| n.0).collect();
+                self.edit_layers("Pindahkan layer", true, &ids, |l| {
+                    if let Some(n) = new.iter().find(|n| n.0 == l.id) {
+                        let lt = l.local(t);
+                        l.tr_mut("position").set(lt, Value::V3(n.1));
+                    }
+                });
+            }
+            Drag::Scale { id, anchor, start, scale, axes } => {
+                let Some(l) = c.layer(id) else { return };
+                // Ukur di ruang induk supaya skala lama tidak ikut terhitung ulang.
+                let mut l0 = l.clone();
+                l0.tr_mut("scale").keys.clear();
+                l0.tr_mut("scale").expr = None;
+                l0.tr_mut("scale").value = Value::V3([100., 100., 100.]);
+                let Some(x) = Plane::new(p, c, &l0, t).inv(q) else { return };
+                let f = |i: usize| { let d = start[i] - anchor[i]; if d.abs() < 1e-3 { scale[i] } else { (x[i] - anchor[i]) / d * 100. } };
+                let mut s = [if axes[0] { f(0) } else { scale[0] }, if axes[1] { f(1) } else { scale[1] }, scale[2]];
+                if axes == [true, true] && !alt {
+                    let (dx, dy) = (start[0] - anchor[0], start[1] - anchor[1]);
+                    let k = ((x[0] - anchor[0]) * dx * scale[0] + (x[1] - anchor[1]) * dy * scale[1]) / (dx * dx * scale[0] * scale[0] + dy * dy * scale[1] * scale[1]).max(1e-9) * 100.;
+                    s = [scale[0] * k, scale[1] * k, scale[2]];
+                }
+                let s = s.map(|v| (v * 10.).round() / 10.);
+                self.edit_layers("Ubah skala", true, &[id], |l| { let lt = l.local(t); l.tr_mut("scale").set(lt, Value::V3(s)) });
+            }
+            Drag::Rotate { id, center, from: a0, rot } => {
+                let mut d = ((m - center).angle() as f64 - a0).to_degrees();
+                d = (d + 540.).rem_euclid(360.) - 180.;
+                let mut v = rot + d;
+                if shift { v = (v / 15.).round() * 15. }
+                let v = (v * 10.).round() / 10.;
+                self.edit_layers("Putar", true, &[id], |l| { let lt = l.local(t); l.tr_mut("rotation").set(lt, Value::Num(v)) });
+            }
+            Drag::Anchor { id, a0, p0 } => {
+                // Anchor pindah tanpa menggeser gambar: posisi dikompensasi.
+                let Some(l) = c.layer(id) else { return };
+                let mut l0 = l.clone();
+                let lt = l.local(t);
+                l0.tr_mut("anchor").set(lt, Value::V3(a0));
+                l0.tr_mut("position").set(lt, Value::V3(p0));
+                let Some(a) = Plane::new(p, c, &l0, t).inv(q) else { return };
+                let a = [a[0], a[1], a0[2]];
+                let lm = bm_core::eval::local_matrix(p, c, &l0, t);
+                let w = lm.transform_point3(DVec3::from_array(a));
+                self.edit_layers("Pindahkan anchor", true, &[id], |l| { let z = if l.is_3d() { w.z } else { p0[2] }; l.tr_mut("anchor").set(lt, Value::V3(a)); l.tr_mut("position").set(lt, Value::V3([w.x, w.y, z])) });
+            }
+            Drag::PointParam { layer, prop } => {
+                let Some(x) = c.layer(layer).and_then(|l| Plane::new(p, c, l, t).inv(q)) else { return };
+                self.set_prop(layer, prop, Value::V2(x));
+            }
+            Drag::Vertex { layer, prop, i, part } => {
+                let Some(l) = c.layer(layer) else { return };
+                let Some(x) = Plane::new(p, c, l, t).inv(q) else { return };
+                let Some(off) = self.paths_of(l).into_iter().find(|k| k.0 == prop).map(|k| (k.3)([0., 0.])) else { return };
+                let x = [x[0] - off[0], x[1] - off[1]];
+                if part == 3 && (m - o).length() < 4. { return }
+                self.edit_prop("Ubah path", true, layer, prop, |pr, lt| {
+                    let Value::Path(mut b) = pr.at(lt) else { return };
+                    if let Some(k) = b.pts.get_mut(i) {
+                        let rel = [x[0] - k.p[0], x[1] - k.p[1]];
+                        match part { 0 => if alt { k.o = rel; k.i = [-rel[0], -rel[1]] } else { k.p = x }, 1 => { k.i = rel; if !alt { k.o = [-rel[0], -rel[1]] } } _ => { k.o = rel; if !alt { k.i = [-rel[0], -rel[1]] } } }
+                    }
+                    pr.set(lt, Value::Path(b));
+                });
+            }
+            Drag::Cam { id, pos, tgt, m: m0 } => {
+                let d = m - m0;
+                let (mut np, mut nt) = (pos, tgt);
+                let rel = pos - tgt;
+                match self.tool {
+                    Tool::Orbit => {
+                        let r = rel.length().max(1.);
+                        let yaw = rel.x.atan2(rel.z) - d.x as f64 * 0.006;
+                        let pitch = ((rel.y / r).clamp(-1., 1.).asin() - d.y as f64 * 0.006).clamp(-1.5, 1.5);
+                        np = tgt + DVec3::new(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos()) * r;
+                    }
+                    Tool::Dolly => np = tgt + rel * (d.y as f64 * 0.005).exp(),
+                    _ => {
+                        let k = rel.length() / camera_view(p, c, t).zoom / self.view.zoom as f64;
+                        let w = camera_view(p, c, t).view.inverse().transform_vector3(DVec3::new(-d.x as f64 * k, -d.y as f64 * k, 0.));
+                        np += w;
+                        nt += w;
+                    }
+                }
+                self.edit_layers("Gerakkan kamera", true, &[id], |l| {
+                    let lt = l.local(t);
+                    l.tr_mut("position").set(lt, Value::V3(np.to_array()));
+                    if let Some(q) = l.root.child_mut("camera").and_then(|g| g.prop_mut("target")) { if nt != tgt { q.set(lt, Value::V3(nt.to_array())) } }
+                });
+            }
+            Drag::Draw { .. } => ui.ctx().request_repaint(),
+        }
+    }
+    /// Layer yang menerima mask bila alat gambar dipakai.
+    fn mask_target(&self) -> Option<u64> {
+        match self.sel[..] { [id] => self.layer(id).filter(|l| !l.lock && matches!(l.kind, LayerKind::Item(_) | LayerKind::Solid | LayerKind::Text)).map(|l| l.id), _ => None }
+    }
+    fn finish_shape(&mut self, a: [f64; 2], b: [f64; 2], shift: bool) {
+        let (mut w, mut h) = (b[0] - a[0], b[1] - a[1]);
+        if shift { let d = w.abs().max(h.abs()); w = d * w.signum(); h = d * h.signum() }
+        if w.abs() < 3. || h.abs() < 3. { return }
+        let (x, y, w, h) = (a[0].min(a[0] + w), a[1].min(a[1] + h), w.abs(), h.abs());
+        let p = self.proj.clone();
+        let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
+        if let Some(l) = self.mask_target().and_then(|i| c.layer(i)) {
+            let pl = Plane::new(&p, c, l, self.time);
+            let (Some(q0), Some(q1)) = (pl.inv([x, y]), pl.inv([x + w, y + h])) else { return };
+            let (cx, cy, rx, ry) = ((q0[0] + q1[0]) / 2., (q0[1] + q1[1]) / 2., (q1[0] - q0[0]).abs() / 2., (q1[1] - q0[1]).abs() / 2.);
+            let path = match self.tool {
+                Tool::Ellipse => BPath::ellipse(cx, cy, rx, ry),
+                Tool::Star => BPath { pts: (0..10).map(|i| { let a = (i as f64 * 36. - 90.).to_radians(); let k = if i % 2 == 0 { 1. } else { 0.45 }; BPt::corner(cx + a.cos() * rx * k, cy + a.sin() * ry * k) }).collect(), closed: true },
+                _ => BPath::rect(cx - rx, cy - ry, rx * 2., ry * 2.),
+            };
+            return self.add_mask(l.id, path);
+        }
+        let g = match self.tool {
+            Tool::Ellipse => new_group("shape.ellipse", [w, h]).with("size", Value::V2([w, h])),
+            Tool::Star => new_group("shape.star", [w, h]).with("outer", Value::Num(w.min(h) / 2.)).with("inner", Value::Num(w.min(h) / 4.6)),
+            _ => new_group("shape.rect", [w, h]).with("size", Value::V2([w, h])),
+        };
+        self.add_shape(g, [x + w / 2., y + h / 2.]);
+    }
+    pub fn add_mask(&mut self, layer: u64, path: BPath) {
+        let n = self.layer(layer).map_or(0, |l| l.masks().count()) + 1;
+        let mut g = new_group("mask", [1., 1.]).with("path", Value::Path(path));
+        g.name = format!("Mask {n}");
+        let (uid, pid) = (g.uid, g.prop("path").map_or(0, |p| p.uid));
+        self.edit_layers("Tambah mask", false, &[layer], |l| if let Some(m) = l.root.child_mut("masks") { m.items.push(Node::Group(g.clone())) });
+        self.group = Some(uid);
+        self.prop = Some((layer, pid));
+        self.tl.open.insert(layer);
+    }
+    /// Shape baru: masuk ke shape layer terpilih atau layer baru.
+    pub fn add_shape(&mut self, g: Group, at: [f64; 2]) {
+        let name = g.name.replace(" Path", "");
+        let (tr, fill, stroke) = (new_group("shape.transform", [1., 1.]), new_group("shape.fill", [1., 1.]), new_group("shape.stroke", [1., 1.]).with("width", Value::Num(0.)));
+        let mut gr = new_group("shape.group", [1., 1.]).push(g).push(stroke).push(fill).push(tr);
+        gr.name = name.clone();
+        let uid = gr.uid;
+        let target = match self.sel[..] { [i] => self.layer(i).filter(|l| l.kind == LayerKind::Shape && !l.lock).map(|l| l.id), _ => None };
+        if let Some(id) = target {
+            let p = self.proj.clone();
+            if let Some((c, l)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| Some((c, c.layer(id)?))) {
+                let q = Plane::new(&p, c, l, self.time).inv(at).unwrap_or([0.; 2]);
+                if let Some(x) = gr.child_mut("shape.transform").and_then(|t| t.prop_mut("position")) { x.value = Value::V2(q) }
+            }
+            self.edit_layers("Tambah shape", false, &[id], |l| if let Some(k) = l.root.child_mut("contents") { k.items.insert(0, Node::Group(gr.clone())) });
+        } else {
+            let (d, s) = (self.cur().map_or(10., |c| c.dur), self.size());
+            let mut l = Layer::new(&format!("Shape {name}"), LayerKind::Shape, d, s);
+            l.tr_mut("position").value = Value::V3([at[0], at[1], 0.]);
+            if let Some(k) = l.root.child_mut("contents") { k.items.push(Node::Group(gr)) }
+            self.add_layer(l);
+        }
+        self.group = Some(uid);
+    }
+    fn click(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool) {
+        let (t, q) = (self.time, from(m));
+        match self.tool {
+            Tool::Select | Tool::Rotate | Tool::Anchor => match self.hit(q) {
+                Some(h) => self.select(h, shift),
+                None if !shift => { self.sel.clear(); self.keys.clear(); self.group = None; self.prop = None }
+                _ => {}
+            },
+            Tool::Text => {
+                let mut l = Layer::new("Teks", LayerKind::Text, c.dur, self.size());
+                l.tr_mut("position").value = Value::V3([q[0], q[1], 0.]);
+                self.add_layer(l);
+                self.tool = Tool::Select;
+                self.right = RightTab::Props;
+                self.focus_text = true;
+            }
+            Tool::Track => self.track(q),
+            Tool::Pen => {
+                if let Some((layer, prop)) = self.view.pen {
+                    let Some(l) = c.layer(layer) else { self.view.pen = None; return };
+                    let pl = Plane::new(p, c, l, t);
+                    let Some((_, path, _, xf)) = self.paths_of(l).into_iter().find(|k| k.0 == prop) else { self.view.pen = None; return };
+                    let close = path.pts.len() > 2 && path.pts.first().and_then(|f| pl.fwd(xf(f.p))).is_some_and(|z| to(z).distance(m) < 10.);
+                    let off = xf([0., 0.]);
+                    let Some(x) = pl.inv(q) else { return };
+                    self.edit_prop("Gambar path", false, layer, prop, |pr, lt| {
+                        let Value::Path(mut b) = pr.at(lt) else { return };
+                        if close { b.closed = true } else { b.pts.push(BPt::corner(x[0] - off[0], x[1] - off[1])) }
+                        pr.set(lt, Value::Path(b));
+                    });
+                    if close { self.view.pen = None }
+                    return;
+                }
+                if let Some(id) = self.mask_target() {
+                    let Some(x) = c.layer(id).and_then(|l| Plane::new(p, c, l, t).inv(q)) else { return };
+                    self.add_mask(id, BPath { pts: vec![BPt::corner(x[0], x[1])], closed: false });
+                    self.view.pen = self.prop;
+                } else {
+                    let g = new_group("shape.path", [1., 1.]).with("path", Value::Path(BPath { pts: vec![BPt::corner(0., 0.)], closed: false }));
+                    let pid = g.prop("path").map_or(0, |p| p.uid);
+                    self.sel.clear();
+                    self.add_shape(g, q);
+                    // Garis terlihat selagi digambar.
+                    let id = self.sel.first().copied().unwrap_or(0);
+                    self.edit_layers("Tambah shape", false, &[id], |l| l.root.visit_mut(&mut |p| if p.key == "width" { p.value = Value::Num(4.) }));
+                    self.view.pen = Some((id, pid));
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Lacak satu titik dari waktu sekarang sampai akhir work area.
+    fn track(&mut self, q: [f64; 2]) {
+        let Some(cid) = self.comp else { return };
+        let id = match self.sel[..] { [i] => i, _ => match self.hit(q) { Some(i) => i, None => return self.err("Klik detail yang kontras di atas footage") } };
+        let Some(c) = self.cur() else { return };
+        let (f0, f1) = (c.frame_of(self.time), c.frame_of(c.work.1).min(c.frames()) - 1);
+        let (p, tx, t0) = (self.proj.clone(), self.tx.clone(), self.time);
+        self.pending += 1;
+        self.say("Melacak gerak...");
+        self.tool = Tool::Select;
+        let e = self.engine.clone();
+        let _ = std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
+            let mut pp = (*p).clone();
+            // Hanya layer sasaran yang dirender.
+            if let Some(c) = pp.comp_mut(cid) { c.layers.iter_mut().for_each(|l| l.solo = l.id == id); c.motion_blur = false }
+            let r = bm_render::Renderer::new(&pp, &e.media, &e.content);
+            let Some(c) = pp.comp(cid) else { return };
+            let mut tr = bm_render::track::Tracker::new(&r.frame(cid, t0, 1., false), [q[0] as f32, q[1] as f32], 12, 36);
+            let (mut pos, mut pts, mut lost) = ([q[0] as f32, q[1] as f32], vec![(t0, q)], false);
+            for f in f0 + 1..=f1 {
+                let t = c.time_of(f);
+                let (n, s) = tr.step(&r.frame(cid, t, 1., false), pos);
+                if s < 0.55 { lost = true; break }
+                pos = n;
+                pts.push((t, [n[0] as f64, n[1] as f64]));
+            }
+            let _ = tx.send(Msg::Tracked { comp: cid, layer: id, pts, lost });
+        });
+    }
+}
+fn channel(i: &egui::ColorImage, c: usize) -> egui::ColorImage {
+    let mut o = i.clone();
+    if c > 0 {
+        o.pixels.iter_mut().for_each(|p| { let v = p.to_array()[c - 1]; *p = Color32::from_gray(v) });
+    }
+    o
+}

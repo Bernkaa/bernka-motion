@@ -1,0 +1,478 @@
+use crate::cmds::Cmd;
+use crate::state::*;
+use crate::theme::*;
+use crate::timeline::{has_sound, label, visible_prop};
+use crate::widgets::icon_button;
+use bm_core::registry::{effects, CATEGORIES};
+use bm_core::*;
+use bm_media::export::Format;
+use eframe::egui::{self, vec2, Align2, Color32, Rect, RichText, Sense, Stroke, Ui};
+use egui_phosphor::regular as ic;
+use std::sync::atomic::Ordering::Relaxed;
+
+impl App {
+    pub fn toolbar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.;
+            for (t, i, n, c) in [
+                (Tool::Select, ic::CURSOR, "Pilih", Some(Cmd::ToolSelect)),
+                (Tool::Hand, ic::HAND, "Geser tampilan", Some(Cmd::ToolHand)),
+                (Tool::Rotate, ic::ARROW_CLOCKWISE, "Putar", Some(Cmd::ToolRotate)),
+                (Tool::Anchor, ic::CROSSHAIR_SIMPLE, "Pindahkan anchor", Some(Cmd::ToolAnchor)),
+                (Tool::Rect, ic::RECTANGLE, "Kotak: shape baru, atau mask bila layer terpilih", Some(Cmd::ToolRect)),
+                (Tool::Ellipse, ic::CIRCLE, "Elips", None),
+                (Tool::Star, ic::STAR, "Bintang", None),
+                (Tool::Pen, ic::PEN_NIB, "Pena", Some(Cmd::ToolPen)),
+                (Tool::Text, ic::TEXT_T, "Teks", Some(Cmd::ToolText)),
+                (Tool::Orbit, ic::CUBE_FOCUS, "Orbit kamera", Some(Cmd::ToolOrbit)),
+                (Tool::PanCam, ic::ARROWS_OUT_CARDINAL, "Geser kamera", None),
+                (Tool::Dolly, ic::ARROWS_IN_LINE_VERTICAL, "Maju-mundur kamera", None),
+            ] {
+                if matches!(t, Tool::Rect | Tool::Orbit) {
+                    ui.add_space(8.);
+                }
+                let k = c.map(|c| crate::cmds::shortcut(c, ui.ctx())).filter(|s| !s.is_empty()).map_or(n.to_string(), |s| format!("{n} ({s})"));
+                if icon_button(ui, i, self.tool == t, &k).clicked() {
+                    self.set_tool(t);
+                }
+            }
+            ui.add_space(20.);
+            for (c, i, n) in [(Cmd::Home, ic::SKIP_BACK, "Ke awal"), (Cmd::PrevFrame, ic::CARET_LEFT, "Frame sebelumnya"), (Cmd::Play, if self.playing { ic::PAUSE } else { ic::PLAY }, "Putar / jeda (Spasi)"), (Cmd::NextFrame, ic::CARET_RIGHT, "Frame berikutnya"), (Cmd::End, ic::SKIP_FORWARD, "Ke akhir")] {
+                if icon_button(ui, i, c == Cmd::Play && self.playing, n).clicked() {
+                    self.run(c, ui.ctx());
+                }
+            }
+            if icon_button(ui, ic::REPEAT, self.looping, "Ulangi").clicked() {
+                self.looping = !self.looping;
+            }
+            let m = self.audio.sh.mute.load(Relaxed);
+            if icon_button(ui, if m { ic::SPEAKER_SLASH } else { ic::SPEAKER_HIGH }, !m, "Suara pratinjau").clicked() {
+                self.audio.sh.mute.store(!m, Relaxed);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_enabled(self.comp.is_some(), egui::Button::new(RichText::new(format!("{}  Render", ic::EXPORT)).color(BG)).fill(EMBER)).clicked() {
+                    self.queue();
+                }
+                if self.pending > 0 {
+                    ui.spinner();
+                }
+            });
+        });
+    }
+
+    // ---------- Kiri ----------
+    pub fn left_panel(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.left, LeftTab::Project, "Project");
+            ui.selectable_value(&mut self.left, LeftTab::Effects, "Effect Controls");
+        });
+        ui.separator();
+        match self.left {
+            LeftTab::Project => self.project_panel(ui),
+            LeftTab::Effects => self.effect_controls(ui),
+        }
+    }
+    fn project_panel(&mut self, ui: &mut Ui) {
+        let p = self.proj.clone();
+        if let Some(it) = self.items.first().and_then(|i| p.item(*i)) {
+            let d = match &it.kind {
+                ItemKind::Comp(c) => format!("{}x{}, {} fps, {:.2} dtk", c.w, c.h, c.fps, c.dur),
+                ItemKind::Footage(f) => match f.kind { FootageKind::Audio => format!("Audio, {:.2} dtk", f.dur), FootageKind::Image => format!("{}x{}", f.w, f.h), _ => format!("{}x{}, {:.3} fps, {:.2} dtk", f.w, f.h, f.fps, f.dur) },
+                ItemKind::Folder => format!("{} item", p.items.iter().filter(|x| x.folder == Some(it.id)).count()),
+            };
+            ui.label(RichText::new(&it.name).strong());
+            ui.label(RichText::new(d).small().color(MUTED));
+        }
+        ui.horizontal(|ui| {
+            for (i, c, t) in [(ic::DOWNLOAD_SIMPLE, Cmd::Import, "Impor berkas"), (ic::FILM_STRIP, Cmd::NewComp, "Komposisi baru"), (ic::FOLDER_PLUS, Cmd::NewFolder, "Folder baru")] {
+                if icon_button(ui, i, false, t).clicked() { self.run(c, ui.ctx()) }
+            }
+            if icon_button(ui, ic::TRASH, false, "Hapus item terpilih").clicked() && !self.items.is_empty() {
+                let it = std::mem::take(&mut self.items);
+                self.edit("Hapus item", false, |p| ops::delete_items(p, &it));
+            }
+            ui.add(egui::TextEdit::singleline(&mut self.item_search).hint_text("Cari").desired_width(f32::INFINITY));
+        });
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if p.items.is_empty() {
+                ui.add_space(12.);
+                ui.label(RichText::new("Belum ada media. Seret berkas ke sini atau pakai Impor.").color(MUTED));
+            }
+            self.item_rows(ui, &p, None, 0);
+        });
+    }
+    fn item_rows(&mut self, ui: &mut Ui, p: &Project, folder: Option<u64>, d: usize) {
+        let q = self.item_search.to_lowercase();
+        let mut v: Vec<&Item> = p.items.iter().map(|i| &**i).filter(|i| if q.is_empty() { i.folder == folder } else { i.name.to_lowercase().contains(&q) && i.kind != ItemKind::Folder }).collect();
+        v.sort_by_key(|i| (i.kind != ItemKind::Folder, i.name.to_lowercase()));
+        for it in v {
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.), Sense::click_and_drag());
+            let sel = self.items.contains(&it.id);
+            ui.painter().rect_filled(r, 3., if sel { EMBER_DIM } else if resp.hovered() { RAISED } else { Color32::TRANSPARENT });
+            let open = self.tl.open.contains(&it.id);
+            let miss = matches!(&it.kind, ItemKind::Footage(f) if self.engine.media.errors.lock().unwrap().contains_key(&f.path));
+            let i = match &it.kind { ItemKind::Folder => if open { ic::FOLDER_OPEN } else { ic::FOLDER }, ItemKind::Comp(_) => ic::FILM_STRIP, ItemKind::Footage(f) => match f.kind { FootageKind::Audio => ic::WAVEFORM, FootageKind::Video => ic::VIDEO, FootageKind::Sequence { .. } => ic::STACK, _ => ic::IMAGE } };
+            let x = r.left() + 6. + d as f32 * 14.;
+            let pt = ui.painter_at(r);
+            pt.text(egui::pos2(x, r.center().y), Align2::LEFT_CENTER, i, sans(14.), if miss { ROSE } else { MUTED });
+            pt.text(egui::pos2(x + 20., r.center().y), Align2::LEFT_CENTER, if miss { format!("{} (hilang)", it.name) } else { it.name.clone() }, sans(13.), TEXT);
+            resp.dnd_set_drag_payload(it.id);
+            if resp.dragged() {
+                if let Some(m) = ui.ctx().pointer_latest_pos() {
+                    ui.ctx().debug_painter().text(m + vec2(14., 4.), Align2::LEFT_TOP, &it.name, sans(12.), TEXT);
+                }
+            }
+            if it.kind == ItemKind::Folder {
+                if let Some(x) = resp.dnd_release_payload::<u64>() {
+                    let ids = if self.items.contains(&x) { self.items.clone() } else { vec![*x] };
+                    let me = it.id;
+                    self.edit("Pindahkan ke folder", false, |p| for i in ids { if i != me { if let Some(q) = p.item_mut(i) { if q.kind != ItemKind::Folder { q.folder = Some(me) } } } });
+                }
+            }
+            if resp.clicked() || (resp.secondary_clicked() && !sel) {
+                if ui.input(|i| i.modifiers.command) { if sel { self.items.retain(|x| *x != it.id) } else { self.items.push(it.id) } } else { self.items = vec![it.id] }
+                if it.kind == ItemKind::Folder && resp.clicked() { if open { self.tl.open.remove(&it.id); } else { self.tl.open.insert(it.id); } }
+            }
+            if resp.double_clicked() {
+                match it.kind { ItemKind::Comp(_) => self.open_comp(it.id), ItemKind::Footage(_) => self.insert_item(it.id), _ => {} }
+            }
+            resp.context_menu(|ui| {
+                let nid = ui.id().with("nm");
+                let mut n = ui.data(|d| d.get_temp::<String>(nid)).unwrap_or(it.name.clone());
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut n);
+                    if ui.button("Ganti nama").clicked() && !n.trim().is_empty() {
+                        let s = n.trim().to_string();
+                        self.edit("Ganti nama item", false, |p| if let Some(i) = p.item_mut(it.id) { i.name = s });
+                        ui.close_menu();
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(nid, n));
+                if it.kind != ItemKind::Folder {
+                    if ui.button("Masukkan ke komposisi").clicked() { self.insert_item(it.id); ui.close_menu() }
+                    if ui.button("Komposisi baru dari ini...").clicked() { self.dialog = Some(Dialog::Comp(self.comp_form(Some(it.id)))); ui.close_menu() }
+                }
+                if let ItemKind::Footage(_) = it.kind {
+                    if ui.button("Ganti berkas sumber...").clicked() {
+                        if let Some(f) = rfd::FileDialog::new().pick_file() {
+                            match bm_media::probe(&f) { Ok(x) => { self.edit("Ganti footage", false, |p| if let Some(i) = p.item_mut(it.id) { i.kind = ItemKind::Footage(x) }); self.engine.clear() } Err(e) => self.err(e) }
+                        }
+                        ui.close_menu();
+                    }
+                }
+                if let ItemKind::Comp(_) = it.kind {
+                    if ui.button("Gandakan komposisi").clicked() {
+                        self.edit("Gandakan komposisi", false, |p| if let Some(Item { kind: ItemKind::Comp(c), name, folder, .. }) = p.item(it.id).cloned() { let mut c = c; c.layers = ops::clone_layers(&c.layers); p.add(&format!("{name} 2"), ItemKind::Comp(c), folder); });
+                        ui.close_menu();
+                    }
+                }
+                if it.folder.is_some() && ui.button("Keluarkan dari folder").clicked() { self.edit("Keluarkan dari folder", false, |p| if let Some(i) = p.item_mut(it.id) { i.folder = None }); ui.close_menu() }
+                if ui.button("Hapus").clicked() { self.edit("Hapus item", false, |p| ops::delete_items(p, &[it.id])); ui.close_menu() }
+            });
+            if it.kind == ItemKind::Folder && open && d < 16 {
+                self.item_rows(ui, p, Some(it.id), d + 1);
+            }
+        }
+    }
+
+    fn effect_controls(&mut self, ui: &mut Ui) {
+        let p = self.proj.clone();
+        let Some((c, l)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| Some((c, c.layer(*self.sel.last()?)?))) else {
+            ui.weak("Pilih layer untuk melihat efeknya.");
+            return;
+        };
+        ui.label(RichText::new(&l.name).strong());
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if l.effects().next().is_none() {
+                ui.label(RichText::new("Belum ada efek. Klik dua kali efek di tab Efek & Preset.").color(MUTED));
+            }
+            for g in l.effects() {
+                self.group_box(ui, &p, c, l, g);
+            }
+        });
+    }
+    fn group_box(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
+        let id = egui::Id::new(("fxbox", g.uid));
+        let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 25.), Sense::click());
+        let sel = self.group == Some(g.uid);
+        ui.painter().rect_filled(r, 3., if sel { EMBER_DIM } else { RAISED });
+        let mut u = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(4., 1.))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        if u.add(egui::Label::new(RichText::new(if open { ic::CARET_DOWN } else { ic::CARET_RIGHT }).color(MUTED)).sense(Sense::click())).clicked() {
+            open = !open;
+            ui.data_mut(|d| d.insert_temp(id, open));
+        }
+        if u.add(egui::Label::new(RichText::new(ic::FUNCTION).color(if g.enabled { EMBER } else { MUTED })).sense(Sense::click())).on_hover_text("Nyalakan efek").clicked() {
+            self.group_edit(l.id, g.uid, "Nyalakan efek", |g| g.enabled = !g.enabled);
+        }
+        u.label(RichText::new(&g.name).color(if g.enabled { TEXT } else { MUTED }));
+        u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add(egui::Label::new(RichText::new(ic::X).color(MUTED)).sense(Sense::click())).on_hover_text("Hapus").clicked() { self.edit_layers("Hapus efek", false, &[l.id], |l| { l.root.remove_group(g.uid); }) }
+        });
+        if resp.clicked() { self.group = Some(g.uid) }
+        resp.context_menu(|ui| self.group_menu(ui, l.id, g));
+        if !open { return }
+        self.prop_list(ui, p, c, l, g);
+        ui.add_space(4.);
+    }
+    fn prop_list(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
+        for n in &g.items {
+            let Node::Prop(q) = n else { continue };
+            if !visible_prop(l, g, q) { continue }
+            let tall = matches!(q.value, Value::Curve(_));
+            let h = if tall { 116. } else if matches!(q.value, Value::Text(_)) && q.key == "text" { 60. } else { 23. };
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+            if self.prop == Some((l.id, q.uid)) { ui.painter().rect_filled(r, 3., EMBER_DIM.gamma_multiply(0.5)); }
+            self.key_controls(ui, c, l, q, Rect::from_min_size(r.min, vec2(18., 23.)));
+            let w = (r.width() * 0.42).min(150.);
+            ui.painter_at(Rect::from_min_size(r.min, vec2(20. + w - 4., h))).text(r.min + vec2(20., 11.5), Align2::LEFT_CENTER, label(g, q), sans(12.), if q.expr.is_some() { EMBER } else if q.animated() { MINT } else { TEXT });
+            if resp.clicked() { self.prop = Some((l.id, q.uid)) }
+            resp.context_menu(|ui| self.prop_menu(ui, l, q));
+            let mut u = ui.new_child(egui::UiBuilder::new().id_salt(("pl", q.uid)).max_rect(Rect::from_min_max(egui::pos2(r.left() + 20. + w, r.top() + 1.), r.max)).layout(if tall || h > 30. { egui::Layout::top_down(egui::Align::LEFT) } else { egui::Layout::left_to_right(egui::Align::Center) }));
+            if q.key == "text" && matches!(q.value, Value::Text(_)) {
+                self.text_box(&mut u, l, q);
+            } else {
+                self.value_editor(&mut u, p, c, l, g, q);
+            }
+        }
+    }
+    fn text_box(&mut self, ui: &mut Ui, l: &Layer, q: &Prop) {
+        let mut s = q.at(l.local(self.time)).text().to_string();
+        let r = egui::ScrollArea::vertical().id_salt(q.uid).show(ui, |ui| ui.add(egui::TextEdit::multiline(&mut s).id(egui::Id::new(("srctext", q.uid))).desired_rows(3).desired_width(f32::INFINITY))).inner;
+        if std::mem::take(&mut self.focus_text) {
+            r.request_focus();
+            if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(s.chars().count()))));
+                st.store(ui.ctx(), r.id);
+            }
+        }
+        if r.changed() { self.set_prop(l.id, q.uid, Value::Text(s)) }
+    }
+
+    // ---------- Kanan ----------
+    pub fn right_panel(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.right, RightTab::Props, "Properti");
+            ui.selectable_value(&mut self.right, RightTab::Library, "Efek & Preset");
+        });
+        ui.separator();
+        match self.right {
+            RightTab::Library => self.library(ui),
+            RightTab::Props => {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.props(ui));
+            }
+        }
+    }
+    fn props(&mut self, ui: &mut Ui) {
+        let p = self.proj.clone();
+        let Some(c) = self.comp.and_then(|i| p.comp(i)) else {
+            ui.weak("Belum ada komposisi.");
+            return;
+        };
+        let Some(l) = self.sel.last().and_then(|i| c.layer(*i)) else {
+            ui.label(RichText::new("Komposisi").strong());
+            let mut b = c.bg;
+            ui.horizontal(|ui| {
+                ui.label("Warna latar");
+                if let Some(n) = crate::widgets::color_edit(ui, [b[0], b[1], b[2], 1.]) { b = [n[0], n[1], n[2]] }
+            });
+            if b != c.bg { self.edit_comp("Warna latar", true, |c| c.bg = b) }
+            if ui.button("Pengaturan komposisi...").clicked() { self.run(Cmd::CompSettings, ui.ctx()) }
+            ui.add_space(8.);
+            ui.label(RichText::new("Pilih layer untuk mengubah propertinya.").color(MUTED));
+            return;
+        };
+        ui.label(RichText::new(if self.sel.len() > 1 { format!("{} layer terpilih", self.sel.len()) } else { l.name.clone() }).strong());
+        self.align(ui);
+        for k in ["text", "source", "camera", "light"] {
+            if let Some(g) = l.root.child(k) { self.section(ui, &p, c, l, g) }
+        }
+        self.section(ui, &p, c, l, l.transform());
+        if l.three_d { if let Some(g) = l.root.child("material") { self.section(ui, &p, c, l, g) } }
+        if has_sound(&p, l) { if let Some(g) = l.root.child("audio") { self.section(ui, &p, c, l, g) } }
+        // Isi shape atau animator yang terpilih.
+        if let Some(g) = self.group.and_then(|g| l.root.find_group(g)).filter(|g| !g.kind.starts_with("fx.") && !matches!(g.kind.as_str(), "text" | "source")) {
+            self.section(ui, &p, c, l, g);
+            for x in g.groups() { self.section(ui, &p, c, l, x) }
+        }
+        ui.add_space(6.);
+        ui.label(RichText::new("Waktu").small().color(MUTED));
+        ui.horizontal(|ui| {
+            let mut s = l.stretch;
+            ui.label("Kecepatan putar");
+            let mut v = 10_000. / s;
+            if ui.add(egui::DragValue::new(&mut v).suffix("%").speed(1.).range(-1000. ..=1000.)).changed() && v.abs() >= 1. {
+                s = 10_000. / v;
+                let k = s / l.stretch;
+                self.edit_layers("Kecepatan layer", true, &[l.id], |l| { if k > 0. { l.tout = l.tin + (l.tout - l.tin) * k; l.start = l.tin + (l.start - l.tin) * k } l.stretch = s });
+            }
+        });
+        if l.kind == LayerKind::Shape || l.kind == LayerKind::Text {
+            let (k, t) = if l.kind == LayerKind::Shape { ("contents", "Tambah isi shape") } else { ("animators", "Tambah animator teks") };
+            if let Some(g) = l.root.child(k) { ui.menu_button(t, |ui| self.add_menu(ui, l.id, g)); }
+        }
+    }
+    fn section(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
+        if !g.items.iter().any(|n| matches!(n, Node::Prop(q) if visible_prop(l, g, q))) { return }
+        ui.add_space(6.);
+        ui.label(RichText::new(&g.name).small().color(MUTED));
+        self.prop_list(ui, p, c, l, g);
+    }
+    fn align(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 1.;
+            for (i, t, ax, f) in [(ic::ALIGN_LEFT, "Rata kiri komposisi", 0, 0.), (ic::ALIGN_CENTER_HORIZONTAL, "Tengah horizontal", 0, 0.5), (ic::ALIGN_RIGHT, "Rata kanan", 0, 1.), (ic::ALIGN_TOP, "Rata atas", 1, 0.), (ic::ALIGN_CENTER_VERTICAL, "Tengah vertikal", 1, 0.5), (ic::ALIGN_BOTTOM, "Rata bawah", 1, 1.)] {
+                if icon_button(ui, i, false, t).clicked() { self.align_to(ax, f) }
+            }
+            for (i, t, ax) in [(ic::ARROWS_OUT_LINE_HORIZONTAL, "Sebar merata horizontal", 0), (ic::ARROWS_OUT_LINE_VERTICAL, "Sebar merata vertikal", 1)] {
+                if icon_button(ui, i, false, t).clicked() {
+                    let (t, mut v) = (self.time, self.sel.iter().filter_map(|i| self.layer(*i)).map(|l| (l.id, l.tr("position").at(l.local(self.time)).v3()[ax])).collect::<Vec<_>>());
+                    if v.len() < 3 { self.err("Pilih minimal tiga layer"); continue }
+                    v.sort_by(|a, b| a.1.total_cmp(&b.1));
+                    let (a, z, n) = (v[0].1, v[v.len() - 1].1, v.len() - 1);
+                    let ids: Vec<u64> = v.iter().map(|x| x.0).collect();
+                    self.edit_layers("Sebar merata", false, &ids, |l| { let k = v.iter().position(|x| x.0 == l.id).unwrap_or(0); let lt = l.local(t); let p = l.tr_mut("position"); let mut q = p.at(lt).v3(); q[ax] = a + (z - a) * k as f64 / n as f64; p.set(lt, Value::V3(q)) });
+                }
+            }
+        });
+    }
+    fn align_to(&mut self, ax: usize, f: f64) {
+        let (p, t) = (self.proj.clone(), self.time);
+        let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
+        for id in self.sel.clone() {
+            let (Some(b), Some(l)) = (self.layer_bounds(id), c.layer(id)) else { continue };
+            let pl = crate::viewer::Plane::new(&p, c, l, t);
+            let v: Vec<f64> = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].iter().filter_map(|q| pl.fwd(*q)).map(|q| q[ax]).collect();
+            let (lo, hi) = (v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(f64::MIN, f64::max));
+            let s = self.size()[ax];
+            let d = s * f - (lo + (hi - lo) * f);
+            self.edit_layers("Ratakan", true, &[id], |l| { let lt = l.local(t); let p = l.tr_mut("position"); let mut q = p.at(lt).v3(); q[ax] += d; p.set(lt, Value::V3(q)) });
+        }
+        self.gesture += 1;
+    }
+    fn library(&mut self, ui: &mut Ui) {
+        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(format!("{} Cari efek atau preset", ic::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
+        let q = self.search.to_lowercase();
+        let row = |ui: &mut Ui, n: &str| { let r = ui.add_sized(vec2(ui.available_width(), 20.), egui::SelectableLabel::new(false, "")); ui.painter_at(r.rect).text(r.rect.left_center() + vec2(8., 0.), Align2::LEFT_CENTER, n, sans(13.), TEXT); r };
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let force = if q.is_empty() { None } else { Some(true) };
+            let pr: Vec<_> = ops::PRESETS.iter().filter(|p| p.1.to_lowercase().contains(&q)).collect();
+            if !pr.is_empty() {
+                egui::CollapsingHeader::new("Preset animasi").open(force).default_open(true).show(ui, |ui| for (id, n, text) in pr {
+                    let r = row(ui, &if *text { format!("Teks: {n}") } else { n.to_string() }).on_hover_text("Klik dua kali untuk menerapkan di playhead");
+                    if r.double_clicked() {
+                        let (ids, t, s) = (self.sel.clone(), self.time, self.size());
+                        if ids.is_empty() { self.err("Pilih layer dulu"); return }
+                        let mut ok = false;
+                        self.edit_layers(&format!("Preset {n}"), false, &ids, |l| ok |= ops::apply_preset(l, id, t, s));
+                        if ok { self.say(format!("{n} diterapkan")) } else { self.err("Preset ini khusus layer teks") }
+                    }
+                });
+            }
+            for cat in CATEGORIES {
+                let v: Vec<_> = effects().filter(|e| e.cat == *cat && (e.label.to_lowercase().contains(&q) || cat.to_lowercase().contains(&q))).collect();
+                if v.is_empty() { continue }
+                egui::CollapsingHeader::new(*cat).open(force).show(ui, |ui| for e in v {
+                    if row(ui, e.label).on_hover_text("Klik dua kali untuk menambahkan").double_clicked() { self.add_effect(e.kind) }
+                });
+            }
+        });
+    }
+    pub fn add_effect(&mut self, kind: &str) {
+        let (p, ids) = (self.proj.clone(), self.sel.clone());
+        let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
+        if !ids.iter().any(|i| c.layer(*i).is_some_and(|l| l.root.child("effects").is_some())) { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
+        let mut last = None;
+        self.edit_layers("Tambah efek", false, &ids, |l| {
+            let s = c.layer(l.id).map_or([1920., 1080.], |x| p.layer_size(c, x));
+            if let Some(g) = l.root.child_mut("effects") {
+                let mut n = new_group(kind, s);
+                let k = g.groups().filter(|x| x.kind == kind).count();
+                if k > 0 { n.name = format!("{} {}", n.name, k + 1) }
+                last = Some(n.uid);
+                g.items.push(Node::Group(n));
+            }
+        });
+        self.group = last;
+        self.left = LeftTab::Effects;
+    }
+    pub fn layer_menu(&mut self, ui: &mut Ui) {
+        if self.sel.is_empty() {
+            for c in [Cmd::NewText, Cmd::NewSolid, Cmd::NewShape, Cmd::NewNull, Cmd::NewAdjust, Cmd::NewCamera, Cmd::NewLight, Cmd::CompSettings] { self.item(ui, c) }
+            return;
+        }
+        ui.menu_button("Tambah efek", |ui| for cat in CATEGORIES {
+            ui.menu_button(*cat, |ui| for e in effects().filter(|e| e.cat == *cat) { if ui.button(e.label).clicked() { self.add_effect(e.kind); ui.close_menu() } });
+        });
+        for c in [Cmd::Duplicate, Cmd::Split, Cmd::Precompose, Cmd::Toggle3d, Cmd::Remap, Cmd::Reverse, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Sequence, Cmd::Marker, Cmd::Delete] { self.item(ui, c) }
+    }
+    fn item(&mut self, ui: &mut Ui, c: Cmd) {
+        let n = crate::cmds::ALL.iter().find(|x| x.0 == c).map_or("", |x| x.2);
+        if ui.add_enabled(self.enabled(c), egui::Button::new(n).shortcut_text(crate::cmds::shortcut(c, ui.ctx()))).clicked() { self.group = if c == Cmd::Duplicate || c == Cmd::Delete { None } else { self.group }; self.run(c, ui.ctx()); ui.close_menu() }
+    }
+
+    // ---------- Render queue ----------
+    pub fn queue_panel(&mut self, ui: &mut Ui) {
+        ui.add_space(4.);
+        let running = self.jobs.iter().any(|j| *j.state.lock().unwrap() == JobState::Running);
+        ui.horizontal(|ui| {
+            let wait = self.jobs.iter().any(|j| *j.state.lock().unwrap() == JobState::Waiting);
+            if ui.add_enabled(wait && !running, egui::Button::new(RichText::new("Mulai render").color(BG)).fill(EMBER)).clicked() { self.start_jobs(ui.ctx()) }
+            if ui.button("Tambah komposisi ini").clicked() { self.queue() }
+            if ui.button("Bersihkan yang selesai").clicked() { self.jobs.retain(|j| matches!(*j.state.lock().unwrap(), JobState::Waiting | JobState::Running)) }
+            if !bm_ffmpeg(ui) { ui.label(RichText::new("FFmpeg belum ditemukan. GIF, urutan PNG, dan WAV tetap bisa dirender.").color(ROSE)); if ui.button("Atur FFmpeg").clicked() { self.dialog = Some(Dialog::Prefs) } }
+        });
+        ui.separator();
+        let mut del = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if self.jobs.is_empty() { ui.label(RichText::new("Antrean kosong. Tekan Ctrl+M di sebuah komposisi untuk menambahkannya.").color(MUTED)); }
+            for (i, j) in self.jobs.iter_mut().enumerate() {
+                let st = j.state.lock().unwrap().clone();
+                egui::Frame::none().fill(RAISED).rounding(5.).inner_margin(8.).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&j.name).strong());
+                        ui.add_enabled_ui(st == JobState::Waiting, |ui| {
+                            let old = j.set.format;
+                            egui::ComboBox::from_id_salt(("fmt", i)).selected_text(old.label()).width(190.).show_ui(ui, |ui| for (f, n, _) in Format::ALL { ui.selectable_value(&mut j.set.format, *f, *n); });
+                            if j.set.format != old { j.set.out.set_extension(j.set.format.ext()); }
+                            let sc = [(1., "Penuh"), (0.5, "Setengah"), (1. / 3., "Sepertiga"), (0.25, "Seperempat"), (2., "2x")];
+                            egui::ComboBox::from_id_salt(("sc", i)).selected_text(sc.iter().find(|s| (s.0 - j.set.scale).abs() < 0.01).map_or("", |s| s.1)).width(90.).show_ui(ui, |ui| for (s, n) in sc { ui.selectable_value(&mut j.set.scale, s, n); });
+                            if matches!(j.set.format, Format::Mp4H264 | Format::Mp4H265 | Format::WebmVp9) { ui.add(egui::DragValue::new(&mut j.set.quality).range(0..=51).prefix("CRF ")).on_hover_text("Makin kecil makin bagus dan makin besar berkasnya. 18 hampir tanpa rugi."); }
+                            ui.checkbox(&mut j.work, "Work area saja");
+                            if j.set.format.alpha() { ui.checkbox(&mut j.set.alpha, "Alpha"); }
+                            if j.set.format.needs_ffmpeg() { ui.checkbox(&mut j.set.audio, "Audio"); }
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if st == JobState::Running { if ui.button("Batalkan").clicked() { j.prog.cancel.store(true, Relaxed) } } else if ui.button(ic::X).on_hover_text("Keluarkan dari antrean").clicked() { del = Some(i) }
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(st == JobState::Waiting, egui::Button::new("Simpan ke...")).clicked() {
+                            let n = j.set.out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            if let Some(f) = rfd::FileDialog::new().set_file_name(n).add_filter(j.set.format.label(), &[j.set.format.ext()]).save_file() { j.set.out = f }
+                        }
+                        ui.label(RichText::new(j.set.out.display().to_string()).font(mono(11.)).color(MUTED));
+                    });
+                    match &st {
+                        JobState::Waiting => {}
+                        JobState::Running => { let (a, b) = (j.prog.done.load(Relaxed), j.prog.total.load(Relaxed).max(1)); ui.add(egui::ProgressBar::new(a as f32 / b as f32).fill(EMBER).text(format!("{a} / {b}"))); ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
+                        JobState::Done(s) => { ui.label(RichText::new(format!("{} Selesai dalam {s:.1} dtk", ic::CHECK)).color(MINT)); }
+                        JobState::Failed(e) => { ui.label(RichText::new(e).color(ROSE)); }
+                    }
+                });
+            }
+        });
+        if let Some(i) = del { self.jobs.remove(i); }
+        let _ = Stroke::NONE;
+    }
+}
+/// Ketersediaan FFmpeg, diperiksa sesekali saja karena menjalankan proses.
+fn bm_ffmpeg(ui: &Ui) -> bool {
+    let id = egui::Id::new("ffok");
+    let now = ui.input(|i| i.time);
+    if let Some((t, v)) = ui.data(|d| d.get_temp::<(f64, bool)>(id)) { if now - t < 10. { return v } }
+    let v = bm_media::ffmpeg::available();
+    ui.data_mut(|d| d.insert_temp(id, (now, v)));
+    v
+}

@@ -1,0 +1,107 @@
+use bm_core::Project;
+use bm_media::export::{render, Format, Progress, Settings};
+use bm_media::MediaStore;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::Ordering::Relaxed;
+
+const HELP: &str = "bernka-render — render proyek Bernka Motion tanpa GUI
+
+Pemakaian:
+  bernka-render <proyek.bmp.json> [--comp NAMA] -o <keluaran>
+
+Opsi:
+  --comp NAMA        komposisi yang dirender (bawaan: komposisi pertama)
+  -o, --out BERKAS   .mp4 .mov .webm .gif .png (urutan) .wav
+  --hevc             pakai H.265 untuk .mp4
+  --scale N          0.5 = setengah resolusi (bawaan 1)
+  --quality N        CRF 0-51, makin kecil makin bagus (bawaan 18)
+  --range A:B        rentang detik, mis. 0:2.5 (bawaan: seluruh durasi)
+  --work-area        pakai work area komposisi
+  --alpha            simpan transparansi (.mov .webm .png)
+  --no-audio         tanpa suara
+  --list             tampilkan daftar komposisi lalu selesai";
+
+fn go() -> Result<(), String> {
+    let mut a = std::env::args().skip(1);
+    let (mut file, mut comp, mut out, mut scale, mut q, mut range) = (None, None, None, 1f32, 18, None);
+    let (mut hevc, mut work, mut alpha, mut audio, mut list) = (false, false, false, true, false);
+    while let Some(x) = a.next() {
+        let mut v = |n: &str| a.next().ok_or(format!("{n} butuh nilai"));
+        match x.as_str() {
+            "-h" | "--help" => {
+                println!("{HELP}");
+                return Ok(());
+            }
+            "-V" | "--version" => {
+                println!("bernka-render {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            "--comp" => comp = Some(v("--comp")?),
+            "-o" | "--out" => out = Some(PathBuf::from(v("--out")?)),
+            "--scale" => scale = v("--scale")?.parse().ok().filter(|s| (0.01..=4.).contains(s)).ok_or("--scale harus 0.01 sampai 4")?,
+            "--quality" => q = v("--quality")?.parse().ok().filter(|q| *q <= 51).ok_or("--quality harus 0 sampai 51")?,
+            "--range" => {
+                let s = v("--range")?;
+                range = Some(s.split_once(':').and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))).filter(|r| r.1 > r.0).ok_or("--range harus berbentuk A:B")?);
+            }
+            "--hevc" => hevc = true,
+            "--work-area" => work = true,
+            "--alpha" => alpha = true,
+            "--no-audio" => audio = false,
+            "--list" => list = true,
+            s if s.starts_with('-') => return Err(format!("Opsi tidak dikenal: {s}")),
+            _ => file = Some(PathBuf::from(x)),
+        }
+    }
+    let file = file.ok_or(HELP)?;
+    let mut p = Project::from_json(&std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?)?;
+    bm_media::relink(&mut p, file.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")));
+    if list {
+        for (_, n, c) in p.comps() {
+            println!("{n}\t{}x{}\t{} fps\t{:.2} dtk", c.w, c.h, c.fps, c.dur);
+        }
+        return Ok(());
+    }
+    let (id, name, c) = match &comp {
+        Some(n) => p.comps().find(|c| c.1 == n).ok_or(format!("Komposisi '{n}' tidak ada"))?,
+        None => p.comps().next().ok_or("Proyek tidak punya komposisi")?,
+    };
+    let out = out.ok_or("Tujuan belum diberikan (-o)")?;
+    let format = match out.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
+        "mp4" if hevc => Format::Mp4H265,
+        "mp4" => Format::Mp4H264,
+        "mov" => Format::MovProRes,
+        "webm" => Format::WebmVp9,
+        "gif" => Format::Gif,
+        "png" => Format::PngSeq,
+        "wav" => Format::Wav,
+        e => return Err(format!("Ekstensi keluaran tidak didukung: .{e}")),
+    };
+    let range = range.unwrap_or(if work { c.work } else { (0., c.dur) });
+    let s = Settings { format, out, scale, quality: q, range, alpha, audio };
+    let (pr, media, t) = (Progress::default(), MediaStore::default(), std::time::Instant::now());
+    eprintln!("Merender '{name}' → {}", s.out.display());
+    std::thread::scope(|sc| {
+        let h = std::thread::Builder::new().stack_size(16 << 20).spawn_scoped(sc, || render(&p, &media, id, &s, &pr)).map_err(|e| e.to_string())?;
+        while !h.is_finished() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            eprint!("\r{}/{} ", pr.done.load(Relaxed), pr.total.load(Relaxed));
+        }
+        h.join().map_err(|_| "Renderer berhenti mendadak".to_string())?
+    })?;
+    for (f, e) in media.errors.lock().unwrap().iter() {
+        eprintln!("\nPeringatan: {f}: {e}");
+    }
+    eprintln!("\rSelesai dalam {:.1} dtk", t.elapsed().as_secs_f32());
+    Ok(())
+}
+fn main() -> ExitCode {
+    match go() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("\n{e}");
+            ExitCode::FAILURE
+        }
+    }
+}

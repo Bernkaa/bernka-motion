@@ -1,0 +1,602 @@
+use crate::engine::{AudioOut, Engine, FrameKey};
+use bm_core::*;
+use bm_media::export;
+use eframe::egui;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{mpsc, Arc, Mutex};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tool {
+    Select,
+    Hand,
+    Rotate,
+    Anchor,
+    Rect,
+    Ellipse,
+    Star,
+    Pen,
+    Text,
+    Orbit,
+    PanCam,
+    Dolly,
+    Track,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LeftTab {
+    Project,
+    Effects,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RightTab {
+    Props,
+    Library,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub cache_mb: usize,
+    pub autosave_min: u32,
+    pub ffmpeg: Option<PathBuf>,
+    pub recent: Vec<PathBuf>,
+    pub seen_welcome: bool,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false }
+    }
+}
+pub fn config_dir() -> PathBuf {
+    let base = if cfg!(windows) { std::env::var_os("APPDATA").map(PathBuf::from) } else { std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))) };
+    base.unwrap_or_else(std::env::temp_dir).join("BernkaMotion")
+}
+impl Prefs {
+    pub fn load() -> Prefs {
+        std::fs::read_to_string(config_dir().join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+    pub fn save(&self) {
+        let _ = std::fs::create_dir_all(config_dir());
+        let _ = write_atomic(&config_dir().join("prefs.json"), &serde_json::to_string_pretty(self).unwrap_or_default());
+    }
+}
+/// Tulis ke berkas sementara lalu ganti nama, supaya berkas lama tidak pernah rusak setengah jalan.
+pub fn write_atomic(p: &std::path::Path, s: &str) -> std::io::Result<()> {
+    let t = p.with_extension("tmp~");
+    std::fs::write(&t, s)?;
+    std::fs::rename(&t, p)
+}
+
+#[derive(Clone, PartialEq)]
+pub enum JobState {
+    Waiting,
+    Running,
+    Done(f32),
+    Failed(String),
+}
+pub struct Job {
+    pub comp: u64,
+    pub name: String,
+    pub set: export::Settings,
+    pub work: bool,
+    pub state: Arc<Mutex<JobState>>,
+    pub prog: Arc<export::Progress>,
+}
+pub struct CompForm {
+    /// `None` = komposisi baru.
+    pub id: Option<u64>,
+    pub name: String,
+    pub c: Comp,
+    /// Buat dari footage ini.
+    pub from: Option<u64>,
+}
+pub enum Dialog {
+    Comp(CompForm),
+    Prefs,
+    Palette { q: String, sel: usize },
+    Expr { layer: u64, prop: u64, src: String, err: Option<String> },
+    Precomp { name: String },
+    /// Tindakan yang ditunda sampai perubahan disimpan atau dibuang.
+    Unsaved(After),
+    Recover(PathBuf),
+    About,
+    Keys,
+}
+#[derive(Clone)]
+pub enum After {
+    New,
+    Open(Option<PathBuf>),
+    Quit,
+}
+/// Hasil kerja latar belakang yang diterapkan di thread GUI.
+pub enum Msg {
+    Import(Vec<Result<(String, Footage), String>>, Option<u64>),
+    Tracked { comp: u64, layer: u64, pts: Vec<(f64, [f64; 2])>, lost: bool },
+    AudioKeys { comp: u64, name: String, keys: Vec<(f64, f64)> },
+    Audio { rev: u64, comp: u64, data: Vec<[f32; 2]> },
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KeySel {
+    pub layer: u64,
+    pub prop: u64,
+    /// Waktu lokal keyframe dalam mikrodetik; tahan terhadap perubahan urutan.
+    pub t: i64,
+}
+pub fn us(t: f64) -> i64 {
+    (t * 1e6).round() as i64
+}
+
+pub struct App {
+    pub proj: Arc<Project>,
+    pub hist: History,
+    pub rev: u64,
+    pub saved: Arc<Project>,
+    pub path: Option<PathBuf>,
+    pub comp: Option<u64>,
+    pub tabs: Vec<u64>,
+    pub time: f64,
+    pub playing: bool,
+    pub looping: bool,
+    pub sel: Vec<u64>,
+    pub keys: Vec<KeySel>,
+    pub prop: Option<(u64, u64)>,
+    /// Efek, mask, atau shape terpilih.
+    pub group: Option<u64>,
+    pub items: Vec<u64>,
+    pub tool: Tool,
+    pub left: LeftTab,
+    pub right: RightTab,
+    pub search: String,
+    pub item_search: String,
+    pub engine: Arc<Engine>,
+    pub audio: AudioOut,
+    pub audio_key: Option<(u64, u64)>,
+    pub prefs: Prefs,
+    pub dialog: Option<Dialog>,
+    pub toast: Option<(String, bool, f64)>,
+    pub gesture: u64,
+    pub jobs: Vec<Job>,
+    pub show_queue: bool,
+    pub tx: mpsc::Sender<Msg>,
+    pub rx: mpsc::Receiver<Msg>,
+    pub pending: usize,
+    pub view: crate::viewer::View,
+    pub tl: crate::timeline::Timeline,
+    pub last_autosave: f64,
+    pub focus_text: bool,
+    pub force_close: bool,
+    pub title: String,
+    pub bounds: std::collections::HashMap<u64, (u64, i64, Option<[f64; 4]>)>,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext, open: Option<PathBuf>) -> App {
+        crate::theme::setup(&cc.egui_ctx);
+        let prefs = Prefs::load();
+        bm_media::ffmpeg::set_dir(prefs.ffmpeg.clone());
+        let (tx, rx) = mpsc::channel();
+        let proj = Arc::new(Project::default());
+        let mut a = App {
+            saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
+            items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20),
+            audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
+            last_autosave: 0., focus_text: false, force_close: false, title: String::new(), bounds: Default::default(),
+        };
+        let auto = autosave_path();
+        if let Some(p) = open {
+            a.open(&p);
+        } else if auto.is_file() {
+            // Autosave hanya tersisa bila sesi sebelumnya tidak ditutup normal.
+            a.dialog = Some(Dialog::Recover(auto));
+        }
+        a
+    }
+    pub fn say(&mut self, s: impl Into<String>) {
+        self.toast = Some((s.into(), false, 0.));
+    }
+    pub fn err(&mut self, s: impl Into<String>) {
+        self.toast = Some((s.into(), true, 0.));
+    }
+    pub fn dirty(&self) -> bool {
+        !Arc::ptr_eq(&self.proj, &self.saved)
+    }
+    pub fn cur(&self) -> Option<&Comp> {
+        self.proj.comp(self.comp?)
+    }
+    pub fn layer(&self, id: u64) -> Option<&Layer> {
+        self.cur()?.layer(id)
+    }
+    /// Satu-satunya jalan mengubah proyek. `merge` menggabungkan perubahan selama satu seretan.
+    pub fn edit(&mut self, label: &str, merge: bool, f: impl FnOnce(&mut Project)) {
+        let mut n = (*self.proj).clone();
+        f(&mut n);
+        let same = n.items.len() == self.proj.items.len() && n.items.iter().zip(&self.proj.items).all(|(a, b)| Arc::ptr_eq(a, b));
+        if same {
+            return;
+        }
+        self.hist.record(label, &self.proj, merge.then(|| format!("{label}{}", self.gesture)));
+        self.set_proj(Arc::new(n));
+    }
+    pub fn set_proj(&mut self, p: Arc<Project>) {
+        self.proj = p;
+        self.rev += 1;
+        self.fix_selection();
+    }
+    pub fn fix_selection(&mut self) {
+        let p = self.proj.clone();
+        self.tabs.retain(|t| p.comp(*t).is_some());
+        if self.comp.is_none_or(|c| p.comp(c).is_none()) {
+            self.comp = self.tabs.last().copied();
+        }
+        self.items.retain(|i| p.item(*i).is_some());
+        match self.cur() {
+            Some(c) => {
+                let (ids, dur): (HashSet<u64>, f64) = (c.layers.iter().map(|l| l.id).collect(), c.dur - 1. / c.fps);
+                self.sel.retain(|l| ids.contains(l));
+                self.keys.retain(|k| ids.contains(&k.layer));
+                self.prop = self.prop.filter(|q| ids.contains(&q.0));
+                self.time = self.time.clamp(0., dur.max(0.));
+            }
+            None => {
+                self.sel.clear();
+                self.keys.clear();
+                self.prop = None;
+            }
+        }
+    }
+    pub fn edit_comp(&mut self, label: &str, merge: bool, f: impl FnOnce(&mut Comp)) {
+        let Some(id) = self.comp else { return };
+        self.edit(label, merge, |p| {
+            if let Some(c) = p.comp_mut(id) {
+                f(c)
+            }
+        });
+    }
+    pub fn edit_layers(&mut self, label: &str, merge: bool, ids: &[u64], mut f: impl FnMut(&mut Layer)) {
+        if ids.is_empty() {
+            return;
+        }
+        self.edit_comp(label, merge, |c| c.layers.iter_mut().filter(|l| ids.contains(&l.id)).for_each(&mut f));
+    }
+    pub fn edit_prop(&mut self, label: &str, merge: bool, layer: u64, prop: u64, f: impl FnOnce(&mut Prop, f64)) {
+        let t = self.time;
+        self.edit_comp(label, merge, |c| {
+            if let Some(l) = c.layer_mut(layer) {
+                let lt = l.local(t);
+                if let Some(p) = l.root.find_prop_mut(prop) {
+                    f(p, lt)
+                }
+            }
+        });
+    }
+    pub fn set_prop(&mut self, layer: u64, prop: u64, v: Value) {
+        self.edit_prop("Ubah nilai", true, layer, prop, |p, t| p.set(t, v));
+    }
+    pub fn set_time(&mut self, t: f64) {
+        if let Some(c) = self.cur() {
+            self.time = c.time_of(c.frame_of(t + 0.5 / c.fps).clamp(0, c.frames() - 1));
+        }
+    }
+    pub fn seek(&mut self, t: f64) {
+        self.playing = false;
+        self.set_time(t);
+    }
+    pub fn open_comp(&mut self, id: u64) {
+        if !self.tabs.contains(&id) {
+            self.tabs.push(id);
+        }
+        if self.comp != Some(id) {
+            self.comp = Some(id);
+            self.sel.clear();
+            self.keys.clear();
+            self.prop = None;
+            self.group = None;
+            self.playing = false;
+            self.view.fit = true;
+            self.tl.fit = true;
+            self.set_time(self.time);
+        }
+    }
+    pub fn select(&mut self, id: u64, add: bool) {
+        if !add {
+            self.sel = vec![id];
+            self.group = None;
+        } else if let Some(i) = self.sel.iter().position(|x| *x == id) {
+            self.sel.remove(i);
+        } else {
+            self.sel.push(id);
+        }
+        self.keys.clear();
+        if self.prop.is_some_and(|p| !self.sel.contains(&p.0)) {
+            self.prop = None;
+        }
+    }
+    pub fn frame_key(&self) -> Option<FrameKey> {
+        let c = self.cur()?;
+        Some(FrameKey { rev: self.rev, comp: self.comp?, frame: c.frame_of(self.time), res: self.view.res_for(c) })
+    }
+    /// Sisipkan layer baru di atas pilihan sekarang lalu pilih.
+    pub fn add_layer(&mut self, mut l: Layer) -> Option<u64> {
+        let Some(c) = self.cur() else {
+            self.err("Buat komposisi dulu (Ctrl+N)");
+            return None;
+        };
+        let at = self.sel.iter().filter_map(|s| c.index_of(*s)).min().unwrap_or(0);
+        let base = l.name.clone();
+        let mut n = 1;
+        while c.layers.iter().any(|x| x.name == l.name) {
+            n += 1;
+            l.name = format!("{base} {n}");
+        }
+        let id = l.id;
+        self.edit_comp("Tambah layer", false, |c| c.layers.insert(at, l));
+        self.select(id, false);
+        Some(id)
+    }
+    pub fn size(&self) -> [f64; 2] {
+        self.cur().map_or([1920., 1080.], |c| [c.w as f64, c.h as f64])
+    }
+    /// Masukkan item proyek sebagai layer pada waktu sekarang.
+    pub fn insert_item(&mut self, item: u64) {
+        let Some(cid) = self.comp else {
+            // Belum ada komposisi: buat yang cocok dengan footage.
+            self.dialog = Some(Dialog::Comp(self.comp_form(Some(item))));
+            return;
+        };
+        if self.proj.contains(item, cid) {
+            return self.err("Komposisi tidak bisa memuat dirinya sendiri");
+        }
+        let (Some((size, dur)), Some(it)) = (self.proj.item_size(item), self.proj.item(item)) else { return };
+        let (cs, cd, name, t) = (self.size(), self.cur().map_or(10., |c| c.dur), it.name.clone(), self.time);
+        let mut l = Layer::new(&name, LayerKind::Item(item), if dur > 0. { dur } else { cd }, cs);
+        l.tr_mut("anchor").value = Value::V3([size[0] / 2., size[1] / 2., 0.]);
+        if size[0] == 0. {
+            l.visible = false;
+        }
+        if dur > 0. {
+            l.shift(t);
+            l.tout = l.tout.min(cd.max(t));
+        }
+        self.add_layer(l);
+    }
+    pub fn comp_form(&self, from: Option<u64>) -> CompForm {
+        let n = self.proj.comps().count() + 1;
+        let mut c = self.cur().map_or_else(|| Comp::new(1920, 1080, 30., 10.), |c| Comp { layers: vec![], markers: vec![], ..c.clone() });
+        let mut name = format!("Comp {n}");
+        if let Some((i, (s, d))) = from.and_then(|i| Some((self.proj.item(i)?, self.proj.item_size(i)?))) {
+            name = i.name.rsplit_once('.').map_or(i.name.as_str(), |x| x.0).to_string();
+            if s[0] > 0. {
+                (c.w, c.h) = (s[0] as u32, s[1] as u32);
+            }
+            if d > 0. {
+                c.dur = d;
+            }
+            if let ItemKind::Footage(f) = &i.kind {
+                if f.fps > 0. {
+                    c.fps = f.fps;
+                }
+            }
+        }
+        CompForm { id: None, name, c, from }
+    }
+    pub fn import(&mut self, files: Vec<PathBuf>, seq: bool) {
+        if files.is_empty() {
+            return;
+        }
+        let folder = self.items.first().and_then(|i| self.proj.item(*i)).filter(|i| i.kind == ItemKind::Folder).map(|i| i.id);
+        let fps = self.cur().map_or(25., |c| c.fps);
+        let tx = self.tx.clone();
+        self.pending += 1;
+        std::thread::spawn(move || {
+            let r = files.iter().map(|f| {
+                let n = f.file_name().and_then(|n| n.to_str()).unwrap_or("Footage").to_string();
+                let x = if seq { bm_media::sequence(f, fps) } else { bm_media::probe(f) };
+                x.map(|x| (if seq { format!("{n} [urutan]") } else { n.clone() }, x)).map_err(|e| format!("{n}: {e}"))
+            }).collect();
+            let _ = tx.send(Msg::Import(r, folder));
+        });
+    }
+    pub fn poll(&mut self) {
+        while let Ok(m) = self.rx.try_recv() {
+            self.pending = self.pending.saturating_sub(1);
+            match m {
+                Msg::Import(r, folder) => {
+                    let (ok, bad): (Vec<_>, Vec<_>) = r.into_iter().partition(|x| x.is_ok());
+                    let mut ids = vec![];
+                    self.edit("Impor", false, |p| {
+                        for (n, f) in ok.into_iter().flatten() {
+                            ids.push(p.add(&n, ItemKind::Footage(f), folder));
+                        }
+                    });
+                    if !ids.is_empty() {
+                        self.say(format!("{} berkas diimpor", ids.len()));
+                        self.items = ids;
+                        self.left = LeftTab::Project;
+                    }
+                    if let Some(Err(e)) = bad.into_iter().next() {
+                        self.err(e);
+                    }
+                }
+                Msg::Tracked { comp, layer, pts, lost } => {
+                    let n = pts.len();
+                    self.edit("Lacak gerak", false, |p| {
+                        let Some(c) = p.comp_mut(comp) else { return };
+                        let mut l = Layer::new("Track Point", LayerKind::Null, c.dur, [c.w as f64, c.h as f64]);
+                        l.tr_mut("anchor").value = Value::V3([50., 50., 0.]);
+                        let ps = l.tr_mut("position");
+                        for (t, q) in &pts {
+                            ps.set_key(*t, Value::V3([q[0], q[1], 0.]));
+                        }
+                        let at = c.index_of(layer).unwrap_or(0);
+                        c.layers.insert(at, l);
+                    });
+                    if lost { self.err(format!("Pola hilang setelah {n} frame. Hasil sampai titik itu disimpan ke Null \"Track Point\".")) } else { self.say(format!("{n} frame dilacak ke Null \"Track Point\"")) }
+                }
+                Msg::AudioKeys { comp, name, keys } => {
+                    self.edit("Audio ke keyframe", false, |p| {
+                        let Some(c) = p.comp_mut(comp) else { return };
+                        let s = [c.w as f64, c.h as f64];
+                        let mut l = Layer::new(&name, LayerKind::Null, c.dur, s);
+                        let mut g = new_group("fx.slider", s);
+                        if let Some(q) = g.prop_mut("slider") {
+                            for (t, v) in keys {
+                                q.set_key(t, Value::Num(v));
+                            }
+                        }
+                        if let Some(e) = l.root.child_mut("effects") {
+                            e.items.push(Node::Group(g));
+                        }
+                        c.layers.insert(0, l);
+                    });
+                    self.say("Amplitudo audio tersimpan di Slider Control layer Null baru");
+                }
+                Msg::Audio { rev, comp, data } => {
+                    if self.audio_key == Some((rev, comp)) {
+                        *self.audio.sh.data.lock().unwrap() = Arc::new(data);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- Berkas ----------
+    pub fn save(&mut self, ask: bool) -> bool {
+        let p = match (&self.path, ask) {
+            (Some(p), false) => p.clone(),
+            _ => {
+                let n = self.path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("Proyek.bmotion").to_string();
+                match rfd::FileDialog::new().add_filter("Proyek Bernka Motion", &["bmotion"]).set_file_name(n).save_file() {
+                    Some(p) => if p.extension().is_none() { p.with_extension("bmotion") } else { p },
+                    None => return false,
+                }
+            }
+        };
+        match write_atomic(&p, &self.proj.to_json()) {
+            Ok(()) => {
+                self.saved = self.proj.clone();
+                self.remember(&p);
+                self.path = Some(p);
+                let _ = std::fs::remove_file(autosave_path());
+                self.say("Proyek disimpan");
+                true
+            }
+            Err(e) => {
+                self.err(format!("Proyek tidak bisa disimpan: {e}"));
+                false
+            }
+        }
+    }
+    fn remember(&mut self, p: &std::path::Path) {
+        self.prefs.recent.retain(|x| x != p);
+        self.prefs.recent.insert(0, p.into());
+        self.prefs.recent.truncate(8);
+        self.prefs.save();
+    }
+    pub fn reset(&mut self, p: Project) {
+        self.engine.clear();
+        self.hist = History::default();
+        self.tabs.clear();
+        self.comp = None;
+        self.time = 0.;
+        self.set_proj(Arc::new(p));
+        self.saved = self.proj.clone();
+        self.path = None;
+        let first = self.proj.comps().map(|c| c.0).next();
+        if let Some(id) = first {
+            self.open_comp(id);
+        }
+    }
+    pub fn open(&mut self, path: &std::path::Path) -> bool {
+        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| Project::from_json(&s)) {
+            Ok(mut p) => {
+                let n = path.parent().map_or(0, |d| bm_media::relink(&mut p, d));
+                self.reset(p);
+                self.path = Some(path.into());
+                self.remember(path);
+                if n > 0 {
+                    self.say(format!("{n} berkas media ditemukan kembali di folder proyek"));
+                }
+                true
+            }
+            Err(e) => {
+                self.prefs.recent.retain(|x| x != path);
+                self.err(format!("Tidak bisa membuka proyek: {e}"));
+                false
+            }
+        }
+    }
+    pub fn after(&mut self, a: After, ctx: &egui::Context) {
+        match a {
+            After::New => self.reset(Project::default()),
+            After::Open(p) => {
+                if let Some(p) = p.or_else(|| rfd::FileDialog::new().add_filter("Proyek Bernka Motion", &["bmotion", "json"]).pick_file()) {
+                    self.open(&p);
+                }
+            }
+            After::Quit => {
+                self.force_close = true;
+                let _ = std::fs::remove_file(autosave_path());
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+    pub fn guard(&mut self, a: After, ctx: &egui::Context) {
+        if self.dirty() { self.dialog = Some(Dialog::Unsaved(a)) } else { self.after(a, ctx) }
+    }
+    pub fn autosave(&mut self, now: f64) {
+        if self.dirty() && self.prefs.autosave_min > 0 && now - self.last_autosave > self.prefs.autosave_min as f64 * 60. {
+            self.last_autosave = now;
+            let _ = std::fs::create_dir_all(config_dir());
+            let _ = write_atomic(&autosave_path(), &self.proj.to_json());
+        }
+    }
+
+    // ---------- Antrean render ----------
+    pub fn queue(&mut self) {
+        let (Some(id), Some(c)) = (self.comp, self.cur()) else { return self.err("Buka komposisi yang ingin dirender") };
+        let name = self.proj.item(id).map_or("Comp".into(), |i| i.name.clone());
+        let format = if bm_media::ffmpeg::available() { export::Format::Mp4H264 } else { export::Format::Gif };
+        let dir = self.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())).or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)).unwrap_or_default();
+        let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
+        let set = export::Settings { format, out: dir.join(format!("{safe}.{}", format.ext())), scale: 1., quality: 18, range: c.work, alpha: false, audio: true };
+        self.jobs.push(Job { comp: id, name, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
+        self.show_queue = true;
+    }
+    pub fn start_jobs(&mut self, ctx: &egui::Context) {
+        if self.jobs.iter().any(|j| *j.state.lock().unwrap() == JobState::Running) {
+            return;
+        }
+        self.playing = false;
+        let proj = self.proj.clone();
+        let list: Vec<_> = self.jobs.iter().filter(|j| *j.state.lock().unwrap() == JobState::Waiting).map(|j| {
+            let mut s = j.set.clone();
+            if !j.work {
+                s.range = (0., proj.comp(j.comp).map_or(0., |c| c.dur));
+            } else if let Some(c) = proj.comp(j.comp) {
+                s.range = c.work;
+            }
+            (j.comp, s, j.state.clone(), j.prog.clone())
+        }).collect();
+        if let Some(f) = list.first() {
+            *f.2.lock().unwrap() = JobState::Running;
+        }
+        let ctx = ctx.clone();
+        std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
+            for (id, s, st, pr) in list {
+                *st.lock().unwrap() = JobState::Running;
+                let t = std::time::Instant::now();
+                let m = bm_media::MediaStore::default();
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| export::render(&proj, &m, id, &s, &pr)));
+                *st.lock().unwrap() = match r {
+                    Ok(Ok(())) => JobState::Done(t.elapsed().as_secs_f32()),
+                    Ok(Err(e)) => JobState::Failed(e),
+                    Err(_) => JobState::Failed("Renderer berhenti mendadak".into()),
+                };
+                ctx.request_repaint();
+            }
+        }).expect("thread ekspor");
+    }
+}
+pub fn autosave_path() -> PathBuf {
+    config_dir().join("autosave.bmotion")
+}
