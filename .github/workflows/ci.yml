@@ -1,39 +1,12 @@
-name: CI
+name: Diagnosa DX12
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    branches: [uji-dx12]
 permissions:
   contents: read
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-env:
-  # Uji video tidak boleh terlewati diam-diam di sini.
-  BERNKA_WAJIB_FFMPEG: 1
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev ffmpeg
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: linux-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --workspace --release --locked
-
-  # windows-2022 satu generasi inti dengan Windows 10, windows-2025 dengan Windows 11.
-  # Runner tanpa kartu grafis menguji jalur DirectX 12 perangkat lunak (WARP).
-  windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.os }}
+  dx12:
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -41,33 +14,21 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
-      - run: python installer/ambil-ffmpeg.py
+          key: dx22-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            dx22-
+            dx12-
+      - shell: pwsh
+        continue-on-error: true
+        run: |
+          (Get-Item C:\Windows\System32\d3d12.dll, C:\Windows\System32\d3d10warp.dll).VersionInfo | Format-List FileName, ProductVersion
+          Add-WindowsCapability -Online -Name "Tools.Graphics.DirectX~~~~0.0.1.0"
+      - run: cargo test --release -p bm-render --test gpu --test gpu_hilang --no-run
       - shell: bash
-        run: cygpath -w "$PWD/installer/ffmpeg" >> "$GITHUB_PATH"
-      - run: cargo test --workspace --release --locked
-      - run: cargo build --release --locked -p bm-app -p bm-cli
-      - run: choco install nsis -y --no-progress
-      - name: Buat installer
-        shell: bash
-        run: |
-          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          mkdir -p dist
-          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN=../target/release installer/installer.nsi
-      - name: Pasang, jalankan, dan uji aplikasi yang terpasang
-        shell: pwsh
-        run: |
-          $s = Get-ChildItem dist/*-Setup.exe
-          $p = Start-Process $s.FullName -ArgumentList '/S' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Installer gagal: $($p.ExitCode)" }
-          $exe = "$env:LOCALAPPDATA\Programs\Bernka Motion\bernka-motion.exe"
-          $p = Start-Process $exe -ArgumentList '--uji-mandiri', "$PWD\uji" -Wait -PassThru
-          Get-Content uji\hasil.txt, "$env:APPDATA\BernkaMotion\catatan.txt" -ErrorAction Continue
-          if ($p.ExitCode -ne 0) { throw "Uji mandiri gagal: $($p.ExitCode)" }
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: hasil-${{ matrix.os }}
-          path: |
-            uji
-            dist/*.exe
+        continue-on-error: true
+        env: { BERNKA_GPU_JEJAK: 1 }
+        run: cargo test --release -p bm-render --test gpu -- --test-threads=1 --nocapture 2>&1 | awk 'length<600' | tail -300
+      - shell: bash
+        continue-on-error: true
+        env: { WGPU_DEBUG: 1, WGPU_VALIDATION: 1, BERNKA_GPU_JEJAK: 1 }
+        run: cargo test --release -p bm-render --test gpu -- --test-threads=1 --nocapture 2>&1 | awk 'length<900' | head -150

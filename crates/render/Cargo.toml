@@ -25,3 +25,6 @@ i_overlay = "9.5.0"
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "22", default-features = false, features = ["dx12", "wgsl"], optional = true }
+
+[dev-dependencies]
+log = "0.4"

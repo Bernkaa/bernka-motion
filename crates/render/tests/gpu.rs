@@ -28,6 +28,9 @@ fn render(layers: Vec<Layer>, more: impl FnOnce(&mut Project, &mut Comp), t: f64
     c.layers = layers;
     more(&mut p, &mut c);
     let id = p.add("c", ItemKind::Comp(c), None);
+    struct L;
+    impl log::Log for L { fn enabled(&self, _: &log::Metadata) -> bool { true } fn log(&self, r: &log::Record) { if r.level() <= log::Level::Warn { eprintln!("LOG {} {}", r.level(), r.args()) } } fn flush(&self) {} }
+    if log::set_logger(&L).is_ok() { log::set_max_level(log::LevelFilter::Warn) }
     gpu::force();
     let Some(g) = gpu::shared() else {
         eprintln!("DILEWATI: {}", gpu::status());

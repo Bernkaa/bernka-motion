@@ -643,6 +643,7 @@ dependencies = [
  "fontdb",
  "glam",
  "i_overlay",
+ "log",
  "pollster 0.3.0",
  "rayon",
  "rustybuzz",
