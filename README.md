@@ -8,7 +8,7 @@ Produk independen dengan kode, nama, dan tampilan sendiri. Tidak berafiliasi den
 
 [![Unduh untuk Windows](https://img.shields.io/github/v/release/Bernkaa/bernka-motion?style=for-the-badge&label=Unduh%20untuk%20Windows&color=ff8a4c)](https://github.com/Bernkaa/bernka-motion/releases/latest)
 
-**[BernkaMotion-0.12.0-Setup.exe](https://github.com/Bernkaa/bernka-motion/releases/download/v0.12.0/BernkaMotion-0.12.0-Setup.exe)** (41 MB, Windows 10/11 64-bit) · [Semua versi](https://github.com/Bernkaa/bernka-motion/releases) · [Catatan perubahan](CHANGELOG.md)
+**[BernkaMotion-0.9.1-Setup.exe](https://github.com/Bernkaa/bernka-motion/releases/download/v0.9.1/BernkaMotion-0.9.1-Setup.exe)** (41 MB, Windows 10/11 64-bit) · [Semua versi](https://github.com/Bernkaa/bernka-motion/releases) · [Catatan perubahan](CHANGELOG.md)
 
 ![Tampilan Bernka Motion](docs/gambar/tampilan.png)
 

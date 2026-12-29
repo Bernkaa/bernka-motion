@@ -27,6 +27,8 @@ jobs:
         run: |
           mkdir -p dist
           "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN='..\target\release' installer/installer.nsi
+          # Nama tetap supaya tautan unduh di README selalu menunjuk versi terbaru.
+          cp "dist/BernkaMotion-$V-Setup.exe" dist/BernkaMotion-Setup.exe
           cd dist && sha256sum *.exe > SHA256SUMS.txt
       - shell: bash
         run: gh release upload "$TAG" dist/* --clobber
