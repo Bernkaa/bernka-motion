@@ -18,17 +18,11 @@ jobs:
           restore-keys: |
             dx22-
             dx12-
-      - shell: pwsh
-        continue-on-error: true
-        run: |
-          (Get-Item C:\Windows\System32\d3d12.dll, C:\Windows\System32\d3d10warp.dll).VersionInfo | Format-List FileName, ProductVersion
-          Add-WindowsCapability -Online -Name "Tools.Graphics.DirectX~~~~0.0.1.0"
       - run: cargo test --release -p bm-render --test gpu --test gpu_hilang --no-run
       - shell: bash
-        continue-on-error: true
         env: { BERNKA_GPU_JEJAK: 1 }
-        run: cargo test --release -p bm-render --test gpu -- --test-threads=1 --nocapture 2>&1 | awk 'length<600' | tail -300
-      - shell: bash
-        continue-on-error: true
-        env: { WGPU_DEBUG: 1, WGPU_VALIDATION: 1, BERNKA_GPU_JEJAK: 1 }
-        run: cargo test --release -p bm-render --test gpu -- --test-threads=1 --nocapture 2>&1 | awk 'length<900' | head -150
+        run: |
+          for v in 0asli 1over 2tanpacahaya 3tanpabaca 4at 5hasilsaja 6lokal 7tanpahash 8over_tanpacahaya 9cabang 10satu; do
+            echo "VAR $v"; VARIAN=$v cargo test --release -p bm-render --test gpu compositing -- --test-threads=1 --nocapture 2>&1 | awk 'length<400' > o.txt || true
+            grep -aE "^jejak.*true" o.txt | wc -l; grep -aE "jejak.*false|LOG ERROR|FXC|panicked" o.txt | head -4
+          done

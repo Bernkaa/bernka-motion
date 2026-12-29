@@ -436,6 +436,24 @@ impl Img for (GImg, &Gpu) {
 }
 
 /// Gambar layer langsung ke kanvas: homografi, sampel gerak, cahaya, lalu blend.
+fn varian() -> String {
+    let v = std::env::var("VARIAN").unwrap_or_default();
+    let r = |a: &str, b: &str| { assert!(DRAW.contains(a), "{a}"); DRAW.replace(a, b) };
+    let bl = "D[i] = blend(mode, D[i], q, uhash(u32(i) ^ (u32(P[17]) * 2654435761u)));";
+    match v.as_str() {
+        "1over" => r(bl, "D[i] = over(q, D[i]);"),
+        "2tanpacahaya" => r("q = shade(q,", "let zz = (q.w +").replace("vec3<f32>(P[b + 12] * u + P[b + 15] * w + P[b + 18], P[b + 13] * u + P[b + 16] * w + P[b + 19], P[b + 14] * u + P[b + 17] * w + P[b + 20]), vec3<f32>(P[b + 21], P[b + 22], P[b + 23]))", "1.0)"),
+        "3tanpabaca" => r(bl, "D[i] = blend(mode, vec4<f32>(0.0), q, 0.5);"),
+        "4at" => r("smp(u * P[14] - f32(H.s.z), w * P[14] - f32(H.s.w))", "at(i32(u * P[14]), i32(w * P[14]))"),
+        "5hasilsaja" => r(bl, "D[i] = q;"),
+        "6lokal" => r(bl, "let bb = D[i]; let rr = uhash(u32(i) ^ (u32(P[17]) * 2654435761u)); let oo = blend(mode, bb, q, rr); D[i] = oo;"),
+        "7tanpahash" => r(bl, "D[i] = blend(mode, D[i], q, 0.5);"),
+        "8over_tanpacahaya" => r(bl, "D[i] = over(q, D[i]);").replace("P[15] > 0.5 && q.w > 0.0", "false"),
+        "9cabang" => r(bl, "var oo = over(q, D[i]); if (mode != 0) { oo = blend(mode, D[i], q, uhash(u32(i) ^ (u32(P[17]) * 2654435761u))); } D[i] = oo;"),
+        "10satu" => r("i < n; i++) {\n      let b = o", "i < 1; i++) {\n      let b = o"),
+        _ => DRAW.to_string(),
+    }
+}
 const DRAW: &str = "
 fn shade(q: vec4<f32>, w: vec3<f32>, n0: vec3<f32>) -> vec4<f32> {
   let eye = vec3<f32>(P[10], P[11], P[12]); let v = normalize(eye - w); var n = n0; if (dot(n, v) < 0.0) { n = -n; }
@@ -591,7 +609,7 @@ impl<'r> Renderer<'r> {
             }
             v.extend(s.nrm.to_array().map(|x| x as f32));
         }
-        g.dispatch("gambar", DRAW, Some(src), None, d, &v, [p.x, p.y, p.w as i32, p.h as i32], (p.w, p.h));
+        g.dispatch("gambar", &varian(), Some(src), None, d, &v, [p.x, p.y, p.w as i32, p.h as i32], (p.w, p.h));
     }
     #[allow(clippy::too_many_arguments)]
     fn gdraw(&self, g: &'r Gpu, cv: &mut GImg, c: &Comp, l: &Layer, t: f64, sc: &Scene, depth: u32) -> Option<()> {
