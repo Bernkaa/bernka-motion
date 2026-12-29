@@ -1,0 +1,30 @@
+# Hanya rilis terbaru yang terlihat publik. Rilis lama diubah menjadi draf, bukan dihapus:
+# pemilik repo masih bisa membuka berkas dan catatannya, atau menerbitkannya lagi.
+name: Rapikan rilis
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: write
+jobs:
+  rapikan:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          BARU=$(gh release view --json tagName --jq .tagName)
+          gh release list --limit 200 --exclude-drafts --json tagName --jq '.[].tagName' > rilis.txt
+          # Yang ditandai terbaru harus juga yang nomornya tertinggi; bila tidak, berhenti tanpa mengubah apa pun.
+          [ "$BARU" = "$(sort -V rilis.txt | tail -1)" ] || { echo "Rilis terbaru belum jelas: $BARU"; exit 1; }
+          # Jangan menyembunyikan apa pun sebelum installer terbaru benar-benar tersedia.
+          gh release view "$BARU" --json assets --jq '.assets[].name' > berkas.txt
+          grep -qx 'BernkaMotion-Setup.exe' berkas.txt && grep -qx 'SHA256SUMS.txt' berkas.txt || { echo "Installer $BARU belum lengkap"; exit 1; }
+          echo "Terbaru: $BARU"
+          while read -r t; do
+            if [ "$t" != "$BARU" ]; then
+              gh release edit "$t" --draft=true
+              echo "Disembunyikan: $t"
+            fi
+          done < rilis.txt

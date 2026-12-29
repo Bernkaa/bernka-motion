@@ -13,6 +13,10 @@ jobs:
       TAG: ${{ github.event.release.tag_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # Sampai installernya siap, tautan unduh dan pembaruan otomatis tetap memakai rilis sebelumnya.
+      - run: gh release edit "$TAG" --latest=false
+        env:
+          GH_REPO: ${{ github.repository }}
       - uses: actions/checkout@v4
       - run: |
           if [ -n "$(gh release view "$TAG" --json body --jq '.body' | tr -d '[:space:]')" ]; then
@@ -47,4 +51,10 @@ jobs:
           cp "dist/BernkaMotion-$V-Setup.exe" dist/BernkaMotion-Setup.exe
           cd dist && sha256sum *.exe > SHA256SUMS.txt
       - shell: bash
-        run: gh release upload "$TAG" dist/* --clobber
+        run: |
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --latest
+  # Setelah installer baru terlampir, rilis sebelumnya disembunyikan.
+  rapikan:
+    needs: [catatan, windows]
+    uses: ./.github/workflows/rapikan-rilis.yml
