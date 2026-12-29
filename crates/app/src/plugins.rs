@@ -22,7 +22,7 @@ impl App {
                 a.plugins = v;
                 a.scanning = false;
                 a.engine.clear();
-                if n > 0 { a.say(format!("{n} efek plugin OpenFX siap dipakai")) }
+                if n > 0 && a.toast.is_none() { a.say(format!("{n} efek plugin OpenFX siap dipakai")) }
             })));
         });
     }

@@ -53,10 +53,15 @@ pub struct Prefs {
     pub gpu: bool,
     /// Batas cache frame di disk; 0 = mati.
     pub disk_gb: u32,
+    pub auto_update: bool,
+    /// Versi yang terakhir dibuka.
+    pub version: String,
+    /// Versi yang sedang dicoba dipasang dan berapa kali.
+    pub update_try: Option<(String, u32)>,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10 }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None }
     }
 }
 pub fn config_dir() -> PathBuf {
@@ -117,6 +122,7 @@ pub enum Dialog {
     Precomp { name: String },
     SavePreset { name: String, what: bm_core::preset::Parts },
     Plugins,
+    Update,
     SaveTemplate { comp: u64, name: String, note: String, fields: Vec<(bm_media::template::Field, bool)> },
     UseTemplate { file: PathBuf, meta: bm_media::template::Meta, fit: bool, missing: Vec<String> },
     /// Tindakan yang ditunda sampai perubahan disimpan atau dibuang.
@@ -132,11 +138,13 @@ pub enum Dialog {
     CamTrack { auto: bool, fov: f64 },
     Batch { table: Arc<bm_core::batch::Table>, dir: PathBuf, name: String },
 }
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum After {
     New,
     Open(Option<PathBuf>),
     Quit,
+    /// Tutup, pasang versi baru, lalu buka lagi.
+    Update,
 }
 /// Hasil kerja latar belakang yang diterapkan di thread GUI.
 pub enum Msg {
@@ -205,6 +213,7 @@ pub struct App {
     pub lib: crate::library::Library,
     pub plugins: Vec<bm_ofx::Found>,
     pub scanning: bool,
+    pub updater: crate::update::Updater,
     /// Galat plugin yang sudah diberitahukan.
     pub plugin_said: std::collections::HashMap<String, String>,
     pub task: Option<crate::vfx::Task>,
@@ -229,9 +238,11 @@ impl App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, plugin_said: Default::default(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
+            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         a.find_plugins();
+        a.after_update();
+        let open = open.or_else(crate::update::reopen);
         let auto = autosave_path();
         if let Some(p) = open {
             if crate::library::is_library(&p) { a.install(&p) } else if bm_media::is_scene(&p) || bm_media::is_model(&p) { a.import(vec![p], false) } else { a.open(&p); }
@@ -637,7 +648,8 @@ impl App {
                     self.open(&p);
                 }
             }
-            After::Quit => {
+            After::Quit | After::Update => {
+                self.arm_update(a == After::Update);
                 self.force_close = true;
                 let _ = std::fs::remove_file(autosave_path());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);

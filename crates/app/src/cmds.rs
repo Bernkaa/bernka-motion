@@ -146,6 +146,8 @@ cmds! {
     Keys, "Help", "Keyboard Shortcuts...", k(N, Key::F1);
     Guide, "Help", "Show Getting Started", None;
     LogDir, "Help", "Reveal Logging File", None;
+    WhatsNew, "Help", "What's New...", None;
+    CheckUpdate, "Help", "Check for Updates...", None;
     About, "Help", "About Bernka Motion...", None;
     ToolSelect, "Tools", "Selection Tool", k(N, Key::V);
     ToolHand, "Tools", "Hand Tool", k(N, Key::H);
@@ -237,7 +239,7 @@ impl App {
         match c {
             Undo => self.hist.undo_label().is_some(),
             Redo => self.hist.redo_label().is_some(),
-            New | Open | Save | SaveAs | AddTemplate | ManageFx | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
+            New | Open | Save | SaveAs | AddTemplate | ManageFx | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About | WhatsNew | CheckUpdate | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
             Cut | Copy => !self.sel.is_empty(),
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
             Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
@@ -641,6 +643,8 @@ impl App {
             WinLib => self.right = RightTab::Library,
             WinTime => self.show_queue = false,
             WinQueue => self.show_queue = true,
+            WhatsNew => ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/Bernkaa/bernka-motion/releases/tag/v{}", env!("CARGO_PKG_VERSION")))),
+            CheckUpdate => { self.dialog = Some(Dialog::Update); self.check_update(ctx) }
             ManageFx => self.dialog = Some(Dialog::Plugins),
             SaveTemplate => self.ask_template(),
             AddTemplate => if let Some(f) = rfd::FileDialog::new().add_filter("Template dan preset", crate::library::EXTS).pick_files() { f.iter().for_each(|f| self.install(f)) },

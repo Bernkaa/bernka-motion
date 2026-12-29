@@ -72,6 +72,29 @@ jobs:
           $p = Start-Process $exe -ArgumentList '--uji-mandiri', "$PWD\uji\gpu" -Wait -PassThru
           Get-Content uji\gpu\hasil.txt, "$env:APPDATA\BernkaMotion\catatan.txt" -ErrorAction Continue
           if ($p.ExitCode -ne 0) { throw "Uji mandiri dengan GPU dipaksa gagal: $($p.ExitCode)" }
+      - name: Uji pembaruan otomatis
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Bernka Motion"
+          $log = "$env:APPDATA\BernkaMotion\catatan.txt"
+          # GitHub sungguhan: harus bisa dihubungi memakai TLS milik Windows.
+          $p = Start-Process "$dir\bernka-motion.exe" -ArgumentList '--perbarui' -Wait -PassThru
+          Get-Content $log -Tail 2
+          if ($p.ExitCode -ne 0) { throw 'Pemeriksaan ke GitHub gagal' }
+          # Rilis tiruan versi 99 di komputer ini.
+          $r = New-Item -ItemType Directory -Force rilis/latest/download, rilis/download/v99.0.0
+          Copy-Item dist/*-Setup.exe rilis/download/v99.0.0/BernkaMotion-99.0.0-Setup.exe
+          $h = (Get-FileHash rilis/download/v99.0.0/BernkaMotion-99.0.0-Setup.exe).Hash.ToLower()
+          "$h *BernkaMotion-99.0.0-Setup.exe" | Out-File -Encoding ascii rilis/latest/download/SHA256SUMS.txt
+          $web = Start-Process python -ArgumentList '-m','http.server','8799','--bind','127.0.0.1','--directory','rilis' -PassThru
+          Start-Sleep 3
+          Remove-Item "$dir\LICENSE"
+          $env:BERNKA_UJI_RILIS = 'http://127.0.0.1:8799'
+          $p = Start-Process "$dir\bernka-motion.exe" -ArgumentList '--perbarui' -Wait -PassThru
+          for ($i = 0; $i -lt 60 -and -not (Test-Path "$dir\LICENSE"); $i++) { Start-Sleep 1 }
+          Stop-Process $web.Id
+          Get-Content $log -Tail 3
+          if (-not (Test-Path "$dir\LICENSE")) { throw 'Pembaruan tidak terpasang' }
       - if: always()
         uses: actions/upload-artifact@v4
         with:

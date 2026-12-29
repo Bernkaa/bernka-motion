@@ -37,6 +37,11 @@ Pilih layer yang Position-nya punya keyframe. Titik dan gagangnya tampil di view
 ## Impor SVG dan Photoshop
 Impor `.svg`, `.psd`, atau `.psb` seperti media lain. Hasilnya komposisi dengan layer yang terpisah. Bila ada bagian yang tidak bisa dibawa, pesannya muncul setelah impor. Teks Photoshop masuk sebagai gambar.
 
+## Pembaruan
+Versi baru diunduh sendiri di latar belakang dan dipasang saat aplikasi ditutup. Bila tombol **Restart to Update** muncul di kanan atas, klik untuk memasangnya saat itu juga; proyek yang belum disimpan ditanyakan dulu. Periksa kapan saja lewat **Help > Check for Updates**, atau matikan di **Edit > Preferences > Updates**.
+
+Aplikasi hanya menghubungi GitHub, tanpa mengirim data proyek.
+
 ## Template dan preset sendiri
 **Menyimpan preset:** pilih layer, lalu **Animation > Save Animation Preset**. Efek, animator teks, dan keyframe transform bisa dipilih.
 

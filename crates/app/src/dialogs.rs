@@ -205,6 +205,9 @@ impl App {
                         ui.label("Auto-Save");
                         ui.add(egui::DragValue::new(&mut p.autosave_min).range(0..=60).custom_formatter(|v, _| if v == 0. { "Off".into() } else { format!("tiap {v} menit") }));
                         ui.end_row();
+                        ui.label("Updates");
+                        ui.checkbox(&mut p.auto_update, "Install automatically").on_hover_text("Versi baru diunduh di latar belakang dan dipasang saat aplikasi ditutup.");
+                        ui.end_row();
                         ui.label("UI Scale");
                         ui.horizontal(|ui| for (z, n) in [(0.85, "Small"), (1., "Normal"), (1.2, "Large"), (1.4, "Extra Large")] {
                             if ui.selectable_label((p.zoom - z).abs() < 0.03, n).clicked() { p.zoom = z; ctx.set_zoom_factor(z) }
@@ -326,6 +329,7 @@ impl App {
                 });
                 if ok { self.save_preset(name.trim(), *what); keep = false }
             }
+            Dialog::Update => keep = self.update_dialog(ctx),
             Dialog::Plugins => keep = self.plugin_dialog(ctx),
             Dialog::SaveTemplate { .. } | Dialog::UseTemplate { .. } => keep = self.template_dialogs(ctx, &mut d, enter),
             Dialog::Unsaved(a) => {

@@ -1,10 +1,11 @@
 ; Jalankan installer/ambil-ffmpeg.py sekali sebelumnya untuk mengisi installer/ffmpeg/ffmpeg.exe.
-; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.12.0 -DBIN=<folder exe> installer/installer.nsi
+; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.13.0 -DBIN=<folder exe> installer/installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
 !include MUI2.nsh
 !include x64.nsh
 !include WinVer.nsh
+!include FileFunc.nsh
 !ifndef VERSION
   !define VERSION "0.2.0"
 !endif
@@ -32,6 +33,20 @@ VIAddVersionKey "FileDescription" "Bernka Motion Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "MIT License"
 
+Var Wait
+; Periksa apakah berkas program masih dipakai; hasil di $1 (1 = terkunci).
+!macro Locked NAME
+  ${If} ${FileExists} "$INSTDIR\${NAME}"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${NAME}" a
+    ${If} ${Errors}
+      StrCpy $1 1
+    ${Else}
+      FileClose $0
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 Function .onInit
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "Bernka Motion membutuhkan Windows 64-bit." /SD IDOK
@@ -45,15 +60,34 @@ FunctionEnd
 
 Section
   ; Aplikasi yang masih terbuka mengunci berkasnya sendiri.
-  retry:
+  ; /UPDATE dipakai aplikasi saat memperbarui diri: tunggu sampai semua prosesnya selesai, paling lama 60 detik.
+  ${GetParameters} $R0
   ClearErrors
-  ${If} ${FileExists} "$INSTDIR\bernka-motion.exe"
-    FileOpen $0 "$INSTDIR\bernka-motion.exe" a
-    ${If} ${Errors}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Bernka Motion masih terbuka. Simpan pekerjaan Anda, tutup aplikasinya, lalu pilih Retry." /SD IDCANCEL IDRETRY retry
-      Abort
+  ${GetOptions} $R0 "/UPDATE" $R1
+  ${If} ${Errors}
+    StrCpy $Wait 0
+  ${Else}
+    StrCpy $Wait 120
+  ${EndIf}
+  retry:
+  StrCpy $1 0
+  !insertmacro Locked "bernka-motion.exe"
+  !insertmacro Locked "bernka-render.exe"
+  !insertmacro Locked "bernka-ofx.exe"
+  ${If} $1 = 1
+    ${If} $Wait > 0
+      IntOp $Wait $Wait - 1
+      Sleep 500
+      Goto retry
     ${EndIf}
-    FileClose $0
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Bernka Motion masih terbuka. Simpan pekerjaan Anda, tutup aplikasinya, lalu pilih Retry." /SD IDCANCEL IDRETRY retry
+    ; Jangan biarkan pengguna tanpa aplikasi setelah menekan Restart.
+    ClearErrors
+    ${GetOptions} $R0 "/RESTART" $R1
+    ${IfNot} ${Errors}
+      Exec '"$INSTDIR\bernka-motion.exe"'
+    ${EndIf}
+    Abort
   ${EndIf}
   SetOutPath "$INSTDIR"
   File "${BIN}\bernka-motion.exe"
@@ -85,6 +119,11 @@ Section
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  ClearErrors
+  ${GetOptions} $R0 "/RESTART" $R1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\bernka-motion.exe"'
+  ${EndIf}
 SectionEnd
 Section "Uninstall"
   Delete "$INSTDIR\bernka-motion.exe"

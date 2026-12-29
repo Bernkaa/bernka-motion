@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 0.13.0 (29 Desember 2026)
+- **Pembaruan otomatis**: versi baru dicari saat aplikasi dibuka dan tiap 6 jam, diunduh di latar belakang, lalu dipasang saat aplikasi ditutup. Tombol **Restart to Update** memasangnya langsung dan membuka lagi proyek yang tadi terbuka
+- Installer hanya dijalankan bila sidik jari SHA-256-nya cocok dengan yang ada di halaman rilis
+- Help > Check for Updates dan Help > What's New; bisa dimatikan di Edit > Preferences > Updates
+- `bernka-motion --perbarui` memperbarui dari baris perintah
+
 ## 0.12.0 (29 Desember 2026)
 Fokus: plugin.
 - **Plugin OpenFX**: efek dari plugin yang terpasang muncul di menu Effect dan panel Effects & Presets, dengan parameter, keyframe, ekspresi, dan layer tambahan (misalnya Merge dan Matte)

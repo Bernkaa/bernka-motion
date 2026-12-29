@@ -29,8 +29,15 @@ egui-phosphor = "0.7"
 rfd = "0.15"
 cpal = { version = "0.15", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
+sha2 = "0.10"
+
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "2.12", features = ["proxy-from-env"] }
 
 [target.'cfg(windows)'.dependencies]
+# Memakai TLS dan sertifikat milik Windows.
+ureq = { version = "2.12", default-features = false, features = ["native-tls", "proxy-from-env"] }
+native-tls = "0.2"
 # DirectX 12 beserta cadangan perangkat lunak WARP, tersedia di semua Windows 10 dan 11.
 wgpu = { version = "22", default-features = false, features = ["dx12", "wgsl"] }
 

@@ -12,6 +12,7 @@ mod state;
 mod theme;
 mod thumbs;
 mod timeline;
+mod update;
 mod vfx;
 mod viewer;
 mod widgets;
@@ -99,6 +100,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
+        self.update_tick(ctx);
         let now = ctx.input(|i| i.time);
         if ctx.input(|i| i.pointer.any_released()) {
             self.gesture += 1;
@@ -110,6 +112,7 @@ impl eframe::App for App {
                 self.dialog = Some(Dialog::Unsaved(After::Quit));
             } else {
                 let _ = std::fs::remove_file(autosave_path());
+                self.arm_update(false);
             }
         }
         let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
@@ -146,6 +149,7 @@ impl eframe::App for App {
                         egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() - 60.).show(ui, |ui| self.menu(ui, m));
                     });
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.update_badge(ui));
             });
         });
         egui::TopBottomPanel::top("tools").frame(fr(5.)).show(ctx, |ui| self.toolbar(ui));
@@ -242,6 +246,7 @@ fn main() -> std::process::ExitCode {
     let gl = a.iter().any(|x| x == "--opengl") || Prefs::load().opengl;
     let open = a.iter().map(std::path::PathBuf::from).find(|p| p.is_file());
     crash::install(test.is_some());
+    if a.iter().any(|x| x == "--perbarui") { return update::now().into() }
     // Windows: DirectX 12 (atau WARP tanpa kartu grafis), lalu OpenGL. Linux: OpenGL.
     let first = if cfg!(windows) && !gl { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     let mut r = run(first, open.clone(), test.clone());
@@ -252,6 +257,7 @@ fn main() -> std::process::ExitCode {
             r = run(other, open, test.clone());
         }
     }
+    if r.is_ok() && test.is_none() { update::apply() }
     let Err(e) = r else { return std::process::ExitCode::SUCCESS };
     crash::log(&format!("tidak bisa membuka jendela: {e}"));
     if test.is_none() {

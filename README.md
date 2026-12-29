@@ -16,6 +16,8 @@ Produk independen dengan kode, nama, dan tampilan sendiri. Tidak berafiliasi den
 
 Unduh installer di atas, lalu jalankan. Tidak butuh hak admin.
 
+Setelah terpasang, aplikasi memperbarui dirinya sendiri setiap ada rilis baru (mulai versi 0.13).
+
 Installer belum ditandatangani secara digital, jadi Windows SmartScreen bisa menampilkan peringatan. Pilih **More info > Run anyway** untuk melanjutkan. Keaslian berkas bisa dicocokkan dengan `SHA256SUMS.txt` di halaman rilis.
 
 FFmpeg 9.0.2 (build gyan.dev) sudah disertakan, jadi video dan ekspor MP4, MOV, WebM langsung bisa dipakai. Versi lain bisa dipilih di Edit > Preferences.
