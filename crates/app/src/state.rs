@@ -115,6 +115,7 @@ pub enum Dialog {
     Palette { q: String, sel: usize },
     Expr { layer: u64, prop: u64, src: String, err: Option<String> },
     Precomp { name: String },
+    SavePreset { name: String, what: bm_core::preset::Parts },
     /// Tindakan yang ditunda sampai perubahan disimpan atau dibuang.
     Unsaved(After),
     Recover(PathBuf),
@@ -198,6 +199,7 @@ pub struct App {
     pub focus_text: bool,
     pub force_close: bool,
     pub thumbs: crate::thumbs::Thumbs,
+    pub lib: crate::library::Library,
     pub task: Option<crate::vfx::Task>,
     pub fxui: crate::vfx::FxUi,
     /// Tombol pengubah pada frame ini, untuk alat di viewer.
@@ -220,11 +222,11 @@ impl App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
+            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         let auto = autosave_path();
         if let Some(p) = open {
-            if bm_media::is_scene(&p) || bm_media::is_model(&p) { a.import(vec![p], false) } else { a.open(&p); }
+            if crate::library::is_library(&p) { a.install(&p) } else if bm_media::is_scene(&p) || bm_media::is_model(&p) { a.import(vec![p], false) } else { a.open(&p); }
         } else if auto.is_file() {
             // Autosave hanya tersisa bila sesi sebelumnya tidak ditutup normal.
             a.dialog = Some(Dialog::Recover(auto));

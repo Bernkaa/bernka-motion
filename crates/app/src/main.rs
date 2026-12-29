@@ -4,6 +4,7 @@ mod crash;
 mod dialogs;
 mod engine;
 mod graph;
+mod library;
 mod panels;
 mod selftest;
 mod state;
@@ -116,6 +117,8 @@ impl eframe::App for App {
         } else if let Some(p) = files.iter().find(|f| f.extension().is_some_and(|e| ["srt", "vtt", "ass", "ssa"].iter().any(|x| e.eq_ignore_ascii_case(x)))).filter(|_| self.comp.is_some()) {
             self.load_subtitle(p);
         } else {
+            let (lib, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| crate::library::is_library(f));
+            lib.iter().for_each(|f| self.install(f));
             self.import(files, false);
         }
         self.shortcuts(ctx);

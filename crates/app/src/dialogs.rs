@@ -309,6 +309,23 @@ impl App {
                     keep = false;
                 }
             }
+            Dialog::SavePreset { name, what } => {
+                let mut ok = false;
+                let can = self.sel.first().and_then(|i| self.layer(*i)).map(bm_core::preset::Preset::available);
+                keep &= can.is_some() && window(ctx, "Save Animation Preset", 340., |ui| {
+                    let Some(can) = can else { return };
+                    ui.label("Preset Name");
+                    ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY)).request_focus();
+                    ui.add_space(4.);
+                    ui.add_enabled(can.effects, egui::Checkbox::new(&mut what.effects, "Effects"));
+                    ui.add_enabled(can.animators, egui::Checkbox::new(&mut what.animators, "Text Animators"));
+                    ui.add_enabled(can.transform, egui::Checkbox::new(&mut what.transform, "Transform keyframes dan ekspresi"));
+                    ui.add_space(6.);
+                    let any = what.effects && can.effects || what.animators && can.animators || what.transform && can.transform;
+                    ok = ui.add_enabled(any && !name.trim().is_empty(), primary("Save Preset")).clicked() || enter && any && !name.trim().is_empty();
+                });
+                if ok { self.save_preset(name.trim(), *what); keep = false }
+            }
             Dialog::Unsaved(a) => {
                 let mut r = 0;
                 keep &= window(ctx, "Perubahan belum disimpan", 360., |ui| {

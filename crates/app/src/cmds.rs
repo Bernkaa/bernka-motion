@@ -80,6 +80,7 @@ cmds! {
     Down, "Layer>Arrange", "Send Layer Backward", k(C, Key::OpenBracket);
     Precompose, "Layer", "Pre-compose...", k(CS, Key::C);
     Presets, "Animation", "Browse Presets...", None;
+    SavePreset, "Animation", "Save Animation Preset...", None;
     KeyPos, "Animation>Add Keyframe", "Position", k(A, Key::P);
     KeyScale, "Animation>Add Keyframe", "Scale", k(A, Key::S);
     KeyRot, "Animation>Add Keyframe", "Rotation", k(A, Key::R);
@@ -373,8 +374,12 @@ impl App {
             Save => { self.save(false); }
             SaveAs => { self.save(true); }
             Import => {
-                let all: Vec<&str> = [bm_media::IMAGE_EXT, bm_media::VIDEO_EXT, bm_media::AUDIO_EXT, bm_media::SCENE_EXT, bm_media::MODEL_EXT].concat();
-                if let Some(f) = rfd::FileDialog::new().add_filter("Media", &all).pick_files() { self.import(f, false) }
+                let all: Vec<&str> = [bm_media::IMAGE_EXT, bm_media::VIDEO_EXT, bm_media::AUDIO_EXT, bm_media::SCENE_EXT, bm_media::MODEL_EXT, crate::library::EXTS].concat();
+                if let Some(f) = rfd::FileDialog::new().add_filter("Media", &all).pick_files() {
+                    let (lib, f): (Vec<_>, Vec<_>) = f.into_iter().partition(|f| crate::library::is_library(f));
+                    lib.iter().for_each(|f| self.install(f));
+                    self.import(f, false)
+                }
             }
             ImportSeq => if let Some(f) = rfd::FileDialog::new().add_filter("Gambar", bm_media::IMAGE_EXT).set_title("Pilih satu gambar dari urutan").pick_file() { self.import(vec![f], true) },
             NewFolder => self.edit("New Folder", false, |p| { p.add("Folder", ItemKind::Folder, None); }),
@@ -599,6 +604,11 @@ impl App {
             WinLib => self.right = RightTab::Library,
             WinTime => self.show_queue = false,
             WinQueue => self.show_queue = true,
+            SavePreset => match self.sel.first().and_then(|i| self.layer(*i)).map(|l| (l.name.clone(), bm_core::preset::Preset::available(l))) {
+                Some((n, w)) if w.effects || w.animators || w.transform => self.dialog = Some(Dialog::SavePreset { name: n, what: w }),
+                Some(_) => self.err("Layer ini belum punya efek, animator teks, atau keyframe untuk disimpan"),
+                None => self.err("Pilih layer yang efek atau animasinya mau disimpan"),
+            },
             Presets => { self.right = RightTab::Library; if self.sel.is_empty() { if let Some(i) = self.cur().and_then(|c| c.layers.first()).map(|l| l.id) { self.select(i, false) } } }
             Graph => self.tl.graph = !self.tl.graph,
             ZoomFit => self.view.fit = true,

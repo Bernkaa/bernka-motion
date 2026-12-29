@@ -22,12 +22,12 @@ pub struct Ctx<'a, 'r> {
 
 /// Efek yang hasilnya bergantung pada waktu atau layer lain walau parameternya tetap.
 pub fn time_dependent(kind: &str) -> bool {
-    matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar")
+    matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
 }
 
 /// Entri yang tidak mengubah gambar sendiri (Posterize Time ditangani renderer).
 pub fn inert(kind: &str) -> bool {
-    matches!(kind, "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point" | "fx.layerctl" | "fx.camtrack")
+    crate::fx2::is_audio(kind) || matches!(kind, "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point" | "fx.layerctl" | "fx.camtrack")
 }
 
 const MAX_PAD: f32 = 1500.;
@@ -109,7 +109,7 @@ fn lut(l: &[f32], x: f32) -> f32 {
     let i = f as usize;
     if i + 1 >= l.len() { l[l.len() - 1] } else { lerp(l[i], l[i + 1], f - i as f32) }
 }
-fn hsl(c: [f32; 3], f: impl Fn(&mut [f64; 3])) -> [f32; 3] {
+pub(crate) fn hsl(c: [f32; 3], f: impl Fn(&mut [f64; 3])) -> [f32; 3] {
     let mut h = rgb_to_hsl(c[0].clamp(0., 1.) as f64, c[1].clamp(0., 1.) as f64, c[2].clamp(0., 1.) as f64);
     f(&mut h);
     hsl_to_rgb(h[0], h[1].clamp(0., 1.), h[2].clamp(0., 1.)).map(|v| v as f32)
@@ -1176,6 +1176,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             });
             b
         }
+        k if !inert(k) => crate::fx2::apply(b, p, cx),
         // Kontrol ekspresi, Posterize Time (ditangani renderer), dan kind asing: tanpa perubahan.
         _ => b,
     }
@@ -1219,7 +1220,7 @@ impl Lut {
         o
     }
 }
-fn lut3(path: &str) -> Option<std::sync::Arc<Lut>> {
+pub(crate) fn lut3(path: &str) -> Option<std::sync::Arc<Lut>> {
     use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock}};
     static C: OnceLock<Mutex<HashMap<String, Option<Arc<Lut>>>>> = OnceLock::new();
     if path.is_empty() { return None }

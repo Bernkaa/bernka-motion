@@ -32,6 +32,14 @@ fn build(id: &str) -> Option<(Project, u64, f64)> {
     c.markers = (0..6).map(|i| Marker { t: 0.1 + i as f64 * 0.5, text: String::new() }).collect();
     let still = match kind {
         "t" => { c = templates::build(id, 1920, 1080, 30., None)?; 3.2 }
+        "u" => {
+            let q = crate::library::load_preset(std::path::Path::new(id)).ok()?;
+            let mut l = if q.animators.is_empty() { subject("Aa", 92., s) } else { subject("Halo semua", 40., s) };
+            l.tout = 4.;
+            q.apply(&mut l, 0., s);
+            c.layers.push(l);
+            0.9
+        }
         "p" => {
             let tx = id.starts_with("tx_");
             let mut l = if tx { subject("Halo semua", 40., s) } else { subject("Aa", 92., s) };

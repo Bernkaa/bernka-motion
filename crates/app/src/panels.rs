@@ -397,10 +397,10 @@ impl App {
         let usable = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
         if !usable { ui.label(RichText::new("Pilih layer dulu, lalu klik + pada efek atau preset.").color(MUTED)); }
         // Baris dengan pratinjau; benar bila tombol + diklik atau barisnya diklik dua kali.
-        fn row(ui: &mut Ui, th: &mut crate::thumbs::Thumbs, usable: bool, id: &str, n: &str) -> bool {
+        fn row(ui: &mut Ui, th: &mut crate::thumbs::Thumbs, usable: bool, id: &str, n: &str) -> (bool, egui::Response) {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, usable, n));
-            if !ui.is_rect_visible(r) { return false }
+            if !ui.is_rect_visible(r) { return (false, resp) }
             let b = Rect::from_min_max(egui::pos2(r.right() - 28., r.top()), r.max);
             let br = ui.interact(b, resp.id.with("+"), Sense::click()).on_hover_text("Tambahkan ke layer terpilih");
             let hot = resp.hovered() || br.hovered();
@@ -409,7 +409,7 @@ impl App {
             th.paint(ui, id, t, hot);
             ui.painter_at(Rect::from_min_max(r.min, b.left_bottom())).text(egui::pos2(t.right() + 8., r.center().y), Align2::LEFT_CENTER, n, sans(13.), if usable { TEXT } else { MUTED });
             ui.painter().text(b.center(), Align2::CENTER_CENTER, ic::PLUS_CIRCLE, sans(16.), if br.hovered() && usable { EMBER } else if hot { MUTED } else { LINE });
-            br.clicked() || resp.double_clicked()
+            (br.clicked() || resp.double_clicked(), resp)
         }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let force = if q.is_empty() { None } else { Some(true) };
@@ -435,10 +435,24 @@ impl App {
                 });
             }
             if let Some(id) = pick { self.add_template(id) }
+            let my: Vec<_> = self.lib.presets.iter().filter(|p| format!("my preset {}", p.1.to_lowercase()).contains(&q)).cloned().collect();
+            if !my.is_empty() {
+                let (mut on, mut del) = (None, None);
+                egui::CollapsingHeader::new(format!("My Presets ({})", my.len())).id_salt("my").open(force).default_open(true).show(ui, |ui| for (f, n) in &my {
+                    let (hit, r) = row(ui, &mut self.thumbs, usable, &format!("u:{}", f.display()), n);
+                    if hit { on = Some(f.clone()) }
+                    r.context_menu(|ui| {
+                        if ui.button("Show in Folder").clicked() { reveal(f); ui.close_menu() }
+                        if ui.button("Delete Preset").clicked() { del = Some(f.clone()); ui.close_menu() }
+                    });
+                });
+                if let Some(f) = on { self.use_preset(&f) }
+                if let Some(f) = del { self.forget(&f) }
+            }
             let pr: Vec<_> = ops::PRESETS.iter().filter(|p| p.1.to_lowercase().contains(&q)).collect();
             if !pr.is_empty() {
                 egui::CollapsingHeader::new(format!("Animation Presets ({})", pr.len())).id_salt("pr").open(force).show(ui, |ui| for (id, n, text) in pr {
-                    if row(ui, &mut self.thumbs, usable, &format!("p:{id}"), &if *text { format!("Text: {n}") } else { n.to_string() }) {
+                    if row(ui, &mut self.thumbs, usable, &format!("p:{id}"), &if *text { format!("Text: {n}") } else { n.to_string() }).0 {
                         let (ids, t, s) = (self.sel.clone(), self.time, self.size());
                         if ids.is_empty() { self.err("Pilih layer dulu"); return }
                         let mut ok = false;
@@ -451,7 +465,7 @@ impl App {
                 let v: Vec<_> = effects().filter(|e| e.cat == *cat && bm_core::registry::matches(e, &q)).collect();
                 if v.is_empty() { continue }
                 egui::CollapsingHeader::new(*cat).open(force).show(ui, |ui| for e in v {
-                    if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label) { self.add_effect(e.kind, ui.ctx()) }
+                    if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label).0 { self.add_effect(e.kind, ui.ctx()) }
                 });
             }
         });
@@ -462,6 +476,7 @@ impl App {
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         if !ids.iter().any(|i| c.layer(*i).is_some_and(|l| l.root.child("effects").is_some())) { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
         if ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_model(l)) { return self.err("Efek tidak bisa dipasang langsung pada model 3D. Pakai Layer > Pre-compose dulu, atau pasang di adjustment layer") }
+        if kind.starts_with("fx.a_") && !ids.iter().filter_map(|i| c.layer(*i)).any(|l| crate::timeline::has_sound(&p, l)) { return self.err("Efek audio butuh layer yang punya suara") }
         let mut last = None;
         self.edit_layers("Add Effect", false, &ids, |l| {
             let s = c.layer(l.id).map_or([1920., 1080.], |x| p.layer_size(c, x));

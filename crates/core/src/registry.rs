@@ -127,8 +127,9 @@ const TIM: &str = "Time";
 const TRA: &str = "Transition";
 const CTL: &str = "Expression Controls";
 const SIM: &str = "Simulation";
+pub const AUD: &str = "Audio";
 /// Urutan kategori di panel Effects.
-pub const CATEGORIES: &[&str] = &[BLUR, CHA, COL, DIS, CTL, GEN, KEY, MAT, NOI, PER, SIM, STY, TIM, TRA];
+pub const CATEGORIES: &[&str] = &[AUD, BLUR, CHA, COL, DIS, CTL, GEN, KEY, MAT, NOI, PER, SIM, STY, TIM, TRA];
 
 const SG_TR: &[PSpec] = &[
     xy("anchor", "Anchor Point", 0., 0.),
@@ -453,6 +454,86 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.spill", "Advanced Spill Suppressor", KEY, &[ch("color", "Screen", 0, &["Green", "Blue"]), pc("amount", "Suppression", 100., 0., 200.)]),
     g("fx.choker", "Simple Choker", MAT, &[n("amount", "Choke Matte", 1., -100., 100.)]),
     g("fx.setmatte", "Set Matte", CHA, &[ly("layer", "Take Matte From Layer"), ch("ch", "Use For Matte", 0, &["Alpha", "Luminance"]), ck("invert", "Invert Matte", false)]),
+    // --- Lanjutan ---
+    g("fx.grade", "Color Grade", COL, &[
+        n("temp", "Temperature", 0., -100., 100.), n("tint", "Tint", 0., -100., 100.),
+        n("exposure", "Exposure", 0., -5., 5.), n("contrast", "Contrast", 0., -100., 100.),
+        n("highlights", "Highlights", 0., -100., 100.), n("shadows", "Shadows", 0., -100., 100.),
+        n("whites", "Whites", 0., -100., 100.), n("blacks", "Blacks", 0., -100., 100.),
+        pc("sat", "Saturation", 0., -100., 100.), pc("vibrance", "Vibrance", 0., -100., 100.),
+        pc("faded", "Faded Film", 0., 0., 100.), pc("sharpen", "Sharpen", 0., 0., 100.), pc("vignette", "Vignette", 0., -100., 100.),
+        co("w_shadow", "Shadow Wheel", 0.5, 0.5, 0.5), co("w_mid", "Midtone Wheel", 0.5, 0.5, 0.5), co("w_high", "Highlight Wheel", 0.5, 0.5, 0.5),
+        cv("rgb", "RGB Curve"), cv("r", "Red Curve"), cv("g", "Green Curve"), cv("b", "Blue Curve"),
+        an("key", "HSL Key Hue", 0.), n("range", "HSL Range (degrees)", 40., 1., 180.), an("k_hue", "HSL Hue Shift", 0.), pc("k_sat", "HSL Saturation", 0., -100., 200.), pc("k_light", "HSL Lightness", 0., -100., 100.),
+        PSpec { key: "file", label: "Creative Look (LUT)", kind: PKind::File(&["cube"]), def: Def::T("") }, pc("lut", "Look Intensity", 100., 0., 100.),
+    ]),
+    g("fx.colorama", "Colorama", COL, &[
+        ch("phase", "Get Phase From", 0, &["Intensity", "Hue", "Saturation", "Red", "Green", "Blue", "Alpha"]),
+        an("shift", "Phase Shift", 0.), n("cycles", "Cycle Repetitions", 1., 0.1, 40.),
+        ch("palette", "Output Cycle", 1, &["Hue Cycle", "Fire", "Ocean", "Sunset", "Golden", "Custom"]),
+        co("c1", "Custom Color 1", 0.05, 0.05, 0.12), co("c2", "Custom Color 2", 0.2, 0.45, 0.85), co("c3", "Custom Color 3", 0.95, 0.5, 0.35), co("c4", "Custom Color 4", 1., 0.95, 0.8),
+        ck("hard", "Hard Steps", false), pc("blend", "Blend With Original", 0., 0., 100.),
+    ]),
+    g("fx.mesh", "Mesh Warp", DIS, &[
+        pt("p11", "Point 1-1", 0., 0.), pt("p12", "Point 1-2", 1. / 3., 0.), pt("p13", "Point 1-3", 2. / 3., 0.), pt("p14", "Point 1-4", 1., 0.),
+        pt("p21", "Point 2-1", 0., 1. / 3.), pt("p22", "Point 2-2", 1. / 3., 1. / 3.), pt("p23", "Point 2-3", 2. / 3., 1. / 3.), pt("p24", "Point 2-4", 1., 1. / 3.),
+        pt("p31", "Point 3-1", 0., 2. / 3.), pt("p32", "Point 3-2", 1. / 3., 2. / 3.), pt("p33", "Point 3-3", 2. / 3., 2. / 3.), pt("p34", "Point 3-4", 1., 2. / 3.),
+        pt("p41", "Point 4-1", 0., 1.), pt("p42", "Point 4-2", 1. / 3., 1.), pt("p43", "Point 4-3", 2. / 3., 1.), pt("p44", "Point 4-4", 1., 1.),
+        pc("tension", "Tension", 0., 0., 100.),
+    ]),
+    g("fx.stroke", "Stroke", GEN, &[
+        ck("all", "All Masks", false), ck("seq", "Stroke Sequentially", true),
+        co("color", "Color", 1., 1., 1.), n("size", "Brush Size", 8., 0., 1000.), pc("hard", "Brush Hardness", 90., 0., 100.), pc("opacity", "Opacity", 100., 0., 100.),
+        pc("start", "Start", 0., 0., 100.), pc("end", "End", 100., 0., 100.), pc("spacing", "Spacing", 15., 0., 1000.),
+        ch("style", "Paint Style", 0, &["On Original Image", "On Transparent", "Reveal Original Image"]),
+    ]),
+    g("fx.lightning", "Advanced Lightning", GEN, &[
+        ch("type", "Lightning Type", 0, &["Direction", "Omni", "Single Bolt"]),
+        pt("origin", "Origin", 0.5, 0.08), pt("target", "Direction", 0.5, 0.92), n("state", "Conductivity State", 0., -BIG, BIG),
+        n("core", "Core Radius", 3., 0.1, 100.), pc("opacity", "Core Opacity", 100., 0., 100.), co("color", "Core Color", 1., 1., 1.),
+        n("glow", "Glow Radius", 40., 0., 500.), pc("glow_op", "Glow Opacity", 60., 0., 100.), co("glow_color", "Glow Color", 0.45, 0.6, 1.),
+        n("turb", "Turbulence", 1., 0., 8.), pc("fork", "Forking", 40., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.), ck("over", "Composite Over Original", true),
+    ]),
+    g("fx.shatter", "Shatter", SIM, &[
+        ch("pattern", "Pattern", 0, &["Glass", "Bricks", "Squares", "Triangles", "Hexagons"]),
+        n("reps", "Repetitions", 14., 1., 120.), n("start", "Start Time (sec)", 0., 0., 3600.),
+        pt("point", "Force Position", 0.5, 0.5), n("radius", "Force Radius", 2000., 1., 20000.), n("force", "Force Strength", 3., -50., 100.),
+        n("wave", "Shock Speed", 1600., 1., 100000.), pc("depth", "Toward Camera", 60., -200., 300.),
+        pc("tumble", "Tumble", 50., 0., 500.), pc("random", "Randomness", 50., 0., 100.), n("viscosity", "Viscosity", 0.4, 0., 20.), n("gravity", "Gravity", 6., -50., 50.),
+        n("extrude", "Extrusion Depth", 8., 0., 300.), pc("light", "Shading", 70., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.roughen", "Roughen Edges", STY, &[
+        ch("type", "Edge Type", 0, &["Roughen", "Rusty", "Cut"]), co("color", "Edge Color", 0.35, 0.16, 0.06),
+        n("border", "Border", 12., 0., 500.), n("sharp", "Edge Sharpness", 1., 0.05, 10.), n("scale", "Scale", 24., 1., 2000.), n("complexity", "Complexity", 3., 1., 10.),
+        an("evolution", "Evolution", 0.), xy("offset", "Offset", 0., 0.), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.cards", "Card Wipe", TRA, &[
+        pc("done", "Transition Completion", 50., 0., 100.), pc("width", "Transition Width", 50., 2., 100.), ly("back", "Back Layer"),
+        n("rows", "Rows", 6., 1., 200.), n("cols", "Columns", 9., 1., 200.), pc("scale", "Card Scale", 90., 10., 200.),
+        ch("axis", "Flip Axis", 0, &["X", "Y", "Random"]), ch("dir", "Flip Direction", 0, &["Positive", "Negative", "Random"]),
+        ch("order", "Flip Order", 0, &["Left to Right", "Right to Left", "Top to Bottom", "Bottom to Top", "Diagonal", "From Center", "Random"]),
+        pc("random", "Timing Randomness", 10., 0., 100.), pc("lift", "Lift", 6., -100., 100.), pc("light", "Shading", 60., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.degrain", "Remove Grain", NOI, &[
+        pc("amount", "Noise Reduction", 80., 0., 200.), pc("chroma", "Color Noise Reduction", 100., 0., 200.),
+        pc("temporal", "Temporal Filtering", 50., 0., 100.), pc("detail", "Keep Detail", 10., 0., 100.),
+    ]),
+    // --- Audio ---
+    g("fx.a_eq", "Parametric EQ", AUD, &[
+        n("lowcut", "Low Cut (Hz)", 10., 10., 2000.),
+        n("low", "Low Shelf (dB)", 0., -24., 24.), n("f_low", "Low Frequency", 120., 20., 2000.),
+        n("mid", "Mid (dB)", 0., -24., 24.), n("f_mid", "Mid Frequency", 1000., 40., 18000.), n("q", "Mid Bandwidth (Q)", 1., 0.1, 20.),
+        n("high", "High Shelf (dB)", 0., -24., 24.), n("f_high", "High Frequency", 7000., 500., 20000.),
+        n("highcut", "High Cut (Hz)", 20000., 200., 20000.),
+    ]),
+    g("fx.a_delay", "Delay", AUD, &[
+        n("time", "Delay Time (ms)", 350., 1., 5000.), pc("feedback", "Feedback", 35., 0., 95.), pc("damp", "High Damping", 25., 0., 100.),
+        ck("pingpong", "Ping-Pong", false), pc("mix", "Mix", 40., 0., 100.),
+    ]),
+    g("fx.a_reverb", "Reverb", AUD, &[
+        n("decay", "Decay Time (sec)", 1.8, 0.1, 10.), pc("size", "Room Size", 50., 0., 100.), n("predelay", "Pre-Delay (ms)", 15., 0., 300.),
+        pc("damp", "High Damping", 40., 0., 100.), pc("width", "Stereo Width", 100., 0., 100.), pc("mix", "Mix", 30., 0., 100.),
+    ]),
     // --- Noise ---
     g("fx.fractal", "Fractal Noise", NOI, &[
         ch("type", "Fractal Type", 0, &["Basic", "Turbulent", "Ridged"]),
@@ -571,6 +652,15 @@ pub fn aliases(kind: &str) -> &'static str {
         "fx.planar" => "mocha planar corner pin stabilizer",
         "fx.roto" => "rotobrush seleksi kuas rotoscope",
         "fx.puppet" => "boneka pin tool",
+        "fx.grade" => "lumetri color grading warna look lut hsl",
+        "fx.degrain" => "denoise bintik noise reduction",
+        "fx.shatter" => "pecah kaca ledak",
+        "fx.lightning" => "petir kilat listrik",
+        "fx.mesh" => "warp lengkung liquify",
+        "fx.cards" => "kartu balik flip",
+        "fx.a_reverb" => "gema ruang echo",
+        "fx.a_delay" => "gema echo",
+        "fx.a_eq" => "equalizer bass treble ekualiser",
         "fx.camtrack" => "lacak kamera matchmove",
         _ => "",
     }

@@ -4,6 +4,7 @@ pub mod beat;
 pub mod blend;
 pub mod buf;
 pub mod fx;
+pub mod fx2;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod key;
@@ -937,6 +938,28 @@ impl<'r> Renderer<'r> {
         out
     }
     pub fn layer_audio(&self, c: &Comp, l: &Layer, t0: f64, n: usize, rate: u32, depth: u32) -> Vec<[f32; 2]> {
+        let chain = fx2::audio_chain(l);
+        if !chain.is_empty() {
+            // Gema bergantung pada suara sebelumnya, jadi potongan dihitung dari sedikit lebih awal.
+            let r = rate as f64;
+            let end = t0 + n as f64 / r;
+            let need: f64 = chain.iter().map(|g| fx2::tail(&self.params(c, l, g, t0)).max(fx2::tail(&self.params(c, l, g, end)))).sum();
+            let pre = ((need.min((t0 - l.tin).max(0.)) * r).ceil() as usize).min(rate as usize * 24);
+            let t1 = t0 - pre as f64 / r;
+            let mut v = self.layer_sound(c, l, t1, n + pre, rate, depth);
+            for g in chain {
+                fx2::audio(&mut v, rate, |k| self.params(c, l, g, t1 + k as f64 / r));
+            }
+            v.drain(..pre);
+            self.level(&mut v, c, l, t0, rate);
+            return v;
+        }
+        let mut v = self.layer_sound(c, l, t0, n, rate, depth);
+        self.level(&mut v, c, l, t0, rate);
+        v
+    }
+    /// Suara sumber layer sebelum efek dan volume.
+    fn layer_sound(&self, c: &Comp, l: &Layer, t0: f64, n: usize, rate: u32, depth: u32) -> Vec<[f32; 2]> {
         let mut out = vec![[0f32; 2]; n];
         let LayerKind::Item(i) = l.kind else { return out };
         let r = rate as f64;
@@ -971,6 +994,15 @@ impl<'r> Renderer<'r> {
             }
             _ => return out,
         }
+        out
+    }
+    /// Volume dan pan; di luar rentang layer hening, termasuk ekor gema.
+    fn level(&self, out: &mut [[f32; 2]], c: &Comp, l: &Layer, t0: f64, rate: u32) {
+        const B: usize = 512;
+        let (n, r) = (out.len(), rate as f64);
+        let (a, z) = ((((l.tin - t0) * r).ceil().max(0.) as usize).min(n), (((l.tout - t0) * r).ceil().max(0.) as usize).min(n));
+        out[..a].fill([0.; 2]);
+        out[z.max(a)..].fill([0.; 2]);
         if let Some(g) = l.root.child("audio") {
             for s in (a..z).step_by(B) {
                 let e = (s + B).min(z);
@@ -988,7 +1020,6 @@ impl<'r> Renderer<'r> {
                 }
             }
         }
-        out
     }
 }
 
