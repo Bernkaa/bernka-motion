@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## 0.14.0 (29 Desember 2026)
+Fokus: 34 efek kreatif baru, semuanya bawaan. Jumlah efek menjadi 135.
+- **Cahaya dan gaya**: Deep Glow, Energy Outline, Film Look, Soft Shadow, Luminance Color, Clarity & Dehaze
+- **Glitch dan retro**: Pixel Sorter, Block Glitch, Twitch, Dither (6 pola, 6 palet), Recursive Mosaic, Low Poly, Contour Lines
+- **Kabur**: Depth of Field dengan peta kedalaman, Vector Motion Blur dari gerakan gambar, Split Blur
+- **Distorsi dan waktu**: Heat Haze, Pixel Stretch, Bend, Slice, Cylinder Wrap, Time Displacement, Seamless Loop
+- **Pembangkit**: Node Network, Particle Grid, Wave Lines, Nebula, Slime Mold, Free Gradient, Line Chart
+- **Koreksi**: Color Match, Flicker Removal, Color Range
+- **Transisi**: Motion Transition (zoom, whip, putar)
+- **Layer > Time > Synchronize Layers by Audio** menyelaraskan rekaman kamera dan mikrofon dari suaranya
+- Perbaikan: Echo pada layer teks dan shape kini jatuh di tempat yang benar
+
 ## 0.13.0 (29 Desember 2026)
 - **Pembaruan otomatis**: versi baru dicari saat aplikasi dibuka dan tiap 6 jam, diunduh di latar belakang, lalu dipasang saat aplikasi ditutup. Tombol **Restart to Update** memasangnya langsung dan membuka lagi proyek yang tadi terbuka
 - Installer hanya dijalankan bila sidik jari SHA-256-nya cocok dengan yang ada di halaman rilis

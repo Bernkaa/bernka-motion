@@ -27,7 +27,7 @@ pub static FAULTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 
 /// Efek yang hasilnya bergantung pada waktu atau layer lain walau parameternya tetap.
 pub fn time_dependent(kind: &str) -> bool {
-    kind.starts_with(bm_core::registry::PLUGIN) || matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
+    kind.starts_with(bm_core::registry::PLUGIN) || crate::fx3::time_dependent(kind) || matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
 }
 
 /// Entri yang tidak mengubah gambar sendiri (Posterize Time ditangani renderer).
@@ -36,7 +36,7 @@ pub fn inert(kind: &str) -> bool {
 }
 
 const MAX_PAD: f32 = 1500.;
-fn pad_for(px: f32) -> usize {
+pub(crate) fn pad_for(px: f32) -> usize {
     px.clamp(0., MAX_PAD).ceil() as usize
 }
 pub(crate) fn rot2(x: f32, y: f32, a: f32) -> (f32, f32) {
@@ -1097,7 +1097,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             for i in 1..=n {
                 let k = st * de.powi(i as i32);
                 if k < 0.003 { break }
-                let Some(e) = cx.r.layer_content(cx.comp, cx.layer, cx.t + dt * i as f64, s, cx.depth + 1, Some(cx.index)) else { continue };
+                let Some(e) = at_time(cx, cx.t + dt * i as f64, s) else { continue };
                 let r = e.scale / s;
                 acc = grow_to(acc, &e);
                 let (ox, oy) = (acc.ox as f32, acc.oy as f32);
@@ -1237,6 +1237,16 @@ pub fn other(cx: &Ctx, p: &Params, key: &str, s: f32) -> Option<std::sync::Arc<B
     cx.r.layer_content(cx.comp, l, cx.t, s, cx.depth + 1, None)
 }
 /// Pin dalam ruang yang dilihat efek (teks dan shape sudah digeser ke tengah bidang).
+/// Isi layer ini pada waktu lain, sebelum efek yang sedang dihitung, di bidang yang sama dengan masukan efek.
+pub fn at_time(cx: &Ctx, t: f64, s: f32) -> Option<Buf> {
+    let mut e = (*cx.r.layer_content(cx.comp, cx.layer, t, s, cx.depth + 1, Some(cx.index))?).clone();
+    // Teks dan shape berpusat di titik nol; efek melihatnya di tengah bidang.
+    if matches!(cx.layer.kind, bm_core::LayerKind::Shape | bm_core::LayerKind::Text) {
+        e.ox += (cx.size[0] as f32 / 2. * e.scale).round() as i32;
+        e.oy += (cx.size[1] as f32 / 2. * e.scale).round() as i32;
+    }
+    Some(e)
+}
 pub fn puppet_pins(p: &Params, cx: &Ctx) -> Vec<crate::puppet::Pin> {
     let o = if matches!(cx.layer.kind, bm_core::LayerKind::Shape | bm_core::LayerKind::Text) { cx.size.map(|v| v / 2.) } else { [0.; 2] };
     p.group.groups().filter(|g| g.kind == "pin" && g.enabled).map(|g| {
@@ -1295,17 +1305,17 @@ pub fn quad_homography(q: [[f32; 2]; 4], r: [f32; 4]) -> Option<[f32; 9]> {
 }
 
 // ---------- Partikel ----------
-struct Sprite {
-    x: f32,
-    y: f32,
-    r: f32,
-    c: Px,
-    a: f32,
-    rot: f32,
-    shape: usize,
-    add: bool,
+pub(crate) struct Sprite {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub c: Px,
+    pub a: f32,
+    pub rot: f32,
+    pub shape: usize,
+    pub add: bool,
 }
-fn draw_sprites(b: &mut Buf, sp: &[Sprite]) {
+pub(crate) fn draw_sprites(b: &mut Buf, sp: &[Sprite]) {
     let (w, h) = (b.w, b.h);
     const BAND: usize = 32;
     // Kelompokkan per pita baris supaya bisa paralel tanpa kehilangan urutan.

@@ -698,6 +698,28 @@ impl App {
         if let Some(f) = made.first() { self.open_comp(*f) }
         self.say(format!("{} format baru dibuat. Periksa tata letaknya, lalu render.", made.len()));
     }
+    /// Geser layer terpilih supaya suaranya cocok dengan layer pertama yang dipilih.
+    pub fn sync_audio(&mut self) {
+        let v: Vec<(u64, f64, Footage)> = self.sel.iter().filter_map(|i| { let l = self.layer(*i)?; let LayerKind::Item(k) = l.kind else { return None }; Some((*i, l.start, self.proj.footage(k).filter(|f| f.has_audio && !l.remap && (l.stretch - 100.).abs() < 1e-6)?.clone())) }).collect();
+        if v.len() < 2 { return self.err("Pilih minimal dua layer yang punya suara, dimulai dari yang menjadi patokan") }
+        let (e, tx) = (self.engine.clone(), self.tx.clone());
+        self.pending += 1;
+        self.say("Mencocokkan suara...");
+        std::thread::spawn(move || {
+            use bm_render::Media;
+            let a = e.media.audio(&v[0].2);
+            let mut move_by = vec![];
+            let mut miss = 0;
+            for q in &v[1..] {
+                match a.as_ref().and_then(|a| e.media.audio(&q.2).and_then(|b| bm_render::sync::offset(a, &b))) { Some(d) => move_by.push((q.0, v[0].1 + d - q.1)), None => miss += 1 }
+            }
+            let _ = tx.send(Msg::Do(Box::new(move |s: &mut App| {
+                let ids: Vec<u64> = move_by.iter().map(|m| m.0).collect();
+                if !ids.is_empty() { s.edit_layers("Synchronize Layers by Audio", false, &ids, |l| if let Some(m) = move_by.iter().find(|m| m.0 == l.id) { l.shift(m.1) }) }
+                if miss > 0 { s.err(format!("{} layer diselaraskan. {miss} layer tidak punya bagian suara yang cocok.", ids.len())) } else { s.say(format!("{} layer diselaraskan dengan suara layer pertama", ids.len())) }
+            })));
+        });
+    }
     pub fn find_beats(&mut self) {
         let Some(cid) = self.comp else { return };
         if !export::has_audio(&self.proj, cid) { return self.err("Masukkan musik ke komposisi ini dulu") }

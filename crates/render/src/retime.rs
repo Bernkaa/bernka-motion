@@ -26,7 +26,7 @@ impl FlowCache {
     pub fn clear(&self) {
         self.0.lock().unwrap().clear();
     }
-    fn get(&self, a: &Arc<Buf>, b: &Arc<Buf>) -> Arc<(Flow, Flow)> {
+    pub(crate) fn get(&self, a: &Arc<Buf>, b: &Arc<Buf>) -> Arc<(Flow, Flow)> {
         let same = |w: &Weak<Buf>, x: &Arc<Buf>| w.upgrade().is_some_and(|y| Arc::ptr_eq(&y, x));
         if let Some(p) = self.0.lock().unwrap().iter().find(|p| same(&p.0, a) && same(&p.1, b)) {
             return p.2.clone();

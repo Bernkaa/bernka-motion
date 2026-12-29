@@ -41,7 +41,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.shatter" => shatter(b, p, cx),
         "fx.cards" => cards(b, p, cx),
         "fx.degrain" => degrain(b, p, cx),
-        _ => b,
+        _ => crate::fx3::apply(b, p, cx),
     }
 }
 
@@ -185,11 +185,11 @@ fn mesh_warp(b: &Buf, k: &[[f32; 2]], z: [f32; 2], tension: f32) -> Buf {
 }
 
 // ---------- Goresan ----------
-fn mask_offset(cx: &Ctx) -> [f64; 2] {
+pub(crate) fn mask_offset(cx: &Ctx) -> [f64; 2] {
     if matches!(cx.layer.kind, bm_core::LayerKind::Shape | bm_core::LayerKind::Text) { cx.size.map(|v| v / 2.) } else { [0.; 2] }
 }
 /// Cakupan goresan digambar ke buffer berwarna putih.
-fn ink(b: &Buf, path: &tiny_skia::Path, w: f32, off: [f64; 2]) -> Option<Buf> {
+pub(crate) fn ink(b: &Buf, path: &tiny_skia::Path, w: f32, off: [f64; 2]) -> Option<Buf> {
     let st = Stroke { width: w.max(0.05), line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
     let o = vector::stroke(path, &st)?;
     let mut m = Buf::at(b.w, b.h, b.ox, b.oy, b.scale);

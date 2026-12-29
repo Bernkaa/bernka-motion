@@ -80,6 +80,7 @@ cmds! {
     TrimOut, "Layer>Time", "Trim Out Point to Current Time", k(A, Key::CloseBracket);
     MoveIn, "Layer>Time", "Move In Point to Current Time", k(N, Key::OpenBracket);
     MoveOut, "Layer>Time", "Move Out Point to Current Time", k(N, Key::CloseBracket);
+    SyncAudio, "Layer>Time", "Synchronize Layers by Audio", None;
     BlendOff, "Layer>Frame Blending", "Off", None;
     BlendMix, "Layer>Frame Blending", "Frame Mix", None;
     BlendMotion, "Layer>Frame Blending", "Pixel Motion", None;
@@ -503,6 +504,7 @@ impl App {
                 self.add_layer(l);
                 self.right = RightTab::Props;
             }
+            SyncAudio => self.sync_audio(),
             NewNull => { let mut l = Layer::new("Null", LayerKind::Null, dur, size); l.tr_mut("anchor").value = Value::V3([50., 50., 0.]); self.add_layer(l); }
             NewCamera => {
                 let mut l = Layer::new("Camera", LayerKind::Camera, dur, size);

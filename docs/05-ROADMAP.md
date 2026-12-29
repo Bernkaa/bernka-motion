@@ -14,8 +14,9 @@
 | 0.10 | 12 efek baru, efek suara, preset sendiri | Selesai |
 | 0.11 | Template yang dibagikan, 150 preset, bentuk dan teks 3D | Selesai |
 | 0.12 | Plugin OpenFX di proses terpisah | Selesai untuk plugin CPU; plugin berbayar belum diuji |
-| **0.13** | Pembaruan otomatis | Selesai |
-| 0.14 | Roto Brush berbasis model AI, manajemen warna | |
+| 0.13 | Pembaruan otomatis | Selesai |
+| **0.14** | 34 efek kreatif, penyelaras suara | Selesai |
+| 0.15 | Roto Brush berbasis model AI, manajemen warna | |
 | 1.0 | Stabil: manajemen warna, format proyek dibekukan | Tidak ada bug kehilangan data yang terbuka |
 
 Urutan bisa berubah menurut masukan pengguna.

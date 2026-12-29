@@ -1,6 +1,6 @@
 # Kesetaraan dengan After Effects
 
-Status per 0.12. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 0.14. **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
@@ -17,7 +17,7 @@ Status per 0.12. **Ada** berarti berfungsi, bukan berarti identik.
 | Model 3D | Sebagian | glTF dan GLB, animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek langsung pada model |
 | Motion blur, time remap, stretch, mundur | Ada | Termasuk Frame Mix dan Pixel Motion |
 | Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
-| Efek | Sebagian | 101 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
+| Efek | Sebagian | 135 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
 | Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
 | Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, koreksi lensa, dan penghapusan objek |
@@ -25,7 +25,7 @@ Status per 0.12. **Ada** berarti berfungsi, bukan berarti identik.
 | Audio: level, pan, EQ, delay, reverb, spektrum, waveform, audio ke keyframe | Ada | |
 | RAM preview | Ada | Dengan cache disk |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
-| Akselerasi GPU | Sebagian | 60 dari 101 efek; model, bayangan, dan perpotongan dihitung CPU |
+| Akselerasi GPU | Sebagian | 60 dari 135 efek; model, bayangan, dan perpotongan dihitung CPU |
 | Seleksi objek (Roto Brush) | Sebagian | Coretan, penerusan dua arah, koreksi, tepi halus; tanpa model AI, jadi butuh coretan lebih banyak pada latar yang mirip |
 | Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
 | Content-Aware Fill | Belum | |
@@ -37,6 +37,26 @@ Status per 0.12. **Ada** berarti berfungsi, bukan berarti identik.
 | Impor SVG menjadi shape | Sebagian | Tanpa filter, pola, dan gambar tertanam; gradien elips dibulatkan |
 | Buka `.aep`, impor AI berlapis | Belum | |
 | Manajemen warna ICC/ACES, 32-bit linear | Belum | Hitungan internal sudah f32 |
+
+## Padanan plugin populer
+
+Efek bawaan dengan fungsi serupa. Ditulis dari nol, jadi hasil dan pilihannya tidak sama persis.
+
+| Yang biasa dicari | Di Bernka Motion |
+|---|---|
+| Glow lanjutan, garis energi | Deep Glow, Energy Outline |
+| Flare, cahaya bergaris | Lens Flare, Light Rays |
+| Slow motion dan motion blur dari gambar | Pixel Motion, Vector Motion Blur |
+| Lens blur dan bokeh | Camera Lens Blur, Depth of Field |
+| Grading dan emulasi film | Color Grade, Film Look, Apply Color LUT |
+| Pixel sorting, glitch, dither | Pixel Sorter, Block Glitch, Glitch, Twitch, Dither |
+| Partikel, jaringan titik, grid partikel | Particle World, Node Network, Particle Grid |
+| Objek dan teks 3D | Layer > New 3D Shape, model glTF |
+| Simulasi organik, nebula, garis gelombang | Slime Mold, Nebula, Wave Lines |
+| Slit scan, putaran mulus | Time Displacement, Seamless Loop |
+| Pembersih bintik, kedip, kabut | Remove Grain, Flicker Removal, Clarity & Dehaze |
+| Penyelaras suara multikamera | Synchronize Layers by Audio |
+| Peta kedalaman, gaya gambar, dan pembesaran berbasis AI | Belum |
 
 ## Alur yang sengaja dibuat lebih singkat
 

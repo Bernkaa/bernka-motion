@@ -1,5 +1,5 @@
 ; Jalankan installer/ambil-ffmpeg.py sekali sebelumnya untuk mengisi installer/ffmpeg/ffmpeg.exe.
-; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.13.0 -DBIN=<folder exe> installer/installer.nsi
+; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.14.0 -DBIN=<folder exe> installer/installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
 !include MUI2.nsh

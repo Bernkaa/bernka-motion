@@ -5,6 +5,8 @@ pub mod blend;
 pub mod buf;
 pub mod fx;
 pub mod fx2;
+pub mod fx3;
+pub mod sync;
 pub mod geo;
 #[cfg(feature = "gpu")]
 pub mod gpu;
@@ -71,6 +73,10 @@ impl Default for ContentCache {
     }
 }
 impl ContentCache {
+    /// Aliran gerak `a` ke `b` dan sebaliknya.
+    pub(crate) fn flow(&self, a: &Arc<Buf>, b: &Arc<Buf>) -> Arc<(bm_vision::dense::Flow, bm_vision::dense::Flow)> {
+        self.flows.get(a, b)
+    }
     fn get(&self, k: u64) -> Option<Arc<Buf>> {
         let mut g = self.m.lock().unwrap();
         g.1 += 1;

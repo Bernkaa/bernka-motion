@@ -12,6 +12,7 @@
 | Ruang 3D | `crates/media/tests/ruang.rs` | Perpotongan, letak bayangan, urutan dan bayangan model |
 | Benda padat | `crates/media/tests/padat.rs` | Siluet bentuk 3D, celah, kesamaan muka teks 3D dengan teks datar |
 | Efek 0.10 | `crates/render/tests/efek_baru.rs` | Respons EQ, waktu delay dan reverb, pembersihan bintik |
+| Efek kreatif | `crates/render/tests/efek_kreatif.rs` | Sambungan putaran, arah blur gerak, kedip, warna acuan, terang rata-rata dither, posisi gema teks |
 | Plugin | `crates/ofx-host/tests` | Plugin contoh lewat proses terpisah: arah sumbu, frame lain, nilai beranimasi, plugin rusak, plugin tidak terpasang |
 | Plugin sungguhan | contoh `coba` di `crates/ofx` | Memindai folder plugin dan merender tiap efek sekali |
 | Visual | contoh `lembar_efek` | Lembar kontak semua efek, diperiksa mata |
