@@ -4,11 +4,19 @@ Aplikasi desktop motion graphics dan compositing, ditulis dengan Rust. Layer, ke
 
 Produk independen dengan kode, nama, dan tampilan sendiri. Tidak berafiliasi dengan Adobe.
 
+## Unduh
+
+[![Unduh untuk Windows](https://img.shields.io/github/v/release/Bernkaa/bernka-motion?style=for-the-badge&label=Unduh%20untuk%20Windows&color=ff8a4c)](https://github.com/Bernkaa/bernka-motion/releases/latest)
+
+**[BernkaMotion-0.9.1-Setup.exe](https://github.com/Bernkaa/bernka-motion/releases/download/v0.9.1/BernkaMotion-0.9.1-Setup.exe)** (41 MB, Windows 10/11 64-bit) · [Semua versi](https://github.com/Bernkaa/bernka-motion/releases) · [Catatan perubahan](CHANGELOG.md)
+
 ![Tampilan Bernka Motion](docs/gambar/tampilan.png)
 
 ## Memasang
 
-Windows 10/11 64-bit: jalankan `BernkaMotion-<versi>-Setup.exe`. Tidak butuh hak admin.
+Unduh installer di atas, lalu jalankan. Tidak butuh hak admin.
+
+Installer belum ditandatangani secara digital, jadi Windows SmartScreen bisa menampilkan peringatan. Pilih **More info > Run anyway** untuk melanjutkan. Keaslian berkas bisa dicocokkan dengan `SHA256SUMS.txt` di halaman rilis.
 
 FFmpeg 9.0.2 (build gyan.dev) sudah disertakan, jadi video dan ekspor MP4, MOV, WebM langsung bisa dipakai. Versi lain bisa dipilih di Edit > Preferences.
 
