@@ -1,5 +1,33 @@
 # Catatan perubahan
 
+## 0.9.0 (29 Desember 2026)
+Fokus: ruang 3D.
+- **Model 3D**: impor `.glb` dan `.gltf` dengan tekstur, bahan PBR, transparansi, dan animasi tulang. Tanpa cahaya, model memakai pencahayaan studio bawaan
+- **Bayangan**: Casts Shadows, Shadow Darkness, dan Shadow Diffusion pada cahaya; Casts Shadows (Off, On, Only), Accepts Shadows, dan Light Transmission di Material Options
+- **Layer 3D yang berpotongan** kini terpotong di garis pertemuannya, tidak lagi saling menimpa
+- Urutan layer 3D dihitung dari letak bidangnya, bukan hanya titik tengahnya
+- Format proyek 3; proyek lama tetap terbuka, proyek baru butuh versi 0.9 ke atas
+
+## 0.8.0
+Fokus: impor.
+- **SVG** menjadi komposisi berisi shape layer yang bisa disunting: isian, garis, gradien, mask, grup
+- **PSD dan PSB berlapis** menjadi komposisi: grup, mode blend, opasitas, mask, clipping mask, dan shape vektor. 8, 16, dan 32 bit; RGB, Grayscale, CMYK, Lab, Indexed
+- Bagian yang tidak bisa dibawa (misalnya Layer Style dan adjustment layer Photoshop) disebutkan setelah impor
+
+## 0.7.0
+Fokus: animasi.
+- Gagang lintasan bisa ditarik langsung di viewer; Spatial Interpolation Linear, Bezier, dan Auto Bezier
+- Rove Across Time dan Separate Dimensions
+- Merge Paths, Offset Paths, Round Corners, Gradient Stroke, dan gradien banyak warna
+- Frame Blending: Frame Mix dan Pixel Motion (membuat frame antara dari gerakan gambar)
+
+## 0.6.0
+Fokus: kecepatan.
+- Render CPU sekitar 1,8 kali lebih cepat pada proyek contoh 1080p
+- **GPU** (DirectX 12 atau Vulkan) untuk transformasi, blend, matte, dan 60 efek. Kartu grafis diperiksa saat mulai: bila hasilnya berbeda dari CPU atau lebih lambat, aplikasi memakai CPU
+- **Cache disk**: frame yang sudah dihitung tetap ada setelah aplikasi ditutup, ditandai biru di timeline
+- `bernka-render --cpu` untuk mematikan GPU
+
 ## 0.5.0 (29 Desember 2026)
 - **Green Screen Pro ditulis ulang** untuk rambut, bulu, tepi buram, dan kain tembus pandang
   - Warna layar dihitung per wilayah, jadi pencahayaan tidak rata tidak perlu dikoreksi dulu

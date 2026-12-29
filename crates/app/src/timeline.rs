@@ -455,7 +455,7 @@ impl App {
         }
         if let Some((n, f)) = tog {
             let ids = self.target(l.id);
-            self.edit_layers(n, false, &ids, f);
+            if n != "3D Layer" || !self.keep_3d(&ids) { self.edit_layers(n, false, &ids, f) }
         }
         if vis && !l.adjustment || l.adjustment {
             let mut m = l.blend;

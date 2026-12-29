@@ -1,0 +1,562 @@
+//! Ruang 3D bersama: urutan kedalaman, layer yang saling memotong, bayangan, dan model.
+use crate::buf::{self, mix, mul, over, Buf, Px};
+use crate::mesh::{self, Model, Posed, Surf, Texture};
+use crate::{blend, Light, Plan, Renderer, Scene, Step};
+use bm_core::eval::{camera_view, layer_matrix, CameraView};
+use bm_core::{Blend, Comp, Footage, FootageKind, Layer, LayerKind};
+use glam::{DMat4, DVec3, Mat3, Vec2, Vec3};
+use rayon::prelude::*;
+use std::sync::Arc;
+
+/// Layer yang menghalangi cahaya.
+pub(crate) struct Caster {
+    id: u64,
+    inv: DMat4,
+    /// Piksel layer per satuan dunia.
+    k: f64,
+    opacity: f32,
+    trans: f32,
+    kind: Shape,
+}
+enum Shape {
+    Plane(Vec<Arc<Buf>>),
+    Mesh(Arc<Posed>),
+}
+pub(crate) struct Casters(Vec<Caster>);
+impl Casters {
+    /// Bagian cahaya (per warna) yang sampai ke titik `p` milik layer `me`.
+    pub fn visible(&self, l: &Light, p: DVec3, n: DVec3, me: u64) -> [f32; 3] {
+        let Some((dark, soft)) = l.shadow else { return [1.; 3] };
+        let to = if l.kind == 3 { -l.dir * 1e5 } else { l.pos - p };
+        let mut v = [1f32; 3];
+        for c in &self.0 {
+            let (o, d) = (c.inv.transform_point3(p), c.inv.transform_vector3(to));
+            let (a, col) = match &c.kind {
+                Shape::Plane(m) => {
+                    if c.id == me || d.z.abs() < 1e-9 {
+                        continue;
+                    }
+                    let s = -o.z / d.z;
+                    if !(1e-4..0.9999).contains(&s) {
+                        continue;
+                    }
+                    let q = o + d * s;
+                    // Jejak piringan cahaya pada bidang penghalang.
+                    let r = soft as f64 * s * c.k;
+                    let b = &m[0];
+                    let px = r * b.scale as f64;
+                    let get = |x: f64, y: f64| {
+                        let lv = (px * 0.7).max(1.).log2();
+                        let (i, f) = ((lv as usize).min(m.len() - 1), lv.fract() as f32);
+                        let at = |i: usize| { let b = &m[i.min(m.len() - 1)]; let k = b.scale as f64; b.sample((x * k - b.ox as f64) as f32, (y * k - b.oy as f64) as f32) };
+                        if px <= 1.5 { at(0) } else { mix(at(i), at(i + 1), f) }
+                    };
+                    let q = if px <= 1.5 { get(q.x, q.y) } else {
+                        let h = r * 0.45;
+                        [(h, h), (-h, h), (h, -h), (-h, -h)].iter().fold([0f32; 4], |a, (x, y)| { let g = get(q.x + x, q.y + y); std::array::from_fn(|i| a[i] + g[i] * 0.25) })
+                    };
+                    (q[3], buf::unmul(q))
+                }
+                Shape::Mesh(m) => {
+                    // Titik awal digeser sepanjang normal supaya permukaan tidak membayangi dirinya.
+                    let nl = c.inv.transform_vector3(n).normalize_or_zero();
+                    let o = (o + nl * if nl.dot(d) >= 0. { 0.6 } else { -0.6 }).as_vec3();
+                    let hits = |d: Vec3| m.bvh.hit(&m.tris, o, d, 1e-5, 1.);
+                    let a = if soft <= 0. { hits(d.as_vec3()) as u32 as f32 } else {
+                        let (u, w) = d.any_orthonormal_pair_safe();
+                        let r = soft as f64 * c.k;
+                        let rot = bm_core::noise::rnd(7, (p.x * 13.).to_bits() ^ (p.y * 17.).to_bits().rotate_left(21) ^ (p.z * 11.).to_bits().rotate_left(42)) * std::f64::consts::TAU;
+                        const N: usize = 16;
+                        let one = |i: usize| {
+                            let (q, a) = (((i as f64 + 0.5) / N as f64).sqrt() * r, i as f64 * 2.399_963 + rot);
+                            hits((d + u * (q * a.cos()) + w * (q * a.sin())).as_vec3()) as usize
+                        };
+                        // Empat sinar terluar yang sepakat berarti terang atau gelap penuh.
+                        let edge: usize = (N - 4..N).map(one).sum();
+                        if edge == 0 || edge == 4 { (edge / 4) as f32 } else { (edge + (0..N - 4).map(one).sum::<usize>()) as f32 / N as f32 }
+                    };
+                    (a, [0., 0., 0., 1.])
+                }
+            };
+            let a = a * c.opacity * dark;
+            if a > 0. {
+                for i in 0..3 { v[i] *= 1. - a * (1. - c.trans * col[i]) }
+            }
+        }
+        v
+    }
+}
+trait Ortho {
+    fn any_orthonormal_pair_safe(&self) -> (DVec3, DVec3);
+}
+impl Ortho for DVec3 {
+    fn any_orthonormal_pair_safe(&self) -> (DVec3, DVec3) {
+        let n = self.normalize_or_zero();
+        if n == DVec3::ZERO { (DVec3::X, DVec3::Y) } else { n.any_orthonormal_pair() }
+    }
+}
+
+/// Deretan layer yang digambar bersama.
+pub(crate) struct Run<'c> {
+    pub layers: Vec<&'c Layer>,
+    /// Butuh urutan per piksel: ada model atau layer yang saling memotong.
+    pub deep: bool,
+}
+enum Depth {
+    Plane { inv: glam::DMat3, front: DVec3 },
+    Map(Vec<f32>),
+}
+struct Frag {
+    b: Buf,
+    z: Depth,
+    mode: Blend,
+    op: f32,
+    seed: u64,
+}
+impl Frag {
+    fn depth(&self, x: usize, y: usize, dx: f64, dy: f64) -> f32 {
+        match &self.z {
+            Depth::Plane { inv, front } => {
+                let v = *inv * DVec3::new(x as f64 + 0.5 + dx, y as f64 + 0.5 + dy, 1.);
+                if v.z.abs() < 1e-12 { return f32::MAX }
+                front.dot(DVec3::new(v.x / v.z, v.y / v.z, 1.)) as f32
+            }
+            Depth::Map(m) => {
+                let (i, j) = (x as i32 - self.b.ox, y as i32 - self.b.oy);
+                m[j as usize * self.b.w + i as usize]
+            }
+        }
+    }
+}
+
+pub fn is_model(f: &Footage) -> bool {
+    f.kind == FootageKind::Model
+}
+
+impl<'r> Renderer<'r> {
+    pub(crate) fn model_of(&self, l: &Layer) -> Option<(&'r Footage, Arc<Model>)> {
+        let LayerKind::Item(i) = l.kind else { return None };
+        let f = self.proj.footage(i).filter(|f| is_model(f))?;
+        Some((f, self.media.model(f)?))
+    }
+    pub(crate) fn casters(&self, c: &Comp, t: f64, s: f32, lights: &[Light], depth: u32) -> Option<Casters> {
+        if !lights.iter().any(|l| l.shadow.is_some()) {
+            return None;
+        }
+        let solo = c.layers.iter().any(|l| l.solo);
+        let v: Vec<Caster> = c.layers.iter().filter(|l| l.three_d && !l.adjustment && l.is_visual() && l.active(t) && if solo { l.solo } else { l.visible }).filter_map(|l| {
+            let p = self.params(c, l, l.root.child("material")?, t);
+            if p.i("cast") == 0 {
+                return None;
+            }
+            let m = layer_matrix(self.proj, c, l, t);
+            let k = 1. / m.transform_vector3(DVec3::X).length().max(1e-9);
+            let kind = if let Some((_, m)) = self.model_of(l) {
+                Shape::Mesh(self.cache.pose(&m, self.source_time(c, l, t)))
+            } else {
+                let mut b = self.layer_content(c, l, t, s.min(1.), depth, None)?;
+                let soft = lights.iter().filter_map(|l| l.shadow).map(|s| s.1).fold(0f32, f32::max);
+                if soft > 0. {
+                    // Ruang di sekeliling isi supaya tepi bayangan bisa memudar.
+                    b = self.cache.padded(&b, ((soft as f64 * k) as f32 * b.scale).clamp(2., b.w.max(b.h) as f32) as usize);
+                }
+                let mut mips = vec![b];
+                while soft > 0. && mips[mips.len() - 1].w.min(mips[mips.len() - 1].h) > 4 { mips.push(self.cache.half(&mips[mips.len() - 1])) }
+                Shape::Plane(mips)
+            };
+            Some(Caster { id: l.id, inv: m.inverse(), k, opacity: self.params(c, l, l.transform(), t).f("opacity") / 100., trans: p.f("transmit") / 100., kind })
+        }).filter(|c| c.inv.is_finite()).collect();
+        (!v.is_empty()).then_some(Casters(v))
+    }
+    /// Kotak isi layer di dunia, searah jarum jam.
+    fn quad(&self, c: &Comp, l: &Layer, t: f64, s: f32, depth: u32) -> Option<[DVec3; 4]> {
+        let m = layer_matrix(self.proj, c, l, t);
+        let b = if matches!(l.kind, LayerKind::Shape | LayerKind::Text) {
+            let b = self.layer_content(c, l, t, s, depth, None)?;
+            let k = b.scale as f64;
+            [b.ox as f64 / k, b.oy as f64 / k, (b.ox + b.w as i32) as f64 / k, (b.oy + b.h as i32) as f64 / k]
+        } else {
+            let z = self.proj.layer_size(c, l);
+            [0., 0., z[0], z[1]]
+        };
+        Some([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(|q| m.transform_point3(DVec3::new(q[0], q[1], 0.))))
+    }
+    /// Urutkan layer 3D dari belakang. `None` bila ada yang saling memotong atau berputar melingkar.
+    fn painter<'c>(&self, c: &Comp, v: &[&'c Layer], t: f64, s: f32, eye: DVec3, depth: u32) -> Option<Vec<&'c Layer>> {
+        let q: Vec<Option<([DVec3; 4], DVec3)>> = v.iter().map(|l| self.quad(c, l, t, s, depth).map(|q| (q, (q[1] - q[0]).cross(q[3] - q[0]).normalize_or_zero()))).collect();
+        const E: f64 = 0.02;
+        // -1: a di belakang b, 1: a di depan b, 0: sebidang atau tidak terlihat.
+        let cmp = |a: usize, b: usize| -> Option<i32> {
+            let (Some((qa, na)), Some((qb, nb))) = (&q[a], &q[b]) else { return Some(0) };
+            let side = |q: &[DVec3; 4], o: DVec3, n: DVec3| { let e = (eye - o).dot(n); let e = if e < 0. { -1. } else { 1. }; let d = q.map(|p| (p - o).dot(n) * e); (d.iter().all(|d| *d <= E), d.iter().all(|d| *d >= -E)) };
+            match side(qa, qb[0], *nb) { (true, true) => return Some(0), (true, _) => return Some(-1), (_, true) => return Some(1), _ => {} }
+            match side(qb, qa[0], *na) { (true, true) => Some(0), (true, _) => Some(1), (_, true) => Some(-1), _ => None }
+        };
+        let mut left: Vec<usize> = (0..v.len()).collect();
+        let mut out = vec![];
+        while !left.is_empty() {
+            let mut pick = None;
+            for (k, a) in left.iter().enumerate() {
+                let mut ok = true;
+                for b in left.iter().filter(|b| *b != a) {
+                    if cmp(*a, *b)? > 0 { ok = false; break }
+                }
+                if ok { pick = Some(k); break }
+            }
+            out.push(v[left.remove(pick?)]);
+        }
+        Some(out)
+    }
+    /// Urutan gambar dari belakang ke depan.
+    pub(crate) fn order<'c>(&self, c: &'c Comp, t: f64, s: f32, sc: &Scene, depth: u32) -> Vec<Run<'c>> {
+        let solo = c.layers.iter().any(|l| l.solo);
+        let v: Vec<&Layer> = c.layers.iter().rev().filter(|l| l.is_visual() && l.active(t) && if solo { l.solo } else { l.visible }).collect();
+        v.chunk_by(|a, b| [a, b].iter().all(|l| l.three_d && !l.adjustment)).map(|r| {
+            if !r[0].three_d || r[0].adjustment {
+                return Run { layers: r.to_vec(), deep: false };
+            }
+            // Layer yang hanya menjatuhkan bayangan tidak ikut digambar.
+            let r: Vec<&Layer> = r.iter().copied().filter(|l| l.root.child("material").is_none_or(|g| self.params(c, l, g, t).i("cast") != 2)).collect();
+            if r.iter().any(|l| matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(is_model))) {
+                return Run { layers: r, deep: true };
+            }
+            if r.len() < 2 {
+                return Run { layers: r, deep: false };
+            }
+            match self.painter(c, &r, t, s, sc.cam.pos, depth) {
+                Some(layers) => Run { layers, deep: false },
+                None => Run { layers: r, deep: true },
+            }
+        }).collect()
+    }
+
+    /// Gambar deretan layer dengan urutan kedalaman per piksel.
+    pub(crate) fn space(&self, cv: &mut Buf, c: &Comp, r: &[&Layer], t: f64, sc: &Scene, depth: u32) {
+        let size = (cv.w, cv.h);
+        let mut v: Vec<Frag> = vec![];
+        for l in r {
+            let op = self.params(c, l, l.transform(), t).f("opacity") / 100.;
+            if op <= 0. {
+                continue;
+            }
+            let (mut b, z) = if let Some((_, m)) = self.model_of(l) {
+                let Some((b, z)) = self.model_layer(c, l, &m, t, cv.scale, sc, size) else { continue };
+                (b, Depth::Map(z))
+            } else {
+                let Some(p): Option<Plan<Arc<Buf>>> = self.plan(c, l, t, cv.scale, sc, size, |k| self.layer_content(c, l, t, k, depth, None)) else { continue };
+                let s: &Step = &p.steps[p.steps.len() / 2];
+                (p.raster(), Depth::Plane { inv: s.inv, front: s.front })
+            };
+            if let Some(m) = l.matte {
+                self.matte(&mut b, c, m, t, cv.scale, sc, depth, size);
+            }
+            v.push(Frag { b, z, mode: l.blend, op, seed: l.id });
+        }
+        if v.is_empty() {
+            return;
+        }
+        cv.map(|x, y, d| {
+            let mut hit: [(f32, u16); 24] = [(0., 0); 24];
+            let mut n = 0;
+            for (i, f) in v.iter().enumerate() {
+                let q = f.b.get(x as i32 - f.b.ox, y as i32 - f.b.oy);
+                if (q[3] > 0. || q[0] > 0.) && n < hit.len() {
+                    hit[n] = (f.depth(x, y, 0., 0.), i as u16);
+                    n += 1;
+                }
+            }
+            if n == 0 {
+                return d;
+            }
+            let paint = |h: &mut [(f32, u16)]| {
+                // Sebidang: susunan timeline yang menentukan.
+                h.sort_by(|a, b| if (a.0 - b.0).abs() <= 1e-3 * a.0.abs().max(1.) * 0.02 { a.1.cmp(&b.1) } else { b.0.total_cmp(&a.0) });
+                let mut d = d;
+                for (_, i) in h.iter() {
+                    let f = &v[*i as usize];
+                    let q = mul(f.b.get(x as i32 - f.b.ox, y as i32 - f.b.oy), f.op);
+                    d = if f.mode == Blend::Normal { over(q, d) } else { blend::blend(f.mode, d, q, if f.mode == Blend::Dissolve { bm_core::noise::rnd(f.seed, (y * 65_537 + x) as u64) as f32 } else { 0. }) };
+                }
+                d
+            };
+            if n == 1 {
+                return paint(&mut hit[..1]);
+            }
+            // Garis potong dihaluskan dengan menguji urutan di empat titik dalam piksel.
+            let base: Vec<u16> = { let mut h = hit; paint(&mut h[..n]); h[..n].iter().map(|h| h.1).collect() };
+            let mut sum: Option<Px> = None;
+            let subs = [(-0.375, -0.125), (0.125, -0.375), (0.375, 0.125), (-0.125, 0.375)];
+            let mut hs = [[(0f32, 0u16); 24]; 4];
+            let mut same = true;
+            for (h, (dx, dy)) in hs.iter_mut().zip(subs) {
+                for k in 0..n { h[k] = (v[hit[k].1 as usize].depth(x, y, dx, dy), hit[k].1) }
+                h[..n].sort_by(|a, b| b.0.total_cmp(&a.0));
+                same &= h[..n].iter().map(|h| h.1).eq(base.iter().copied());
+            }
+            if same {
+                return paint(&mut hit[..n]);
+            }
+            for h in &mut hs {
+                let q = paint(&mut h[..n]);
+                sum = Some(sum.map_or(mul(q, 0.25), |s| std::array::from_fn(|i| s[i] + q[i] * 0.25)));
+            }
+            sum.unwrap_or(d)
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn model_layer(&self, c: &Comp, l: &Layer, m: &Arc<Model>, t: f64, s: f32, sc: &Scene, (cw, ch): (usize, usize)) -> Option<(Buf, Vec<f32>)> {
+        let p = l.root.child("material").map(|g| self.params(c, l, g, t));
+        let lit = p.as_ref().is_none_or(|p| p.b("lights"));
+        let shade = p.as_ref().is_none_or(|p| p.b("accept"));
+        let mut ts = vec![t];
+        if self.motion_blur && c.motion_blur && l.motion_blur {
+            let sh = c.shutter / 360. / c.fps;
+            let moved = |a: f64, b: f64| {
+                let (a, b) = [a, b].map(|t| camera_view(self.proj, c, t).view * layer_matrix(self.proj, c, l, t)).into();
+                (0..4).map(|i| (a.col(i) - b.col(i)).length()).fold(0., f64::max)
+            };
+            if m.dur > 0. || moved(t - sh / 2., t + sh / 2.) > 1e-3 {
+                let n = (c.mb_samples as usize).clamp(4, 12);
+                ts = (0..n).map(|i| t + ((i as f64 + 0.5) / n as f64 - 0.5) * sh).collect();
+            }
+        }
+        let k = 1. / ts.len() as f32;
+        let mut out: Option<(Buf, Vec<f32>)> = None;
+        for tt in &ts {
+            let pose = self.cache.pose(m, self.source_time(c, l, *tt));
+            let mx = layer_matrix(self.proj, c, l, *tt);
+            let cam = if ts.len() > 1 { camera_view(self.proj, c, *tt) } else { sc.cam };
+            let Some((b, z)) = raster(m, &pose, mx, &cam, s, (cw, ch), &|p, n, v, q| shade_px(q, p, n, v, if lit { sc } else { &NONE }, shade.then_some(l.id))) else { continue };
+            if ts.len() == 1 {
+                out = Some((b, z));
+                break;
+            }
+            let o = out.get_or_insert_with(|| (Buf::new(cw, ch, s), vec![f32::MAX; cw * ch]));
+            for y in 0..b.h {
+                for x in 0..b.w {
+                    let i = (y + b.oy as usize) * cw + x + b.ox as usize;
+                    let q = b.px[y * b.w + x];
+                    for c in 0..4 { o.0.px[i][c] += q[c] * k }
+                    o.1[i] = o.1[i].min(z[y * b.w + x]);
+                }
+            }
+        }
+        let (mut b, mut z) = out?;
+        if let Some((focus, ap)) = sc.cam.dof {
+            let d = sc.cam.view.transform_point3(layer_matrix(self.proj, c, l, t).transform_point3({ let z = m.size(); DVec3::new(z[0] / 2., z[1] / 2., 0.) })).z;
+            let r = (ap * (d - focus).abs() / d.max(1.) * 0.5) as f32 * s;
+            if d > 1. && r > 0.3 {
+                let r = r.min(200.);
+                let e = (r * 1.5) as usize + 1;
+                let g = buf::gauss(&b.pad(e), r / 2., r / 2., false);
+                // Kabur melebar melewati tepi model; kedalamannya memakai kedalaman tengah.
+                let w = g.window(g.ox.max(0), g.oy.max(0), ((g.ox + g.w as i32).min(cw as i32) - g.ox.max(0)).max(1) as usize, ((g.oy + g.h as i32).min(ch as i32) - g.oy.max(0)).max(1) as usize);
+                z = vec![d as f32; w.px.len()];
+                b = w;
+            }
+        }
+        Some((b, z))
+    }
+}
+static NONE: Scene = Scene { cam: CameraView { view: DMat4::IDENTITY, zoom: 1., center: [0.; 2], pos: DVec3::ZERO, dof: None }, lights: vec![], cast: None };
+
+fn shade_px(q: &Surf, p: DVec3, n: Vec3, v: Vec3, sc: &Scene, me: Option<u64>) -> Vec3 {
+    if q.unlit {
+        return q.base + q.emit;
+    }
+    if sc.lights.is_empty() {
+        return mesh::indirect(q, v) + q.emit;
+    }
+    let mut o = q.emit;
+    let mut amb = Vec3::ZERO;
+    for l in &sc.lights {
+        let col = Vec3::from_array(l.col);
+        if l.kind == 0 {
+            amb += col;
+            continue;
+        }
+        let (u, k) = l.reach(p);
+        if k <= 0. {
+            continue;
+        }
+        let d = mesh::direct(q, v, u.as_vec3());
+        if d.max_element() <= 0. {
+            continue;
+        }
+        let vis = match (&sc.cast, me) { (Some(c), Some(id)) => c.visible(l, p, n.as_dvec3(), id), _ => [1.; 3] };
+        o += d * col * k * Vec3::from_array(vis);
+    }
+    // Sedikit pantulan studio selalu ada supaya logam tidak hitam pekat.
+    o + mesh::indirect(q, v) * (amb + 0.12)
+}
+
+const SS: usize = 2;
+/// Raster model ke piksel layar. Hasil: warna premultiplied dan kedalaman per piksel.
+#[allow(clippy::type_complexity)]
+fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch): (usize, usize), light: &(dyn Fn(DVec3, Vec3, Vec3, &Surf) -> Vec3 + Sync)) -> Option<(Buf, Vec<f32>)> {
+    let mv = (cam.view * mx).as_mat4();
+    let (zf, cx, cy) = (cam.zoom as f32 * s, cam.center[0] as f32 * s, cam.center[1] as f32 * s);
+    const NEAR: f32 = 1.;
+    // Segitiga layar: titik (x, y, 1/z) dan indeks asal.
+    struct St {
+        p: [Vec3; 3],
+        id: u32,
+    }
+    let px = |v: Vec3| Vec3::new(cx + zf * v.x / v.z, cy + zf * v.y / v.z, 1. / v.z);
+    let mut st: Vec<St> = Vec::with_capacity(pose.tris.len());
+    for (i, t) in pose.tris.iter().enumerate() {
+        let v = t.p.map(|p| mv.transform_point3(p));
+        let near = v.iter().filter(|v| v.z < NEAR).count();
+        if near == 3 {
+            continue;
+        }
+        if near == 0 {
+            st.push(St { p: v.map(px), id: i as u32 });
+            continue;
+        }
+        // Potong di bidang dekat kamera.
+        let mut q: Vec<Vec3> = vec![];
+        for k in 0..3 {
+            let (a, b) = (v[k], v[(k + 1) % 3]);
+            if a.z >= NEAR { q.push(a) }
+            if (a.z < NEAR) != (b.z < NEAR) { q.push(a.lerp(b, (NEAR - a.z) / (b.z - a.z))) }
+        }
+        for k in 1..q.len().saturating_sub(1) { st.push(St { p: [px(q[0]), px(q[k]), px(q[k + 1])], id: i as u32 }) }
+    }
+    let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+    for t in &st { for p in t.p { lo = lo.min(p.truncate()); hi = hi.max(p.truncate()) } }
+    let (x0, y0) = (lo.x.floor().max(0.) as i32, lo.y.floor().max(0.) as i32);
+    let (x1, y1) = (hi.x.ceil().min(cw as f32) as i32, hi.y.ceil().min(ch as f32) as i32);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let mut out = Buf::at(w, h, x0, y0, s);
+    let mut zs = vec![f32::MAX; w * h];
+    let blendy = |id: u32| m.mats[pose.tris[id as usize].mat as usize].alpha == 2;
+    // Yang tembus digambar belakangan, dari yang terjauh.
+    let mut soft: Vec<&St> = st.iter().filter(|t| blendy(t.id)).collect();
+    soft.sort_by(|a, b| (a.p[0].z + a.p[1].z + a.p[2].z).total_cmp(&(b.p[0].z + b.p[1].z + b.p[2].z)));
+    const STRIP: usize = 16;
+    let bins = |it: &mut dyn Iterator<Item = &'_ St>| {
+        let mut b: Vec<Vec<[Vec3; 4]>> = vec![vec![]; h.div_ceil(STRIP)];
+        for t in it {
+            let y = t.p.map(|p| p.y - y0 as f32);
+            let (a, z) = (y.iter().fold(f32::MAX, |a, b| a.min(*b)), y.iter().fold(f32::MIN, |a, b| a.max(*b)));
+            if z < 0. || a >= h as f32 { continue }
+            for k in (a.max(0.) as usize / STRIP)..=((z.min(h as f32 - 1.)) as usize / STRIP) { b[k].push([t.p[0], t.p[1], t.p[2], Vec3::new(f32::from_bits(t.id), 0., 0.)]) }
+        }
+        b
+    };
+    let solid = bins(&mut st.iter().filter(|t| !blendy(t.id)));
+    let clear = bins(&mut soft.iter().copied());
+    let inv = mv.inverse();
+    let nrm = { let k = Mat3::from_mat4(mx.as_mat4()).inverse().transpose(); if k.is_finite() { k } else { Mat3::IDENTITY } };
+    let eye = cam.pos;
+    // Warna satu titik: sinar kamera dipotongkan ke bidang segitiganya.
+    let shade = |id: u32, x: f32, y: f32| -> Option<(Vec3, f32, f32)> {
+        let t = &pose.tris[id as usize];
+        let (o, d) = (inv.transform_point3(Vec3::ZERO), inv.transform_vector3(Vec3::new((x - cx) / zf, (y - cy) / zf, 1.)));
+        let (e1, e2) = (t.p[1] - t.p[0], t.p[2] - t.p[0]);
+        let n = e1.cross(e2);
+        let k = d.dot(n);
+        if k.abs() < 1e-12 || n.length_squared() < 1e-12 {
+            return None;
+        }
+        let q = o + d * ((t.p[0] - o).dot(n) / k);
+        let r = q - t.p[0];
+        let nn = n.length_squared();
+        let (b1, b2) = (r.cross(e2).dot(n) / nn, e1.cross(r).dot(n) / nn);
+        // Piksel tepi bisa berpusat sedikit di luar segitiga.
+        let (b1, b2) = (b1.clamp(0., 1.), b2.clamp(0., 1.));
+        let f = (b1 + b2).max(1.);
+        let b = Vec3::new(1. - (b1 + b2) / f, b1 / f, b2 / f);
+        let pl = t.p[0] * b.x + t.p[1] * b.y + t.p[2] * b.z;
+        let vz = mv.transform_point3(pl).z.max(1e-3);
+        let pw = mx.transform_point3(pl.as_dvec3());
+        let v = (eye - pw).normalize_or_zero().as_vec3();
+        // Texel per piksel menentukan tingkat resolusi tekstur.
+        let uva = (t.uv[1] - t.uv[0]).perp_dot(t.uv[2] - t.uv[0]).abs();
+        let sa = n.length() * (zf / vz).powi(2) * mv.x_axis.truncate().length_squared() * (n.normalize().dot(d.normalize_or_zero())).abs().max(0.15);
+        let q = m.surface(t, b, &nrm, v, |x: &Texture| (uva * (x.mips[0].0 * x.mips[0].1) as f32 / sa.max(1e-6)).sqrt());
+        if q.alpha <= 0. {
+            return None;
+        }
+        let c = light(pw, q.n, v, &q);
+        Some((Vec3::from_array(c.to_array().map(|v| mesh::srgb(v.clamp(0., 1.)))), q.alpha, vz))
+    };
+    let cover = |t: &[Vec3; 4], ya: usize, n: usize, f: &mut dyn FnMut(usize, usize, f32)| {
+        let k = SS as f32;
+        let p = [t[0], t[1], t[2]].map(|p| Vec3::new((p.x - x0 as f32) * k, (p.y - y0 as f32) * k, p.z));
+        let area = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y);
+        if area.abs() < 1e-9 || !area.is_finite() {
+            return;
+        }
+        let (mnx, mxx) = (p[0].x.min(p[1].x).min(p[2].x), p[0].x.max(p[1].x).max(p[2].x));
+        let (mny, mxy) = (p[0].y.min(p[1].y).min(p[2].y), p[0].y.max(p[1].y).max(p[2].y));
+        let (xa, xb) = ((mnx - 0.5).ceil().max(0.) as usize, ((mxx - 0.5).floor().min((w * SS) as f32 - 1.)).max(-1.) as isize);
+        let (y0, y1) = ((mny - 0.5).ceil().max((ya * SS) as f32) as usize, ((mxy - 0.5).floor().min(((ya + n) * SS) as f32 - 1.)).max(-1.) as isize);
+        let ia = 1. / area;
+        for y in y0 as isize..=y1 {
+            let fy = y as f32 + 0.5;
+            let e = |a: Vec3, b: Vec3| { let g = -(b.y - a.y) * ia; (((b.x - a.x) * (fy - a.y) + (b.y - a.y) * a.x) * ia, g) };
+            let (w0, w1, w2) = (e(p[1], p[2]), e(p[2], p[0]), e(p[0], p[1]));
+            for x in xa as isize..=xb {
+                let fx = x as f32 + 0.5;
+                let (a, b, c) = (w0.0 + w0.1 * fx, w1.0 + w1.1 * fx, w2.0 + w2.1 * fx);
+                if a >= 0. && b >= 0. && c >= 0. { f(x as usize, y as usize, a * p[0].z + b * p[1].z + c * p[2].z) }
+            }
+        }
+    };
+    out.px.par_chunks_mut(w * STRIP).zip(zs.par_chunks_mut(w * STRIP)).enumerate().for_each(|(k, (row, zr))| {
+        let (ya, n) = (k * STRIP, row.len() / w);
+        let mut vis = vec![(0f32, u32::MAX); w * SS * n * SS];
+        for t in &solid[k] {
+            let id = t[3].x.to_bits();
+            let cut = m.mats[pose.tris[id as usize].mat as usize].alpha == 1;
+            cover(t, ya, n, &mut |x, y, iz| {
+                let v = &mut vis[(y - ya * SS) * w * SS + x];
+                if iz > v.0 {
+                    // Bahan bercutout diperiksa per sampel supaya tepi daun tetap tajam.
+                    if cut && shade(id, x0 as f32 + (x as f32 + 0.5) / SS as f32, y0 as f32 + (y as f32 + 0.5) / SS as f32).is_none() { return }
+                    *v = (iz, id);
+                }
+            });
+        }
+        for y in 0..n {
+            for x in 0..w {
+                let (mut c, mut near, mut done): (Px, f32, [(u32, Option<(Vec3, f32, f32)>); 4]) = ([0.; 4], 0., [(u32::MAX, None); 4]);
+                for i in 0..SS * SS {
+                    let v = vis[(y * SS + i / SS) * w * SS + x * SS + i % SS];
+                    if v.1 == u32::MAX { continue }
+                    near = near.max(v.0);
+                    let hit = done[..i].iter().find(|d| d.0 == v.1).map(|d| d.1);
+                    let r = hit.unwrap_or_else(|| shade(v.1, (x0 as usize + x) as f32 + 0.5, (y0 as usize + y + ya) as f32 + 0.5));
+                    done[i] = (v.1, r);
+                    if let Some((q, _, _)) = r { let k = 1. / (SS * SS) as f32; c = [c[0] + q.x * k, c[1] + q.y * k, c[2] + q.z * k, c[3] + k] }
+                }
+                row[y * w + x] = c;
+                if near > 0. { zr[y * w + x] = 1. / near }
+            }
+        }
+        for t in &clear[k] {
+            let id = t[3].x.to_bits();
+            let mut hits: std::collections::HashMap<usize, (u8, f32)> = Default::default();
+            cover(t, ya, n, &mut |x, y, iz| {
+                if iz > vis[(y - ya * SS) * w * SS + x].0 {
+                    let e = hits.entry((y / SS - ya) * w + x / SS).or_default();
+                    e.0 += 1;
+                    e.1 = e.1.max(iz);
+                }
+            });
+            for (i, (cnt, iz)) in hits {
+                let Some((q, a, _)) = shade(id, (x0 as usize + i % w) as f32 + 0.5, (y0 as usize + i / w + ya) as f32 + 0.5) else { continue };
+                let a = a * cnt as f32 / (SS * SS) as f32;
+                row[i] = over([q.x * a, q.y * a, q.z * a, a], row[i]);
+                zr[i] = zr[i].min(1. / iz);
+            }
+        }
+    });
+    Some((out, zs))
+}

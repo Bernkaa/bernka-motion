@@ -7,6 +7,8 @@
 | Integrasi | `crates/render/tests` | Geometri tepat piksel, 3D, matte, motion blur, semua efek |
 | Pelacakan dan seleksi | `crates/vision`, `crates/render/tests/vfx.rs` | Adegan buatan dengan jawaban pasti: homografi, jalur kamera, alpha objek, bentuk boneka |
 | Ujung ke ujung | `crates/media/tests` | Ekspor MP4/WebM/MOV lalu impor lagi, akurat per frame |
+| GPU | `crates/render/tests/gpu.rs` | Hasil GPU sama dengan CPU untuk setiap efek, blend, matte, dan 3D; dilewati bila tidak ada adaptor |
+| Ruang 3D | `crates/media/tests/ruang.rs` | Perpotongan, letak bayangan, urutan dan bayangan model |
 | Visual | contoh `lembar_efek` | Lembar kontak semua efek, diperiksa mata |
 | Manual | Daftar di bawah | GUI |
 
@@ -31,6 +33,16 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | TUM fr1/xyz, 200 frame lain | pose sebenarnya | lintasan meleset 1,40% |
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
+
+## Impor dan frame antara
+| Yang diuji | Hasil |
+|---|---|
+| 400 SVG acak dibanding rsvg | 398 terimpor, 2 berkas kosong; 59 berbeda kecil, umumnya karena font tidak terpasang |
+| 679 PSD dari kumpulan uji psd-tools | 678 terbaca, 1 ditolak (multichannel); 203 cocok dengan gambar gabungannya, sisanya memakai fitur yang tidak didukung |
+| 568 PSD yang dirusak acak | tidak ada yang membuat aplikasi berhenti |
+| Pixel Motion pada 8 video nyata | 0,8 sampai 6 dB lebih dekat ke frame asli daripada Frame Mix |
+
+Perintah: `cargo run --release -p bm-media --example impor`, `uji_interpolasi`, dan `uji3d`.
 
 ## Green Screen Pro
 Rata-rata galat pada lima adegan dengan alpha asli (foto lemur dari pymatting, serta rambut sintetis hitam, cokelat, pirang di layar hijau dan cokelat di layar biru; layar tidak rata, berbising, ada pantulan). Angka dalam persen, makin kecil makin baik. Perintah: `cargo run --release -p bm-media --example terapkan_efek -- <masuk> <keluar.png> fx.screen`.

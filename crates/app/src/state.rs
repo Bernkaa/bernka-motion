@@ -224,7 +224,7 @@ impl App {
         };
         let auto = autosave_path();
         if let Some(p) = open {
-            if bm_media::is_scene(&p) { a.import(vec![p], false) } else { a.open(&p); }
+            if bm_media::is_scene(&p) || bm_media::is_model(&p) { a.import(vec![p], false) } else { a.open(&p); }
         } else if auto.is_file() {
             // Autosave hanya tersisa bila sesi sebelumnya tidak ditutup normal.
             a.dialog = Some(Dialog::Recover(auto));
@@ -399,6 +399,7 @@ impl App {
         let (cs, cd, name, t) = (self.size(), self.cur().map_or(10., |c| c.dur), it.name.clone(), self.time);
         let mut l = Layer::new(&name, LayerKind::Item(item), if dur > 0. { dur } else { cd }, cs);
         l.tr_mut("anchor").value = Value::V3([size[0] / 2., size[1] / 2., 0.]);
+        l.three_d = self.is_model(&l);
         if size[0] == 0. {
             l.visible = false;
         }
@@ -407,6 +408,15 @@ impl App {
             l.tout = l.tout.min(cd.max(t));
         }
         self.add_layer(l);
+    }
+    pub fn is_model(&self, l: &Layer) -> bool {
+        matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(|f| f.kind == FootageKind::Model))
+    }
+    /// Model 3D tidak punya bentuk 2D, jadi sakelar 3D-nya selalu menyala.
+    pub fn keep_3d(&mut self, ids: &[u64]) -> bool {
+        let m = ids.iter().filter_map(|i| self.layer(*i)).any(|l| self.is_model(l));
+        if m { self.say("Model 3D selalu berupa layer 3D") }
+        m
     }
     pub fn comp_form(&self, from: Option<u64>) -> CompForm {
         let n = self.proj.comps().count() + 1;

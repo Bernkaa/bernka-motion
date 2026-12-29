@@ -18,7 +18,7 @@ Semua yang bisa dianimasikan adalah `Prop` di dalam pohon `Group`. Transform, ma
 Waktu keyframe disimpan relatif terhadap layer, jadi menggeser layer ikut menggeser animasinya.
 
 ## Alur render satu frame
-1. Layer aktif dikumpulkan dari bawah ke atas. Deretan layer 3D yang bersebelahan diurutkan menurut kedalaman.
+1. Layer aktif dikumpulkan dari bawah ke atas. Deretan layer 3D yang bersebelahan diurutkan menurut letak bidangnya. Bila ada model atau bidang yang berpotongan, deretan itu digabung per piksel menurut kedalaman (`render/space.rs`).
 2. Isi layer dibuat di ruang layer: sumber, mask, lalu efek. Hasil yang tidak berubah antar frame diambil dari `ContentCache`.
 3. Isi dipetakan ke kanvas dengan homografi 3x3, yang berlaku untuk 2D maupun 3D. Motion blur merata-ratakan beberapa posisi dalam bukaan shutter.
 4. Matte dan mode blend diterapkan.
@@ -34,7 +34,9 @@ Piksel berformat RGBA f32 premultiplied. Pembauran dilakukan di ruang sRGB.
 
 | Keputusan | Alasan | Konsekuensi |
 |---|---|---|
-| Renderer CPU dengan rayon | Deterministik, bisa diuji tanpa GPU | Lebih lambat dari GPU; GPU ada di roadmap |
+| Renderer CPU sebagai acuan, GPU (wgpu) sebagai percepatan | Selalu ada jalur yang benar walau driver bermasalah | Setiap efek GPU ditulis dua kali dan dibandingkan; kartu grafis diuji saat aplikasi mulai |
+| Cache disk berkunci isi komposisi | Urungkan atau buka ulang proyek memakai frame lama | Berkas acuan glTF terpisah (tekstur, .bin) yang berubah tidak terdeteksi; hapus cache di Preferences |
+| Bayangan dengan sinar, bukan shadow map | Tepi tepat, tidak perlu setelan resolusi | Berat bila cahayanya lebar |
 | Mesin ekspresi sendiri | Akses langsung ke proyek, batas langkah dan rekursi, tanpa mesin JS besar | Hanya subset JavaScript |
 | FFmpeg sebagai proses terpisah | Codec lengkap; kode aplikasi tetap MIT | Installer membawa `ffmpeg.exe` GPL v3 beserta lisensi dan tautan sumbernya |
 | Undo dengan snapshot `Arc` | Sederhana dan sulit salah | Memori naik untuk komposisi sangat besar |

@@ -79,7 +79,7 @@ impl App {
         if let Some(it) = self.items.first().and_then(|i| p.item(*i)) {
             let d = match &it.kind {
                 ItemKind::Comp(c) => format!("{}x{}, {} fps, {:.2} dtk", c.w, c.h, c.fps, c.dur),
-                ItemKind::Footage(f) => match f.kind { FootageKind::Audio => format!("Audio, {:.2} dtk", f.dur), FootageKind::Image | FootageKind::Psd { .. } => format!("{}x{}", f.w, f.h), _ => format!("{}x{}, {:.3} fps, {:.2} dtk", f.w, f.h, f.fps, f.dur) },
+                ItemKind::Footage(f) => match f.kind { FootageKind::Audio => format!("Audio, {:.2} dtk", f.dur), FootageKind::Image | FootageKind::Psd { .. } => format!("{}x{}", f.w, f.h), FootageKind::Model => "Model 3D".into(), _ => format!("{}x{}, {:.3} fps, {:.2} dtk", f.w, f.h, f.fps, f.dur) },
                 ItemKind::Folder => format!("{} item", p.items.iter().filter(|x| x.folder == Some(it.id)).count()),
             };
             ui.label(RichText::new(&it.name).strong());
@@ -114,7 +114,7 @@ impl App {
             ui.painter().rect_filled(r, 3., if sel { EMBER_DIM } else if resp.hovered() { RAISED } else { Color32::TRANSPARENT });
             let open = self.tl.open.contains(&it.id);
             let miss = matches!(&it.kind, ItemKind::Footage(f) if self.engine.media.errors.lock().unwrap().contains_key(&f.path));
-            let i = match &it.kind { ItemKind::Folder => if open { ic::FOLDER_OPEN } else { ic::FOLDER }, ItemKind::Comp(_) => ic::FILM_STRIP, ItemKind::Footage(f) => match f.kind { FootageKind::Audio => ic::WAVEFORM, FootageKind::Video => ic::VIDEO, FootageKind::Sequence { .. } => ic::STACK, _ => ic::IMAGE } };
+            let i = match &it.kind { ItemKind::Folder => if open { ic::FOLDER_OPEN } else { ic::FOLDER }, ItemKind::Comp(_) => ic::FILM_STRIP, ItemKind::Footage(f) => match f.kind { FootageKind::Audio => ic::WAVEFORM, FootageKind::Video => ic::VIDEO, FootageKind::Sequence { .. } => ic::STACK, FootageKind::Model => ic::CUBE, _ => ic::IMAGE } };
             let x = r.left() + 6. + d as f32 * 14.;
             let pt = ui.painter_at(r);
             pt.text(egui::pos2(x, r.center().y), Align2::LEFT_CENTER, i, sans(14.), if miss { ROSE } else { MUTED });
@@ -461,6 +461,7 @@ impl App {
         let (p, ids) = (self.proj.clone(), self.sel.clone());
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         if !ids.iter().any(|i| c.layer(*i).is_some_and(|l| l.root.child("effects").is_some())) { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
+        if ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_model(l)) { return self.err("Efek tidak bisa dipasang langsung pada model 3D. Pakai Layer > Pre-compose dulu, atau pasang di adjustment layer") }
         let mut last = None;
         self.edit_layers("Add Effect", false, &ids, |l| {
             let s = c.layer(l.id).map_or([1920., 1080.], |x| p.layer_size(c, x));

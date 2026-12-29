@@ -413,6 +413,8 @@ pub enum FootageKind {
     Audio,
     /// Satu layer dari berkas PSD; `None` = gambar gabungannya.
     Psd { layer: Option<u32> },
+    /// Model 3D glTF atau GLB.
+    Model,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Footage {
@@ -438,7 +440,7 @@ pub struct Item {
     pub kind: ItemKind,
 }
 
-/// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah.
+/// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah, dan model 3D.
 pub const FORMAT: u32 = 3;
 
 /// Proyek. Item dibungkus `Arc` sehingga snapshot undo dan thread render murah.

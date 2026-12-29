@@ -7,9 +7,11 @@ pub mod fx;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod key;
+pub mod mesh;
 pub mod pool;
 pub mod puppet;
 pub mod retime;
+pub mod space;
 pub mod text;
 pub mod track;
 pub mod vector;
@@ -33,6 +35,9 @@ pub struct Audio {
 pub trait Media: Sync {
     fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>>;
     fn audio(&self, f: &Footage) -> Option<Arc<Audio>>;
+    fn model(&self, _: &Footage) -> Option<Arc<mesh::Model>> {
+        None
+    }
 }
 /// Tanpa media sama sekali; dipakai test dan sebagai cadangan.
 pub struct NoMedia;
@@ -52,11 +57,13 @@ pub struct ContentCache {
     /// Versi setengah resolusi per buffer; hilang bersama buffer asalnya.
     mips: Mutex<HashMap<usize, (std::sync::Weak<Buf>, Arc<Buf>)>>,
     flows: retime::FlowCache,
+    poses: Mutex<Vec<(usize, u64, Arc<mesh::Posed>, std::sync::Weak<mesh::Model>)>>,
+    pads: Mutex<HashMap<(usize, usize), (std::sync::Weak<Buf>, Arc<Buf>)>>,
     pub limit: usize,
 }
 impl Default for ContentCache {
     fn default() -> Self {
-        ContentCache { m: Mutex::default(), mips: Mutex::default(), flows: Default::default(), limit: 768 << 20 }
+        ContentCache { m: Mutex::default(), mips: Mutex::default(), flows: Default::default(), poses: Mutex::default(), pads: Mutex::default(), limit: 768 << 20 }
     }
 }
 impl ContentCache {
@@ -92,6 +99,37 @@ impl ContentCache {
         *self.m.lock().unwrap() = Default::default();
         self.mips.lock().unwrap().clear();
         self.flows.clear();
+        self.poses.lock().unwrap().clear();
+        self.pads.lock().unwrap().clear();
+    }
+    /// Pose model pada waktu tertentu; beberapa pose terakhir disimpan.
+    fn pose(&self, m: &Arc<mesh::Model>, t: f64) -> Arc<mesh::Posed> {
+        let t = if m.dur > 0. { t.rem_euclid(m.dur as f64) } else { 0. };
+        let (k, b) = (Arc::as_ptr(m) as usize, t.to_bits());
+        if let Some(p) = self.poses.lock().unwrap().iter().find(|p| p.0 == k && p.1 == b && p.3.strong_count() > 0) {
+            return p.2.clone();
+        }
+        let p = Arc::new(m.pose(t));
+        let mut v = self.poses.lock().unwrap();
+        v.retain(|p| p.3.strong_count() > 0);
+        if v.len() >= 12 {
+            v.remove(0);
+        }
+        v.push((k, b, p.clone(), Arc::downgrade(m)));
+        p
+    }
+    fn padded(&self, b: &Arc<Buf>, m: usize) -> Arc<Buf> {
+        let k = (Arc::as_ptr(b) as usize, m);
+        if let Some((w, h)) = self.pads.lock().unwrap().get(&k) {
+            if w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, b)) {
+                return h.clone();
+            }
+        }
+        let h = Arc::new(b.pad(m));
+        let mut p = self.pads.lock().unwrap();
+        p.retain(|_, v| v.0.strong_count() > 0);
+        p.insert(k, (Arc::downgrade(b), h.clone()));
+        h
     }
     /// Setengah resolusi dari `b`, dihitung sekali selama `b` masih dipakai.
     fn half(&self, b: &Arc<Buf>) -> Arc<Buf> {
@@ -152,21 +190,26 @@ struct Light {
     dir: DVec3,
     cone: (f64, f64),
     radius: f64,
+    /// Gelap dan lebar tepi lembut bayangan; `None` = tidak menjatuhkan bayangan.
+    shadow: Option<(f32, f32)>,
+}
+impl Light {
+    /// Arah menuju cahaya dari `w` dan kuatnya (kerucut dan jarak).
+    fn reach(&self, w: DVec3) -> (DVec3, f32) {
+        let to = if self.kind == 3 { -self.dir } else { self.pos - w };
+        let dist = to.length();
+        let u = to.normalize_or_zero();
+        let mut k = 1.;
+        if self.kind == 2 {
+            k = buf::smooth(self.cone.1 as f32, self.cone.0.max(self.cone.1 + 1e-4) as f32, (-u).dot(self.dir) as f32);
+        }
+        if self.radius > 0. && self.kind != 3 {
+            k *= (1. - (dist / self.radius) as f32).max(0.).powi(2);
+        }
+        (u, k)
+    }
 }
 
-#[derive(PartialEq)]
-struct Ord64(f64);
-impl Eq for Ord64 {}
-impl PartialOrd for Ord64 {
-    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(o))
-    }
-}
-impl Ord for Ord64 {
-    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
-        self.0.total_cmp(&o.0)
-    }
-}
 /// Ukuran dan letak gambar, sama artinya dengan bidang di [`Buf`].
 #[derive(Clone, Copy, Debug)]
 pub struct Dim {
@@ -203,6 +246,7 @@ impl Img for Arc<Buf> {
 struct Scene {
     cam: CameraView,
     lights: Vec<Light>,
+    cast: Option<space::Casters>,
 }
 
 /// Satu sampel gerak: homografi balik, dan matriks dunia untuk pencahayaan.
@@ -226,6 +270,8 @@ struct Plan<'a, I> {
     mips: Vec<I>,
     shade: Option<Material>,
     scene: &'a Scene,
+    /// Layer ini, bila menerima bayangan.
+    me: Option<u64>,
 }
 impl<I: Img> Plan<'_, I> {
     /// Pergeseran piksel utuh bila layer tampil 1:1 tanpa rotasi, skala, atau perspektif.
@@ -259,7 +305,7 @@ impl Plan<'_, Arc<Buf>> {
         let k = b.scale as f64;
         let q = b.sample((u * k - b.ox as f64) as f32, (w * k - b.oy as f64) as f32);
         match &self.shade {
-            Some(mt) if q[3] > 0. => light(q, &self.scene.lights, mt, s.m.transform_point3(DVec3::new(u, w, 0.)), s.nrm, self.scene.cam.pos),
+            Some(mt) if q[3] > 0. => light(q, self.scene, mt, s.m.transform_point3(DVec3::new(u, w, 0.)), s.nrm, self.me),
             _ => q,
         }
     }
@@ -368,19 +414,9 @@ impl<'r> Renderer<'r> {
     fn comp_size(c: &Comp, s: f32) -> (usize, usize) {
         (((c.w as f32 * s).round() as usize).max(1), ((c.h as f32 * s).round() as usize).max(1))
     }
-    fn scene(&self, c: &Comp, t: f64) -> Scene {
-        Scene { cam: camera_view(self.proj, c, t), lights: self.lights(c, t) }
-    }
-    /// Urutan gambar dari belakang ke depan; deretan layer 3D yang bersebelahan diurutkan menurut jarak.
-    fn order<'c>(&self, c: &'c Comp, t: f64, sc: &Scene) -> Vec<&'c Layer> {
-        let solo = c.layers.iter().any(|l| l.solo);
-        let mut v: Vec<&Layer> = c.layers.iter().rev().filter(|l| l.is_visual() && l.active(t) && if solo { l.solo } else { l.visible }).collect();
-        for run in v.chunk_by_mut(|a, b| [a, b].iter().all(|l| l.three_d && !l.adjustment)) {
-            if run.len() > 1 {
-                run.sort_by_cached_key(|l| std::cmp::Reverse(Ord64(self.depth(c, l, t, sc))));
-            }
-        }
-        v
+    fn scene(&self, c: &Comp, t: f64, s: f32, depth: u32) -> Scene {
+        let lights = self.lights(c, t);
+        Scene { cam: camera_view(self.proj, c, t), cast: self.casters(c, t, s, &lights, depth), lights }
     }
     fn comp(&self, c: &Comp, t: f64, s: f32, depth: u32) -> Buf {
         let (w, h) = Self::comp_size(c, s);
@@ -388,9 +424,15 @@ impl<'r> Renderer<'r> {
         if depth > MAX_DEPTH {
             return canvas;
         }
-        let sc = self.scene(c, t);
-        for l in self.order(c, t, &sc) {
-            self.draw(&mut canvas, c, l, t, &sc, depth);
+        let sc = self.scene(c, t, s, depth);
+        for r in self.order(c, t, s, &sc, depth) {
+            if r.deep {
+                self.space(&mut canvas, c, &r.layers, t, &sc, depth);
+                continue;
+            }
+            for l in r.layers {
+                self.draw(&mut canvas, c, l, t, &sc, depth);
+            }
         }
         canvas
     }
@@ -407,6 +449,7 @@ impl<'r> Renderer<'r> {
                 dir: m.transform_vector3(DVec3::Z).normalize_or_zero(),
                 cone: ((cone * (1. - p.n("feather") / 100.)).cos(), cone.cos()),
                 radius: p.n("radius"),
+                shadow: (p.b("shadows") && p.i("type") != 0).then(|| (p.f("darkness") / 100., p.f("diffusion"))),
             })
         }).collect()
     }
@@ -611,10 +654,13 @@ impl<'r> Renderer<'r> {
         if steps.is_empty() {
             return None;
         }
-        Some(Plan { x: x0 as i32, y: y0 as i32, w: (x1 - x0) as usize, h: (y1 - y0) as usize, scale: s, weight: 1. / hs.len() as f32, steps, mips, shade, scene: sc })
+        Some(Plan { x: x0 as i32, y: y0 as i32, w: (x1 - x0) as usize, h: (y1 - y0) as usize, scale: s, weight: 1. / hs.len() as f32, steps, mips, shade, scene: sc, me: l.root.child("material").filter(|g| self.params(c, l, g, t).b("accept")).map(|_| l.id) })
     }
     /// Layer yang sudah ditransformasi ke ruang kanvas, terpotong ke batas kanvas.
     fn placed(&self, c: &Comp, l: &Layer, t: f64, s: f32, sc: &Scene, depth: u32, size: (usize, usize)) -> Option<Buf> {
+        if let Some((_, m)) = self.model_of(l) {
+            return Some(self.model_layer(c, l, &m, t, s, sc, size)?.0);
+        }
         Some(self.plan(c, l, t, s, sc, size, |k| self.layer_content(c, l, t, k, depth, None))?.raster())
     }
 
@@ -957,33 +1003,24 @@ struct Material {
     spec: f32,
     shin: f32,
 }
-fn light(q: Px, ls: &[Light], m: &Material, w: DVec3, n: DVec3, eye: DVec3) -> Px {
+fn light(q: Px, sc: &Scene, m: &Material, w: DVec3, n: DVec3, me: Option<u64>) -> Px {
     let (mut d, mut sp) = ([0f32; 3], [0f32; 3]);
-    let v = (eye - w).normalize_or_zero();
+    let v = (sc.cam.pos - w).normalize_or_zero();
     // Layer dua sisi: normal selalu menghadap kamera.
     let n = if n.dot(v) < 0. { -n } else { n };
-    for l in ls {
+    for l in &sc.lights {
         if l.kind == 0 {
             (0..3).for_each(|i| d[i] += l.col[i] * m.amb);
             continue;
         }
-        let to = if l.kind == 3 { -l.dir } else { l.pos - w };
-        let dist = to.length();
-        let u = to.normalize_or_zero();
-        let mut k = 1.;
-        if l.kind == 2 {
-            let c = (-u).dot(l.dir);
-            k = buf::smooth(l.cone.1 as f32, l.cone.0.max(l.cone.1 + 1e-4) as f32, c as f32);
-        }
-        if l.radius > 0. && l.kind != 3 {
-            k *= (1. - (dist / l.radius) as f32).max(0.).powi(2);
-        }
+        let (u, k) = l.reach(w);
         let df = u.dot(n).max(0.) as f32 * m.dif * k;
         let hf = (u + v).normalize_or_zero().dot(n).max(0.) as f32;
         let s = if m.spec > 0. { hf.powf(m.shin * 2.) * m.spec * k } else { 0. };
+        let vis = match (&sc.cast, me) { (Some(c), Some(id)) if df + s > 0. => c.visible(l, w, n, id), _ => [1.; 3] };
         for i in 0..3 {
-            d[i] += l.col[i] * df;
-            sp[i] += l.col[i] * s;
+            d[i] += l.col[i] * df * vis[i];
+            sp[i] += l.col[i] * s * vis[i];
         }
     }
     [(q[0] * d[0] + sp[0] * q[3]).clamp(0., q[3].max(1.)), (q[1] * d[1] + sp[1] * q[3]).clamp(0., q[3].max(1.)), (q[2] * d[2] + sp[2] * q[3]).clamp(0., q[3].max(1.)), q[3]]

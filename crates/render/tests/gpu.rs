@@ -149,6 +149,18 @@ fn compositing_matches_cpu() {
         three.push(l);
     }
     check("3D + cahaya", render(three.clone(), |_, _| (), 0.), 0.6, 0.01, &mut bad);
+    let mut cross = three.clone();
+    for (i, l) in cross.iter_mut().enumerate() {
+        if let Some(g) = l.root.child_mut("light") {
+            g.prop_mut("shadows").unwrap().value = Value::Num(1.);
+            g.prop_mut("diffusion").unwrap().value = Value::Num(20.);
+        }
+        if l.three_d {
+            l.root.child_mut("material").unwrap().prop_mut("cast").unwrap().value = Value::Num(1.);
+            l.tr_mut("rotation_y").value = Value::Num(35. - 70. * (i % 2) as f64);
+        }
+    }
+    check("bayangan dan berpotongan", render(cross, |_, _| (), 0.), 0.6, 0.01, &mut bad);
     let nest = |p: &mut Project, c: &mut Comp| {
         let mut n = Comp::new(320, 180, 25., 5.);
         n.layers = std::mem::take(&mut c.layers);

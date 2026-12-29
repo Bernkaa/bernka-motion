@@ -471,14 +471,30 @@ impl<'r> Renderer<'r> {
         if depth > MAX_DEPTH {
             return Some(cv);
         }
-        let sc = self.scene(c, t);
-        for l in self.order(c, t, &sc) {
-            self.gdraw(g, &mut cv, c, l, t, &sc, depth)?;
+        let sc = self.scene(c, t, s, depth);
+        for r in self.order(c, t, s, &sc, depth) {
+            // Model, layer berpotongan, dan bayangan dihitung CPU di atas kanvas yang sudah ada.
+            if r.deep || sc.cast.is_some() && r.layers.iter().any(|l| l.three_d) {
+                let mut b = g.download(&cv)?;
+                if r.deep {
+                    self.space(&mut b, c, &r.layers, t, &sc, depth);
+                } else {
+                    r.layers.iter().for_each(|l| self.draw(&mut b, c, l, t, &sc, depth));
+                }
+                cv = g.data(Dim::of(&b), bytes(&b.px));
+                continue;
+            }
+            for l in r.layers {
+                self.gdraw(g, &mut cv, c, l, t, &sc, depth)?;
+            }
         }
         Some(cv)
     }
     #[allow(clippy::too_many_arguments)]
     fn gplaced(&self, g: &'r Gpu, c: &Comp, l: &Layer, t: f64, sc: &Scene, depth: u32, cv: &GImg) -> Option<Option<GImg>> {
+        if self.model_of(l).is_some() {
+            return Some(self.placed(c, l, t, cv.scale, sc, depth, (cv.w, cv.h)).map(|b| g.data(Dim::of(&b), bytes(&b.px))));
+        }
         let mut fail = false;
         let plan = self.plan(c, l, t, cv.scale, sc, (cv.w, cv.h), |k| self.gsrc(g, c, l, t, k, depth, &mut fail));
         if fail {

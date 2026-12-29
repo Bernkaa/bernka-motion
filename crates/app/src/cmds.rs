@@ -373,7 +373,7 @@ impl App {
             Save => { self.save(false); }
             SaveAs => { self.save(true); }
             Import => {
-                let all: Vec<&str> = [bm_media::IMAGE_EXT, bm_media::VIDEO_EXT, bm_media::AUDIO_EXT, bm_media::SCENE_EXT].concat();
+                let all: Vec<&str> = [bm_media::IMAGE_EXT, bm_media::VIDEO_EXT, bm_media::AUDIO_EXT, bm_media::SCENE_EXT, bm_media::MODEL_EXT].concat();
                 if let Some(f) = rfd::FileDialog::new().add_filter("Media", &all).pick_files() { self.import(f, false) }
             }
             ImportSeq => if let Some(f) = rfd::FileDialog::new().add_filter("Gambar", bm_media::IMAGE_EXT).set_title("Pilih satu gambar dari urutan").pick_file() { self.import(vec![f], true) },
@@ -490,7 +490,7 @@ impl App {
                 self.tl.reveal = Some(crate::timeline::Reveal::Keys(&["position"]));
                 self.tl.open.extend(ids);
             }
-            Toggle3d => self.edit_layers("3D Layer", false, &ids, |l| if l.is_visual() || l.kind == LayerKind::Null { l.three_d = !l.three_d }),
+            Toggle3d => if !self.keep_3d(&ids) { self.edit_layers("3D Layer", false, &ids, |l| if l.is_visual() || l.kind == LayerKind::Null { l.three_d = !l.three_d }) },
             Remap => {
                 let p = self.proj.clone();
                 self.edit_layers("Enable Time Remapping", false, &ids, |l| if let LayerKind::Item(i) = l.kind { if let Some((_, d)) = p.item_size(i).filter(|s| s.1 > 0.) { let on = !l.remap; ops::enable_remap(l, d, on) } });

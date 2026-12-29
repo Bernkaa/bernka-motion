@@ -163,6 +163,9 @@ pub static GROUPS: &[GSpec] = &[
         pc("diffuse", "Diffuse", 60., 0., 100.),
         pc("specular", "Specular", 30., 0., 100.),
         n("shininess", "Shininess", 20., 1., 100.),
+        ch("cast", "Casts Shadows", 0, &["Off", "On", "Only"]),
+        ck("accept", "Accepts Shadows", true),
+        pc("transmit", "Light Transmission", 0., 0., 100.),
     ]),
     g("camera", "Camera Options", "", &[
         p3("target", "Point of Interest", 0., 0., 0.),
@@ -181,6 +184,9 @@ pub static GROUPS: &[GSpec] = &[
         n("cone", "Cone Angle", 90., 0., 180.),
         pc("feather", "Cone Feather", 50., 0., 100.),
         n("radius", "Falloff Distance (0 = off)", 0., 0., 100000.),
+        ck("shadows", "Casts Shadows", false),
+        pc("darkness", "Shadow Darkness", 100., 0., 100.),
+        n("diffusion", "Shadow Diffusion", 0., 0., 2000.),
     ]),
     g("mask", "Mask", "", &[
         ch("mode", "Mode", 0, &["Add", "Subtract", "Intersect", "Difference", "None"]),

@@ -16,7 +16,22 @@ Rectangle, Ellipse, Star, dan Pen Tool membuat **mask** bila satu layer solid, m
 Dengan Pen Tool: klik menambah titik, seret membuat lengkung, klik titik pertama menutup path, **Enter** selesai.
 
 ## 3D
-Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Light.
+Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Light. Layer yang saling menembus terpotong di garis pertemuannya.
+
+**Model 3D.** Impor berkas `.glb` atau `.gltf` seperti media lain, lalu seret ke timeline. Animasi di dalamnya berjalan otomatis dan berulang. Model tidak menerima efek dan mask secara langsung; pakai **Layer > Pre-compose** dulu.
+
+**Bayangan** butuh dua sakelar, sama seperti di After Effects:
+1. Pada layer cahaya: **Casts Shadows**. Shadow Diffusion melembutkan tepinya. Cahaya Ambient tidak punya bayangan.
+2. Pada layer yang menghalangi: **Material Options > Casts Shadows**. Pilihan Only menyembunyikan layernya dan menyisakan bayangannya.
+
+## Lintasan gerak
+Pilih layer yang Position-nya punya keyframe. Titik dan gagangnya tampil di viewer; seret gagang untuk melengkungkan jalur. Klik kanan keyframe untuk **Spatial Interpolation** dan **Rove Across Time**. **Separate Dimensions** memisahkan X, Y, dan Z.
+
+## Gerak lambat yang halus
+**Layer > Frame Blending**: Frame Mix mencampur dua frame, Pixel Motion membuat frame antara dari gerakan gambarnya. Pixel Motion lebih halus tetapi jauh lebih lambat dihitung.
+
+## Impor SVG dan Photoshop
+Impor `.svg`, `.psd`, atau `.psb` seperti media lain. Hasilnya komposisi dengan layer yang terpisah. Bila ada bagian yang tidak bisa dibawa, pesannya muncul setelah impor. Teks Photoshop masuk sebagai gambar.
 
 ## Ekspresi
 Klik kanan properti, pilih Tambah ekspresi. Hasil dan galat tampil langsung.
@@ -37,6 +52,8 @@ Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOu
 Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk menggerakkan properti lain, pilih layer musik lalu **Animation > Keyframe Assistant > Convert Audio to Keyframes**, dan rujuk slider hasilnya lewat ekspresi.
 
 ## Bila lambat
+Edit > Preferences menunjukkan apakah GPU sedang dipakai dan berapa ruang cache disk. Garis hijau di timeline berarti frame ada di memori, biru berarti ada di disk. Bayangan dengan Shadow Diffusion termasuk yang paling berat; isi 0 selagi menyunting.
+
 Turunkan Resolution di bawah viewer, matikan motion blur komposisi selagi menyunting, atau naikkan memori pratinjau di Edit > Preferences.
 
 ## Caption dari subtitle

@@ -3,6 +3,7 @@
 pub mod disk;
 pub mod export;
 pub mod ffmpeg;
+pub mod gltf;
 pub mod psd;
 pub mod svg;
 
@@ -17,6 +18,11 @@ pub const VIDEO_EXT: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mpg
 pub const AUDIO_EXT: &[&str] = &["wav", "mp3", "aac", "m4a", "flac", "ogg", "opus", "wma"];
 
 /// Berkas yang menjadi komposisi berisi banyak layer.
+pub const MODEL_EXT: &[&str] = &["glb", "gltf"];
+/// Model 3D: masuk sebagai footage, bukan komposisi.
+pub fn is_model(p: &Path) -> bool {
+    MODEL_EXT.contains(&ext(p).as_str())
+}
 pub const SCENE_EXT: &[&str] = &["svg", "svgz", "psd", "psb"];
 pub fn is_scene(p: &Path) -> bool {
     SCENE_EXT.contains(&ext(p).as_str())
@@ -40,6 +46,10 @@ pub fn probe(path: &Path) -> Result<Footage, String> {
     if IMAGE_EXT.contains(&e.as_str()) {
         let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.into_dimensions().map_err(|e| format!("Gambar tidak bisa dibaca: {e}"))?;
         return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false });
+    }
+    if is_model(path) {
+        let z = gltf::load(path)?.size();
+        return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false });
     }
     if e == "psd" || e == "psb" {
         let p = psd::read(path)?;
@@ -104,6 +114,7 @@ pub struct MediaStore {
     cache: Mutex<Cache>,
     audio: Mutex<HashMap<String, Option<Arc<Audio>>>>,
     readers: Mutex<HashMap<String, ffmpeg::Reader>>,
+    models: Mutex<HashMap<String, Option<Arc<bm_render::mesh::Model>>>>,
     /// PSD terakhir yang dibuka; layernya biasanya dibaca berurutan.
     psd: Mutex<Option<(String, Arc<psd::Psd>)>>,
     /// Kesalahan pertama per berkas, untuk ditampilkan di GUI.
@@ -112,7 +123,7 @@ pub struct MediaStore {
 }
 impl Default for MediaStore {
     fn default() -> Self {
-        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), errors: Mutex::default(), limit: 1 << 30 }
+        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), models: Mutex::default(), errors: Mutex::default(), limit: 1 << 30 }
     }
 }
 impl MediaStore {
@@ -121,6 +132,7 @@ impl MediaStore {
         self.audio.lock().unwrap().clear();
         self.readers.lock().unwrap().clear();
         *self.psd.lock().unwrap() = None;
+        self.models.lock().unwrap().clear();
         self.errors.lock().unwrap().clear();
     }
     fn get(&self, k: &(String, i64)) -> Option<Arc<Buf>> {
@@ -170,7 +182,7 @@ impl Media for MediaStore {
             FootageKind::Sequence { files } => (files.get(i as usize)?.clone(), 0),
             FootageKind::Video => (f.path.clone(), i),
             FootageKind::Psd { layer } => (f.path.clone(), -1 - layer.map_or(0, |l| l as i64 + 1)),
-            FootageKind::Audio => return None,
+            FootageKind::Audio | FootageKind::Model => return None,
         };
         let k = (path, idx);
         if let Some(b) = self.get(&k) {
@@ -211,6 +223,19 @@ impl Media for MediaStore {
                 None
             }
         }
+    }
+    fn model(&self, f: &Footage) -> Option<Arc<bm_render::mesh::Model>> {
+        let mut m = self.models.lock().unwrap();
+        if let Some(a) = m.get(&f.path) {
+            return a.clone();
+        }
+        let r = gltf::load(Path::new(&f.path));
+        if let Err(e) = &r {
+            self.fail(&f.path, e.clone());
+        }
+        let a = r.ok().map(Arc::new);
+        m.insert(f.path.clone(), a.clone());
+        a
     }
     fn audio(&self, f: &Footage) -> Option<Arc<Audio>> {
         let mut m = self.audio.lock().unwrap();
