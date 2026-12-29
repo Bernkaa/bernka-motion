@@ -539,7 +539,7 @@ impl<'r> Renderer<'r> {
     }
     #[allow(clippy::too_many_arguments)]
     fn gplaced(&self, g: &'r Gpu, c: &Comp, l: &Layer, t: f64, sc: &Scene, depth: u32, cv: &GImg) -> Option<Option<GImg>> {
-        if self.model_of(l).is_some() {
+        if self.solid3(c, l, t) {
             return Some(self.placed(c, l, t, cv.scale, sc, depth, (cv.w, cv.h)).map(|b| g.data(Dim::of(&b), bytes(&b.px))));
         }
         let mut fail = false;

@@ -99,6 +99,8 @@ pub struct Model {
     /// Batas pose awal dalam satuan model.
     pub min: Vec3,
     pub max: Vec3,
+    /// Titik sudah dalam ruang layer (geometri buatan), tidak perlu dipetakan.
+    pub raw: bool,
 }
 /// Segitiga siap raster dalam ruang layer.
 #[derive(Clone, Copy)]
@@ -118,12 +120,18 @@ pub const SIZE: f32 = 600.;
 impl Model {
     pub fn scale(&self) -> f32 {
         let d = self.max - self.min;
+        if self.raw { return 1. }
         SIZE / d.max_element().max(1e-9)
     }
     /// Ukuran bidang depan dalam piksel layer.
     pub fn size(&self) -> [f64; 2] {
         let d = (self.max - self.min) * self.scale();
         [d.x.max(1.) as f64, d.y.max(1.) as f64]
+    }
+    /// Titik tengah model dalam ruang layer.
+    pub fn centre(&self) -> [f64; 2] {
+        let z = self.size();
+        if self.raw { [((self.min.x + self.max.x) / 2.) as f64, ((self.min.y + self.max.y) / 2.) as f64] } else { [z[0] / 2., z[1] / 2.] }
     }
     fn matrices(&self, t: f32) -> Vec<Mat4> {
         let mut n = self.nodes.clone();
@@ -199,7 +207,7 @@ impl Model {
         let f = |p: Vec3| Vec3::new((p.x - self.min.x) * k, (self.max.y - p.y) * k, (cz - p.z) * k);
         let mut v = self.triangles(t);
         v.retain(|t| t.p.iter().all(|p| p.is_finite()));
-        for t in &mut v {
+        for t in v.iter_mut().filter(|_| !self.raw) {
             t.p = t.p.map(f);
             t.n = t.n.map(|n| Vec3::new(n.x, -n.y, -n.z));
         }

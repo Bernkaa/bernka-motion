@@ -66,6 +66,12 @@ fn go() -> Result<(), String> {
     }
     let file = file.ok_or(HELP)?;
     let mut p = Project::from_json(&std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?)?;
+    if p.comps().flat_map(|(_, _, c)| &c.layers).flat_map(|l| l.effects()).any(|g| g.kind.starts_with(bm_core::registry::PLUGIN)) {
+        // Pencarian plugin hanya dilakukan bila proyeknya memang memakai plugin.
+        bm_ofx::init();
+        let m = bm_ofx::missing(&p);
+        if !m.is_empty() { eprintln!("Peringatan: plugin tidak terpasang, efeknya dilewati: {}", m.join(", ")) }
+    }
     bm_media::relink(&mut p, file.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")));
     if list {
         for (_, n, c) in p.comps() {
@@ -117,6 +123,9 @@ fn go() -> Result<(), String> {
     })?;
     for (f, e) in media.errors.lock().unwrap().iter() {
         eprintln!("\nPeringatan: {f}: {e}");
+    }
+    for (n, e) in bm_ofx::take_errors() {
+        eprintln!("\nPeringatan: plugin {n}: {e}");
     }
     eprintln!("\rSelesai dalam {:.1} dtk, mesin render: {}", t.elapsed().as_secs_f32(), bm_render::gpu::status());
     Ok(())

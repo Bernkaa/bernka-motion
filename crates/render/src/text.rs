@@ -1,6 +1,6 @@
 //! Tata letak teks, animator per karakter, dan daftar font.
 use crate::buf::{gauss, over, Buf};
-use crate::vector::{coverage, paint, raster, stroke, Draw, Paint};
+use crate::vector::{raster, stroke, Draw, Paint};
 use bm_core::eval::Params;
 use bm_core::noise::{hash, noise1};
 use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder};
@@ -101,8 +101,30 @@ struct Anim<'a> {
     n: usize,
 }
 
+/// Garis luar semua huruf setelah animator, untuk dijadikan benda 3D.
+pub fn draws(tp: &Params, animators: Option<&bm_core::Group>) -> Option<Vec<Draw>> {
+    let (mut a, soft) = layout(tp, animators)?;
+    a.extend(soft.into_iter().flat_map(|s| s.0));
+    Some(a)
+}
 /// Render layer teks pada skala tertentu.
 pub fn render(tp: &Params, animators: Option<&bm_core::Group>, scale: f32) -> Option<Buf> {
+    let (plain, soft) = layout(tp, animators)?;
+    let mut out = raster(&plain, scale);
+    for (d, b) in soft {
+        let Some(g) = raster(&d, scale) else { continue };
+        let sg = b * g.scale / 2.;
+        let g = gauss(&g.pad((sg * 3.) as usize + 1), sg, sg, false);
+        out = Some(match out {
+            None => g,
+            Some(o) => union(o, &g),
+        });
+    }
+    out
+}
+/// Huruf tajam, dan huruf yang dikaburkan beserta radiusnya.
+#[allow(clippy::type_complexity)]
+fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>, Vec<(Vec<Draw>, f32)>)> {
     let raw = tp.get("text");
     let txt = match tp.i("case") { 1 => raw.text().to_uppercase(), 2 => raw.text().to_lowercase(), _ => raw.text().to_string() };
     let font = load(tp.get("font").text())?;
@@ -270,20 +292,7 @@ pub fn render(tp: &Params, animators: Option<&bm_core::Group>, scale: f32) -> Op
         }
         if bl > 0.05 { soft.push((d, bl)) } else { plain.extend(d) }
     }
-    // Semua stroke di bawah fill, supaya huruf berdempetan tetap bersih.
-    let _ = coverage;
-    let mut out = raster(&plain, scale);
-    for (d, b) in soft {
-        let Some(g) = raster(&d, scale) else { continue };
-        let sg = b * g.scale / 2.;
-        let g = gauss(&g.pad((sg * 3.) as usize + 1), sg, sg, false);
-        out = Some(match out {
-            None => g,
-            Some(o) => union(o, &g),
-        });
-    }
-    let _ = paint;
-    out
+    Some((plain, soft))
 }
 fn union(a: Buf, b: &Buf) -> Buf {
     let (x0, y0) = (a.ox.min(b.ox), a.oy.min(b.oy));

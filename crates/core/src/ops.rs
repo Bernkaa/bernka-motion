@@ -19,9 +19,25 @@ pub fn clone_layers(src: &[Layer]) -> Vec<Layer> {
             if let Some(m) = &mut n.matte {
                 m.layer = *map.get(&m.layer).unwrap_or(&m.layer);
             }
+            // Efek yang menunjuk layer lain (Set Matte, Audio Spectrum) mengikuti salinannya.
+            relink(&mut n.root, &map);
             n
         })
         .collect()
+}
+fn relink(g: &mut Group, map: &HashMap<u64, u64>) {
+    let kind = g.kind.clone();
+    for n in &mut g.items {
+        match n {
+            Node::Group(g) => relink(g, map),
+            Node::Prop(p) if crate::registry::prop_spec(&kind, &p.key).is_some_and(|s| s.kind == crate::registry::PKind::Layer) => {
+                let f = |v: &mut Value| if let Some(i) = map.get(&(v.num() as u64)) { *v = Value::Num(*i as f64) };
+                f(&mut p.value);
+                p.keys.iter_mut().for_each(|k| f(&mut k.v));
+            }
+            _ => {}
+        }
+    }
 }
 pub fn duplicate(c: &mut Comp, ids: &[u64]) -> Vec<u64> {
     let src: Vec<Layer> = c.layers.iter().filter(|l| ids.contains(&l.id)).cloned().collect();
@@ -318,6 +334,9 @@ pub const PRESETS: &[(&str, &str, bool)] = &[
 ];
 /// Terapkan preset animasi mulai waktu komposisi `t`.
 pub fn apply_preset(l: &mut Layer, id: &str, t: f64, size: [f64; 2]) -> bool {
+    if let Some(r) = crate::presets::apply(l, id, t, size) {
+        return r;
+    }
     let s = l.local(t);
     let e = l.local(l.tout);
     let anim = |p: &mut Prop, ks: &[(f64, Value)], ez: EaseKind| {

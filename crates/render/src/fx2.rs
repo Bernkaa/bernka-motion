@@ -76,7 +76,7 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
             let s = 1. + con * if con > 0. { 1.6 } else { 0.8 };
             // Kurva S yang tetap bertemu 0 dan 1.
             let f = |x: f32| if con > 0. { let z = |x: f32| 1. / (1. + (-(x - 0.5) * 4. * s).exp()); let q = (z(x) - z(0.)) / (z(1.) - z(0.)); let q0 = { let z = |x: f32| 1. / (1. + (-(x - 0.5) * 4f32).exp()); (z(x) - z(0.)) / (z(1.) - z(0.)) }; x + q - q0 } else { 0.5 + (x - 0.5) * s };
-            v = v.map(|x| if x > 1. { x } else { f(x.max(0.)) });
+            v = v.map(|x| if con > 0. && x > 1. { x } else { f(x.max(0.)) });
         }
         let y = y709(v).clamp(0., 1.);
         let (a, z) = (1. - smooth(0., 0.55, y), smooth(0.45, 1., y));

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/vision", "crates/render", "crates/media", "crates/cli", "crates/app"]
+members = ["crates/core", "crates/vision", "crates/render", "crates/media", "crates/ofx-host", "crates/ofx", "crates/cli", "crates/app"]
 
 [workspace.package]
 version = "0.9.1"
@@ -14,6 +14,7 @@ bm-core = { path = "crates/core" }
 bm-vision = { path = "crates/vision" }
 bm-render = { path = "crates/render" }
 bm-media = { path = "crates/media" }
+bm-ofx = { path = "crates/ofx" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 glam = "0.29"

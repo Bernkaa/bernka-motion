@@ -134,10 +134,55 @@ pub fn is_model(f: &Footage) -> bool {
 }
 
 impl<'r> Renderer<'r> {
-    pub(crate) fn model_of(&self, l: &Layer) -> Option<(&'r Footage, Arc<Model>)> {
-        let LayerKind::Item(i) = l.kind else { return None };
-        let f = self.proj.footage(i).filter(|f| is_model(f))?;
-        Some((f, self.media.model(f)?))
+    /// Apakah layer ini digambar sebagai benda 3D, bukan bidang datar.
+    pub(crate) fn solid3(&self, c: &Comp, l: &Layer, t: f64) -> bool {
+        match l.kind {
+            LayerKind::Item(i) => self.proj.footage(i).is_some_and(is_model),
+            LayerKind::Mesh => true,
+            LayerKind::Text | LayerKind::Shape => l.three_d && l.root.child("geometry").is_some_and(|g| self.params(c, l, g, t).f("depth") > 0.05),
+            _ => false,
+        }
+    }
+    pub(crate) fn model_of(&self, c: &Comp, l: &Layer, t: f64, s: f32, depth: u32) -> Option<Arc<Model>> {
+        if !self.solid3(c, l, t) {
+            return None;
+        }
+        match l.kind {
+            LayerKind::Item(i) => self.media.model(self.proj.footage(i)?),
+            LayerKind::Mesh => {
+                let g = l.root.child("mesh")?;
+                let p = self.params(c, l, g, t);
+                let tex = c.layer(p.n("texture") as u64).filter(|x| x.id != l.id).and_then(|x| self.layer_content(c, x, t, s.clamp(0.25, 1.), depth + 1, None));
+                self.made(c, l, &["mesh"], t, tex.clone(), || crate::geo::shape(&p, tex.as_deref()))
+            }
+            _ => {
+                let front = self.layer_content(c, l, t, s.clamp(0.25, 2.), depth, None)?;
+                let g = |k: &str| l.root.child(k).map(|g| self.params(c, l, g, t));
+                self.made(c, l, &["geometry", "text", "animators", "contents", "masks"], t, Some(front.clone()), || {
+                    let d = if l.kind == LayerKind::Text { crate::text::draws(&g("text")?, l.root.child("animators"))? } else { crate::vector::shape_draws(&g("contents")?) };
+                    crate::geo::extrude(&d, &g("geometry")?, &front)
+                })
+            }
+        }
+    }
+    /// Geometri buatan disimpan selama parameter dan gambarnya tidak berubah.
+    fn made(&self, c: &Comp, l: &Layer, groups: &[&str], t: f64, tex: Option<Arc<Buf>>, f: impl FnOnce() -> Option<Model>) -> Option<Arc<Model>> {
+        let mut h = crate::Hasher(l.id);
+        let ok = l.root.groups().filter(|g| groups.contains(&g.kind.as_str())).all(|g| self.hash_group(c, l, g, t, &mut h).is_some());
+        if !ok {
+            return f().map(Arc::new);
+        }
+        let same = |a: &Option<Arc<Buf>>| match (a, &tex) { (Some(a), Some(b)) => Arc::ptr_eq(a, b), (None, None) => true, _ => false };
+        if let Some(m) = self.cache.made.lock().unwrap().iter().find(|m| m.0 == h.0 && same(&m.1)) {
+            return m.2.clone();
+        }
+        let m = f().map(Arc::new);
+        let mut v = self.cache.made.lock().unwrap();
+        if v.len() >= 16 {
+            v.remove(0);
+        }
+        v.push((h.0, tex, m.clone()));
+        m
     }
     pub(crate) fn casters(&self, c: &Comp, t: f64, s: f32, lights: &[Light], depth: u32) -> Option<Casters> {
         if !lights.iter().any(|l| l.shadow.is_some()) {
@@ -151,7 +196,7 @@ impl<'r> Renderer<'r> {
             }
             let m = layer_matrix(self.proj, c, l, t);
             let k = 1. / m.transform_vector3(DVec3::X).length().max(1e-9);
-            let kind = if let Some((_, m)) = self.model_of(l) {
+            let kind = if let Some(m) = self.model_of(c, l, t, s, depth) {
                 Shape::Mesh(self.cache.pose(&m, self.source_time(c, l, t)))
             } else {
                 let mut b = self.layer_content(c, l, t, s.min(1.), depth, None)?;
@@ -217,7 +262,7 @@ impl<'r> Renderer<'r> {
             }
             // Layer yang hanya menjatuhkan bayangan tidak ikut digambar.
             let r: Vec<&Layer> = r.iter().copied().filter(|l| l.root.child("material").is_none_or(|g| self.params(c, l, g, t).i("cast") != 2)).collect();
-            if r.iter().any(|l| matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(is_model))) {
+            if r.iter().any(|l| self.solid3(c, l, t)) {
                 return Run { layers: r, deep: true };
             }
             if r.len() < 2 {
@@ -239,7 +284,7 @@ impl<'r> Renderer<'r> {
             if op <= 0. {
                 continue;
             }
-            let (mut b, z) = if let Some((_, m)) = self.model_of(l) {
+            let (mut b, z) = if let Some(m) = self.model_of(c, l, t, cv.scale, depth) {
                 let Some((b, z)) = self.model_layer(c, l, &m, t, cv.scale, sc, size) else { continue };
                 (b, Depth::Map(z))
             } else {
@@ -344,7 +389,7 @@ impl<'r> Renderer<'r> {
         }
         let (mut b, mut z) = out?;
         if let Some((focus, ap)) = sc.cam.dof {
-            let d = sc.cam.view.transform_point3(layer_matrix(self.proj, c, l, t).transform_point3({ let z = m.size(); DVec3::new(z[0] / 2., z[1] / 2., 0.) })).z;
+            let d = sc.cam.view.transform_point3(layer_matrix(self.proj, c, l, t).transform_point3({ let z = m.centre(); DVec3::new(z[0], z[1], 0.) })).z;
             let r = (ap * (d - focus).abs() / d.max(1.) * 0.5) as f32 * s;
             if d > 1. && r > 0.3 {
                 let r = r.min(200.);

@@ -116,6 +116,9 @@ pub enum Dialog {
     Expr { layer: u64, prop: u64, src: String, err: Option<String> },
     Precomp { name: String },
     SavePreset { name: String, what: bm_core::preset::Parts },
+    Plugins,
+    SaveTemplate { comp: u64, name: String, note: String, fields: Vec<(bm_media::template::Field, bool)> },
+    UseTemplate { file: PathBuf, meta: bm_media::template::Meta, fit: bool, missing: Vec<String> },
     /// Tindakan yang ditunda sampai perubahan disimpan atau dibuang.
     Unsaved(After),
     Recover(PathBuf),
@@ -200,6 +203,10 @@ pub struct App {
     pub force_close: bool,
     pub thumbs: crate::thumbs::Thumbs,
     pub lib: crate::library::Library,
+    pub plugins: Vec<bm_ofx::Found>,
+    pub scanning: bool,
+    /// Galat plugin yang sudah diberitahukan.
+    pub plugin_said: std::collections::HashMap<String, String>,
     pub task: Option<crate::vfx::Task>,
     pub fxui: crate::vfx::FxUi,
     /// Tombol pengubah pada frame ini, untuk alat di viewer.
@@ -222,8 +229,9 @@ impl App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
+            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, plugin_said: Default::default(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
+        a.find_plugins();
         let auto = autosave_path();
         if let Some(p) = open {
             if crate::library::is_library(&p) { a.install(&p) } else if bm_media::is_scene(&p) || bm_media::is_model(&p) { a.import(vec![p], false) } else { a.open(&p); }
@@ -412,12 +420,12 @@ impl App {
         self.add_layer(l);
     }
     pub fn is_model(&self, l: &Layer) -> bool {
-        matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(|f| f.kind == FootageKind::Model))
+        l.kind == LayerKind::Mesh || matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(|f| f.kind == FootageKind::Model))
     }
     /// Model 3D tidak punya bentuk 2D, jadi sakelar 3D-nya selalu menyala.
     pub fn keep_3d(&mut self, ids: &[u64]) -> bool {
         let m = ids.iter().filter_map(|i| self.layer(*i)).any(|l| self.is_model(l));
-        if m { self.say("Model 3D selalu berupa layer 3D") }
+        if m { self.say("Benda 3D selalu berupa layer 3D") }
         m
     }
     pub fn comp_form(&self, from: Option<u64>) -> CompForm {
@@ -476,6 +484,7 @@ impl App {
         self.say(if s.notes.is_empty() { format!("{name}: {n} layer siap disunting") } else { format!("{name}: {n} layer. Catatan: {}.", s.notes.join("; ")) });
     }
     pub fn poll(&mut self) {
+        self.plugin_errors();
         while let Ok(m) = self.rx.try_recv() {
             self.pending = self.pending.saturating_sub(1);
             match m {
@@ -607,6 +616,7 @@ impl App {
                 self.reset(p);
                 self.path = Some(path.into());
                 self.remember(path);
+                self.missing_plugins();
                 if n > 0 {
                     self.say(format!("{n} berkas media ditemukan kembali di folder proyek"));
                 }
@@ -647,7 +657,7 @@ impl App {
 
     // ---------- Alur cepat ----------
     /// Kotak isi layer dalam keadaan utuh, tanpa animator dan efek.
-    fn rest_bounds(&self, p: &Project, c: &Comp, l: &Layer) -> Option<[f64; 4]> {
+    pub fn rest_bounds(&self, p: &Project, c: &Comp, l: &Layer) -> Option<[f64; 4]> {
         if !matches!(l.kind, LayerKind::Shape | LayerKind::Text) {
             let s = p.layer_size(c, l);
             return l.is_visual().then_some([0., 0., s[0], s[1]]);

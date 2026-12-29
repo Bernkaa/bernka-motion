@@ -11,6 +11,7 @@ pub mod model;
 pub mod noise;
 pub mod ops;
 pub mod preset;
+pub mod presets;
 pub mod reformat;
 pub mod registry;
 pub mod templates;

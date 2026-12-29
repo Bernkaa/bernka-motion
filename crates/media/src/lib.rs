@@ -6,6 +6,7 @@ pub mod ffmpeg;
 pub mod gltf;
 pub mod psd;
 pub mod svg;
+pub mod template;
 
 use bm_core::{Footage, FootageKind};
 use bm_render::{Audio, Buf, Media};

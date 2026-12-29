@@ -5,6 +5,7 @@ mod dialogs;
 mod engine;
 mod graph;
 mod library;
+mod plugins;
 mod panels;
 mod selftest;
 mod state;

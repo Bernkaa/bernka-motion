@@ -229,7 +229,7 @@ pub fn trim(paths: &[BPath], start: f64, end: f64, off: f64, individually: bool)
 }
 
 /// Poligon dengan jarak titik mengikuti panjang kurva; segmen lurus tetap dua titik.
-fn poly(p: &BPath) -> Vec<[f64; 2]> {
+pub(crate) fn poly(p: &BPath) -> Vec<[f64; 2]> {
     let mut v: Vec<[f64; 2]> = vec![];
     for s in p.segments() {
         let d = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);

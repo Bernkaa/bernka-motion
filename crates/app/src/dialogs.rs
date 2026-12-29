@@ -326,6 +326,8 @@ impl App {
                 });
                 if ok { self.save_preset(name.trim(), *what); keep = false }
             }
+            Dialog::Plugins => keep = self.plugin_dialog(ctx),
+            Dialog::SaveTemplate { .. } | Dialog::UseTemplate { .. } => keep = self.template_dialogs(ctx, &mut d, enter),
             Dialog::Unsaved(a) => {
                 let mut r = 0;
                 keep &= window(ctx, "Perubahan belum disimpan", 360., |ui| {

@@ -67,6 +67,18 @@ fn build(id: &str) -> Option<(Project, u64, f64)> {
     let i = p.add("c", ItemKind::Comp(c), None);
     Some((p, i, still))
 }
+/// Pratinjau yang tersimpan di dalam berkas template, dipaskan ke bidang 16:9.
+fn picture(f: &std::path::Path) -> Option<egui::ColorImage> {
+    let (_, png) = bm_media::template::info(f).ok()?;
+    let mut r = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let mut lim = image::Limits::default();
+    lim.max_alloc = Some(256 << 20);
+    r.limits(lim);
+    let i = r.decode().ok()?.thumbnail(320, 180).to_rgba8();
+    let mut o = image::RgbaImage::new(320, 180);
+    image::imageops::overlay(&mut o, &i, (320 - i.width() as i64) / 2, (180 - i.height() as i64) / 2);
+    Some(egui::ColorImage::from_rgba_unmultiplied([320, 180], &o))
+}
 impl Thumbs {
     pub fn start(ctx: egui::Context) -> Thumbs {
         let (tx, rx) = mpsc::channel::<Key>();
@@ -75,6 +87,10 @@ impl Thumbs {
         let _ = std::thread::Builder::new().name("pratinjau".into()).stack_size(16 << 20).spawn(move || {
             let mut last: Option<(String, Project, u64, f64)> = None;
             while let Ok(k) = rx.recv() {
+                if let Some(f) = k.0.strip_prefix("m:") {
+                    if let Some(i) = picture(std::path::Path::new(f)) { out.lock().unwrap().push((k, i)); ctx.request_repaint() }
+                    continue;
+                }
                 if last.as_ref().is_none_or(|l| l.0 != k.0) {
                     last = build(&k.0).map(|(p, i, s)| (k.0.clone(), p, i, s));
                 }

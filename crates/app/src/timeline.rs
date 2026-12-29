@@ -429,7 +429,7 @@ impl App {
             }
         } else {
             let resp = ui.interact(nr, id.with("name"), Sense::click_and_drag());
-            let ico = match l.kind { LayerKind::Item(i) => if p.comp(i).is_some() { ic::FILM_STRIP } else if p.footage(i).is_some_and(|f| f.w == 0) { ic::WAVEFORM } else { ic::IMAGE }, LayerKind::Solid if l.adjustment => ic::CIRCLE_HALF, LayerKind::Solid => ic::SQUARE, LayerKind::Shape => ic::SHAPES, LayerKind::Text => ic::TEXT_T, LayerKind::Null => ic::CROSSHAIR, LayerKind::Camera => ic::VIDEO_CAMERA, LayerKind::Light => ic::LIGHTBULB };
+            let ico = match l.kind { LayerKind::Item(i) => if p.comp(i).is_some() { ic::FILM_STRIP } else if p.footage(i).is_some_and(|f| f.w == 0) { ic::WAVEFORM } else { ic::IMAGE }, LayerKind::Solid if l.adjustment => ic::CIRCLE_HALF, LayerKind::Solid => ic::SQUARE, LayerKind::Shape => ic::SHAPES, LayerKind::Mesh => ic::CUBE, LayerKind::Text => ic::TEXT_T, LayerKind::Null => ic::CROSSHAIR, LayerKind::Camera => ic::VIDEO_CAMERA, LayerKind::Light => ic::LIGHTBULB };
             let pt = ui.painter_at(nr);
             pt.text(nr.left_center(), Align2::LEFT_CENTER, format!("{}", n + 1), mono(10.), MUTED);
             pt.text(nr.left_center() + vec2(20., 0.), Align2::LEFT_CENTER, ico, sans(13.), MUTED);
@@ -699,9 +699,15 @@ impl App {
             if u.add(egui::Label::new(egui::RichText::new(format!("{} {t}", ic::FUNCTION)).color(EMBER)).sense(Sense::click()).truncate()).on_hover_text("Klik untuk mengubah ekspresi").clicked() { self.open_expr(l, q) }
             return;
         }
+        if s.kind == PKind::Button {
+            if u.button("Run").clicked() { self.plugin_changed(l.id, g.uid, &q.key) }
+            return;
+        }
         let v = q.at(l.local(self.time));
         if let Some(n) = widgets::value(u, id, s, &v, l.is_3d(), c, l.id) {
             self.set_prop(l.id, q.uid, n);
+            // Pilihan dan centang di plugin sering ikut mengatur parameter lain, misalnya daftar preset.
+            if g.kind.starts_with(bm_core::registry::PLUGIN) && matches!(s.kind, PKind::Choice(_) | PKind::Check | PKind::File(_)) { self.plugin_changed(l.id, g.uid, &q.key) }
         }
     }
     pub fn open_expr(&mut self, l: &Layer, q: &Prop) {
@@ -941,7 +947,10 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
             "anchor" | "scale" | "opacity" => !matches!(l.kind, LayerKind::Camera | LayerKind::Light),
             _ => true,
         },
-        "material" => l.three_d,
+        // Benda padat memakai Metallic dan Roughness miliknya sendiri.
+        "material" if l.kind == LayerKind::Mesh => !matches!(p.key.as_str(), "ambient" | "diffuse" | "specular" | "shininess"),
+        "material" | "geometry" => l.three_d,
+        "mesh" => { let s = g.prop("shape").map_or(0., |p| p.value.num()); match p.key.as_str() { "tube" => s == 4., "round" => s == 1. || s == 2., "detail" => s != 6., _ => true } }
         "remap" => l.remap,
         "fx.camtrack" => false,
         "fx.planar" | "fx.roto" if p.key == "data" => false,

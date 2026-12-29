@@ -4,7 +4,7 @@ use crate::anim::Prop;
 use crate::model::{next_id, Group, Node};
 use crate::value::{BPath, Value};
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PKind {
@@ -29,6 +29,10 @@ pub enum PKind {
     Curve,
     /// Hasil hitungan; tidak disunting langsung.
     Data,
+    /// Dua angka: min, max, langkah.
+    Pair(f64, f64, f64),
+    /// Tombol milik plugin.
+    Button,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +43,7 @@ pub enum Def {
     /// Pecahan ukuran layer, diubah menjadi piksel saat grup dibuat.
     Rel(f64, f64),
     C(f64, f64, f64),
+    C4(f64, f64, f64, f64),
     T(&'static str),
     Curve,
     Path,
@@ -167,6 +172,28 @@ pub static GROUPS: &[GSpec] = &[
         ch("cast", "Casts Shadows", 0, &["Off", "On", "Only"]),
         ck("accept", "Accepts Shadows", true),
         pc("transmit", "Light Transmission", 0., 0., 100.),
+    ]),
+    g("geometry", "Geometry Options", "", &[
+        n("depth", "Extrusion Depth", 0., 0., 5000.),
+        ch("bevel", "Bevel Style", 2, &["None", "Angular", "Round"]),
+        n("bevel_size", "Bevel Depth", 2., 0., 200.),
+        pc("metal", "Metallic", 0., 0., 100.),
+        pc("rough", "Roughness", 45., 0., 100.),
+        ck("side_on", "Use Side Color", false),
+        co("side", "Side Color", 0.2, 0.2, 0.24),
+    ]),
+    g("mesh", "3D Shape", "", &[
+        ch("shape", "Shape", 1, &["Sphere", "Cube", "Cylinder", "Cone", "Torus", "Capsule", "Plane"]),
+        p3("size", "Size", 400., 400., 400.),
+        pc("round", "Roundness", 8., 0., 100.),
+        pc("tube", "Torus Thickness", 45., 1., 100.),
+        n("detail", "Detail", 48., 3., 256.),
+        co("color", "Color", 0.95, 0.55, 0.25),
+        ly("texture", "Texture Layer"),
+        pc("metal", "Metallic", 0., 0., 100.),
+        pc("rough", "Roughness", 40., 0., 100.),
+        co("emit", "Emission Color", 1., 0.8, 0.5),
+        pc("glow", "Emission", 0., 0., 1000.),
     ]),
     g("camera", "Camera Options", "", &[
         p3("target", "Point of Interest", 0., 0., 0.),
@@ -557,6 +584,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.particles", "Particle World", SIM, &[
         n("rate", "Birth Rate (per second)", 60., 0., 5000.),
         n("life", "Longevity (sec)", 2., 0.05, 60.),
+        n("warm", "Pre-Roll (sec)", 0., 0., 60.),
         pt("pos", "Producer Position", 0.5, 0.6),
         sz("area", "Producer Radius", 20., 20.),
         an("dir", "Direction", 0.),
@@ -632,8 +660,31 @@ fn index() -> &'static HashMap<&'static str, &'static GSpec> {
     static M: OnceLock<HashMap<&'static str, &'static GSpec>> = OnceLock::new();
     M.get_or_init(|| GROUPS.iter().map(|g| (g.kind, g)).collect())
 }
+/// Efek dari plugin yang ditemukan saat aplikasi berjalan.
+static PLUGINS: RwLock<Vec<&'static GSpec>> = RwLock::new(vec![]);
 pub fn group_spec(kind: &str) -> Option<&'static GSpec> {
-    index().get(kind).copied()
+    index().get(kind).copied().or_else(|| kind.starts_with(PLUGIN).then(|| PLUGINS.read().unwrap().iter().find(|g| g.kind == kind).copied()).flatten())
+}
+/// Awalan jenis efek plugin.
+pub const PLUGIN: &str = "fx.ofx:";
+/// Daftarkan efek plugin; yang jenisnya sama digantikan.
+pub fn register(v: Vec<GSpec>) {
+    let mut p = PLUGINS.write().unwrap();
+    for g in v {
+        p.retain(|x| x.kind != g.kind);
+        // Jumlahnya sebanyak plugin terpasang, jadi aman disimpan selama program hidup.
+        p.push(Box::leak(Box::new(g)));
+    }
+    p.sort_by_key(|g| g.label.to_lowercase());
+}
+/// Kategori bawaan lalu kategori plugin yang ada.
+pub fn categories() -> Vec<&'static str> {
+    let mut v = CATEGORIES.to_vec();
+    let mut q: Vec<&str> = PLUGINS.read().unwrap().iter().map(|g| g.cat).collect();
+    q.sort_by_key(|c| c.to_lowercase());
+    q.dedup();
+    v.extend(q);
+    v
 }
 pub fn prop_spec(kind: &str, key: &str) -> Option<&'static PSpec> {
     static XYZ: [PSpec; 3] = [n("position_x", "X Position", 0., -1e6, 1e6), n("position_y", "Y Position", 0., -1e6, 1e6), n("position_z", "Z Position", 0., -1e6, 1e6)];
@@ -641,7 +692,8 @@ pub fn prop_spec(kind: &str, key: &str) -> Option<&'static PSpec> {
 }
 /// Semua efek yang tersedia.
 pub fn effects() -> impl Iterator<Item = &'static GSpec> {
-    GROUPS.iter().filter(|g| g.kind.starts_with("fx."))
+    let p = PLUGINS.read().unwrap().clone();
+    GROUPS.iter().filter(|g| g.kind.starts_with("fx.")).chain(p)
 }
 
 /// Kata lain yang biasa dipakai orang untuk mencari efek ini.
@@ -676,6 +728,7 @@ fn def_value(s: &PSpec, size: [f64; 2]) -> Value {
         Def::P3(x, y, z) => Value::V3([x, y, z]),
         Def::Rel(x, y) => Value::V2([x * size[0], y * size[1]]),
         Def::C(r, g, b) => Value::Color([r, g, b, 1.]),
+        Def::C4(r, g, b, a) => Value::Color([r, g, b, a]),
         Def::T(t) => Value::Text(t.into()),
         Def::Curve => Value::Curve(vec![[0., 0.], [1., 1.]]),
         Def::Path => Value::Path(BPath::default()),

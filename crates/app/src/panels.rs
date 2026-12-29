@@ -3,7 +3,7 @@ use crate::state::*;
 use crate::theme::*;
 use crate::timeline::{has_sound, label, visible_prop};
 use crate::widgets::icon_button;
-use bm_core::registry::{effects, CATEGORIES};
+use bm_core::registry::{categories, effects};
 use bm_core::*;
 use bm_media::export::Format;
 use eframe::egui::{self, vec2, Align2, Color32, Rect, RichText, Sense, Stroke, Ui};
@@ -215,6 +215,10 @@ impl App {
         if resp.clicked() { self.group = Some(g.uid) }
         resp.context_menu(|ui| self.group_menu(ui, l.id, g));
         if !open { return }
+        if g.kind.starts_with(bm_core::registry::PLUGIN) && group_spec(&g.kind).is_none() {
+            ui.label(RichText::new(if self.scanning { "Plugin sedang dicari...".into() } else { format!("Plugin {} tidak terpasang di komputer ini. Pengaturannya tetap tersimpan di proyek.", g.kind.trim_start_matches(bm_core::registry::PLUGIN)) }).color(ROSE));
+            return;
+        }
         self.prop_list(ui, p, c, l, g);
         ui.add_space(4.);
     }
@@ -288,10 +292,11 @@ impl App {
         };
         ui.label(RichText::new(if self.sel.len() > 1 { format!("{} Layers Selected", self.sel.len()) } else { l.name.clone() }).strong());
         self.align(ui);
-        for k in ["text", "source", "camera", "light"] {
+        for k in ["text", "source", "mesh", "camera", "light"] {
             if let Some(g) = l.root.child(k) { self.section(ui, &p, c, l, g) }
         }
         self.section(ui, &p, c, l, l.transform());
+        if l.three_d { if let Some(g) = l.root.child("geometry") { self.section(ui, &p, c, l, g) } }
         if l.three_d { if let Some(g) = l.root.child("material") { self.section(ui, &p, c, l, g) } }
         if has_sound(&p, l) { if let Some(g) = l.root.child("audio") { self.section(ui, &p, c, l, g) } }
         // Isi shape atau animator yang terpilih.
@@ -411,30 +416,37 @@ impl App {
             ui.painter().text(b.center(), Align2::CENTER_CENTER, ic::PLUS_CIRCLE, sans(16.), if br.hovered() && usable { EMBER } else if hot { MUTED } else { LINE });
             (br.clicked() || resp.double_clicked(), resp)
         }
+        fn card(ui: &mut Ui, th: &mut crate::thumbs::Thumbs, w: f32, id: &str, n: &str, play: bool) -> egui::Response {
+            let (r, resp) = ui.allocate_exact_size(vec2(w, w * 0.5625 + 24.), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Template {n}")));
+            let img = Rect::from_min_size(r.min, vec2(w, w * 0.5625));
+            if ui.is_rect_visible(r) { th.paint(ui, id, img, play && resp.hovered()); }
+            if resp.hovered() || resp.has_focus() { ui.painter().rect_stroke(img, 4., Stroke::new(1.5f32, EMBER)); }
+            ui.painter_at(r).text(r.left_bottom() + vec2(2., -10.), Align2::LEFT_CENTER, n, sans(12.), TEXT);
+            resp
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let force = if q.is_empty() { None } else { Some(true) };
-            let tp: Vec<_> = templates::TEMPLATES.iter().filter(|t| format!("template {} {}", t.1, t.2).to_lowercase().contains(&q)).collect();
-            let mut pick = None;
-            if !tp.is_empty() {
-                egui::CollapsingHeader::new("Template").open(force).default_open(true).show(ui, |ui| {
+            let mt: Vec<_> = self.lib.templates.iter().filter(|p| format!("my template {}", p.1.to_lowercase()).contains(&q)).cloned().collect();
+            if !mt.is_empty() {
+                let (mut on, mut del) = (None, None);
+                egui::CollapsingHeader::new(format!("My Templates ({})", mt.len())).id_salt("mt").open(force).default_open(true).show(ui, |ui| {
                     let w = ((ui.available_width() - 8.) / 2.).floor();
-                    for c in tp.chunks(2) {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.;
-                            for (id, n, d, _) in c {
-                                let (r, resp) = ui.allocate_exact_size(vec2(w, w * 0.5625 + 24.), Sense::click());
-                                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Template {n}")));
-                                let img = Rect::from_min_size(r.min, vec2(w, w * 0.5625));
-                                self.thumbs.paint(ui, &format!("t:{id}"), img, resp.hovered());
-                                if resp.hovered() || resp.has_focus() { ui.painter().rect_stroke(img, 4., Stroke::new(1.5f32, EMBER)); }
-                                ui.painter_at(r).text(r.left_bottom() + vec2(2., -10.), Align2::LEFT_CENTER, n, sans(12.), TEXT);
-                                if resp.on_hover_text(format!("{d}. Klik untuk memakai; ukurannya mengikuti komposisi yang terbuka.")).clicked() { pick = Some(*id) }
-                            }
-                        });
-                    }
+                    for c in mt.chunks(2) { ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.;
+                        for (f, n) in c {
+                            let resp = card(ui, &mut self.thumbs, w, &format!("m:{}", f.display()), n, false);
+                            resp.context_menu(|ui| {
+                                if ui.button("Show in Folder").clicked() { reveal(f); ui.close_menu() }
+                                if ui.button("Delete Template").clicked() { del = Some(f.clone()); ui.close_menu() }
+                            });
+                            if resp.on_hover_text("Klik untuk mengisi dan memakai. Klik kanan untuk membagikan berkasnya atau menghapus.").clicked() { on = Some(f.clone()) }
+                        }
+                    }); }
                 });
+                if let Some(f) = on { self.open_template(&f) }
+                if let Some(f) = del { self.forget(&f) }
             }
-            if let Some(id) = pick { self.add_template(id) }
             let my: Vec<_> = self.lib.presets.iter().filter(|p| format!("my preset {}", p.1.to_lowercase()).contains(&q)).cloned().collect();
             if !my.is_empty() {
                 let (mut on, mut del) = (None, None);
@@ -449,22 +461,39 @@ impl App {
                 if let Some(f) = on { self.use_preset(&f) }
                 if let Some(f) = del { self.forget(&f) }
             }
-            let pr: Vec<_> = ops::PRESETS.iter().filter(|p| p.1.to_lowercase().contains(&q)).collect();
+            let tp: Vec<_> = templates::TEMPLATES.iter().filter(|t| format!("template {} {}", t.1, t.2).to_lowercase().contains(&q)).collect();
+            let mut pick = None;
+            if !tp.is_empty() {
+                egui::CollapsingHeader::new("Template").open(force).default_open(true).show(ui, |ui| {
+                    let w = ((ui.available_width() - 8.) / 2.).floor();
+                    for c in tp.chunks(2) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.;
+                            for (id, n, d, _) in c {
+                                let resp = card(ui, &mut self.thumbs, w, &format!("t:{id}"), n, true);
+                                if resp.on_hover_text(format!("{d}. Klik untuk memakai; ukurannya mengikuti komposisi yang terbuka.")).clicked() { pick = Some(*id) }
+                            }
+                        });
+                    }
+                });
+            }
+            if let Some(id) = pick { self.add_template(id) }
+            let pr: Vec<_> = bm_core::presets::all().filter(|p| p.1.to_lowercase().contains(&q)).collect();
             if !pr.is_empty() {
-                egui::CollapsingHeader::new(format!("Animation Presets ({})", pr.len())).id_salt("pr").open(force).show(ui, |ui| for (id, n, text) in pr {
+                egui::CollapsingHeader::new(format!("Animation Presets ({})", pr.len())).id_salt("pr").open(force).show(ui, |ui| for (id, n, text) in &pr {
                     if row(ui, &mut self.thumbs, usable, &format!("p:{id}"), &if *text { format!("Text: {n}") } else { n.to_string() }).0 {
                         let (ids, t, s) = (self.sel.clone(), self.time, self.size());
                         if ids.is_empty() { self.err("Pilih layer dulu"); return }
                         let mut ok = false;
                         self.edit_layers(&format!("Apply Preset {n}"), false, &ids, |l| ok |= ops::apply_preset(l, id, t, s));
-                        if !ok { self.err("Preset ini khusus layer teks") } else if id.starts_with("beat") && self.cur().is_some_and(|c| c.markers.is_empty()) { self.err("Preset terpasang. Jalankan Animation > Beat > Mark Music Beats supaya bergerak mengikuti lagu.") } else { self.say(format!("{n} diterapkan")) }
+                        if !ok { self.err(if id.starts_with("a_") { "Preset ini khusus layer yang punya suara" } else { "Preset ini khusus layer teks" }) } else if id.starts_with("beat") && self.cur().is_some_and(|c| c.markers.is_empty()) { self.err("Preset terpasang. Jalankan Animation > Beat > Mark Music Beats supaya bergerak mengikuti lagu.") } else { self.say(format!("{n} diterapkan")) }
                     }
                 });
             }
-            for cat in CATEGORIES {
-                let v: Vec<_> = effects().filter(|e| e.cat == *cat && bm_core::registry::matches(e, &q)).collect();
+            for cat in categories() {
+                let v: Vec<_> = effects().filter(|e| e.cat == cat && bm_core::registry::matches(e, &q)).collect();
                 if v.is_empty() { continue }
-                egui::CollapsingHeader::new(*cat).open(force).show(ui, |ui| for e in v {
+                egui::CollapsingHeader::new(cat).open(force).show(ui, |ui| for e in v {
                     if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label).0 { self.add_effect(e.kind, ui.ctx()) }
                 });
             }
@@ -475,7 +504,7 @@ impl App {
         let (p, ids) = (self.proj.clone(), self.sel.clone());
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         if !ids.iter().any(|i| c.layer(*i).is_some_and(|l| l.root.child("effects").is_some())) { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
-        if ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_model(l)) { return self.err("Efek tidak bisa dipasang langsung pada model 3D. Pakai Layer > Pre-compose dulu, atau pasang di adjustment layer") }
+        if ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_model(l)) { return self.err("Efek tidak bisa dipasang langsung pada benda 3D. Pakai Layer > Pre-compose dulu, atau pasang di adjustment layer") }
         if kind.starts_with("fx.a_") && !ids.iter().filter_map(|i| c.layer(*i)).any(|l| crate::timeline::has_sound(&p, l)) { return self.err("Efek audio butuh layer yang punya suara") }
         let mut last = None;
         self.edit_layers("Add Effect", false, &ids, |l| {
@@ -493,11 +522,11 @@ impl App {
     }
     pub fn layer_menu(&mut self, ui: &mut Ui) {
         if self.sel.is_empty() {
-            for c in [Cmd::NewText, Cmd::NewSolid, Cmd::NewShape, Cmd::NewNull, Cmd::NewAdjust, Cmd::NewCamera, Cmd::NewLight, Cmd::CompSettings] { self.item(ui, c) }
+            for c in [Cmd::NewText, Cmd::NewSolid, Cmd::NewShape, Cmd::NewCube, Cmd::NewSphere, Cmd::NewNull, Cmd::NewAdjust, Cmd::NewCamera, Cmd::NewLight, Cmd::CompSettings] { self.item(ui, c) }
             return;
         }
-        ui.menu_button("Add Effect", |ui| for cat in CATEGORIES {
-            ui.menu_button(*cat, |ui| for e in effects().filter(|e| e.cat == *cat) { if ui.button(e.label).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } });
+        ui.menu_button("Add Effect", |ui| for cat in categories() {
+            ui.menu_button(cat, |ui| for e in effects().filter(|e| e.cat == cat) { if ui.button(e.label).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } });
         });
         for c in [Cmd::Duplicate, Cmd::Split, Cmd::Precompose, Cmd::Toggle3d, Cmd::Remap, Cmd::Reverse, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Sequence, Cmd::Marker, Cmd::Delete] { self.item(ui, c) }
         if self.enabled(Cmd::BlendMix) { ui.menu_button("Frame Blending", |ui| for c in [Cmd::BlendOff, Cmd::BlendMix, Cmd::BlendMotion] { self.item(ui, c) }); }

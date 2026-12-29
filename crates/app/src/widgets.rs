@@ -23,7 +23,7 @@ pub fn mini(ui: &mut Ui, r: Rect, id: egui::Id, icon: &str, on: bool, tip: &str)
 fn drag<'a>(v: &'a mut f64, k: PKind, animated: bool) -> impl egui::Widget + 'a {
     let _ = animated;
     let (lo, hi, sp, suf, dec) = match k {
-        PKind::Num(a, b, s) => (a, b, s, "", if s < 0.05 { 3 } else { 1 }),
+        PKind::Num(a, b, s) | PKind::Pair(a, b, s) => (a, b, s, "", if s < 0.05 { 3 } else { 1 }),
         PKind::Percent(a, b) => (a, b, 0.5, "%", 1),
         PKind::Angle => (-1e6, 1e6, 0.5, "°", 1),
         PKind::Scale => (-1e5, 1e5, 0.5, "%", 1),

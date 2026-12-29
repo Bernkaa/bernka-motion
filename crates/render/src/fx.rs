@@ -20,9 +20,14 @@ pub struct Ctx<'a, 'r> {
     pub index: usize,
 }
 
+/// Penggambar efek plugin, dipasang oleh aplikasi.
+pub static PLUGIN: std::sync::OnceLock<fn(Buf, &Params, &Ctx) -> Buf> = std::sync::OnceLock::new();
+/// Naik setiap kali plugin gagal atau tidak ada; frame yang terkena tidak boleh disimpan ke disk.
+pub static FAULTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Efek yang hasilnya bergantung pada waktu atau layer lain walau parameternya tetap.
 pub fn time_dependent(kind: &str) -> bool {
-    matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
+    kind.starts_with(bm_core::registry::PLUGIN) || matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
 }
 
 /// Entri yang tidak mengubah gambar sendiri (Posterize Time ditangani renderer).
@@ -1176,6 +1181,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             });
             b
         }
+        k if k.starts_with(bm_core::registry::PLUGIN) => match PLUGIN.get() { Some(f) => f(b, p, cx), None => { FAULTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); b } },
         k if !inert(k) => crate::fx2::apply(b, p, cx),
         // Kontrol ekspresi, Posterize Time (ditangani renderer), dan kind asing: tanpa perubahan.
         _ => b,
@@ -1226,7 +1232,7 @@ pub(crate) fn lut3(path: &str) -> Option<std::sync::Arc<Lut>> {
     if path.is_empty() { return None }
     C.get_or_init(Default::default).lock().unwrap().entry(path.into()).or_insert_with(|| Lut::parse(&std::fs::read_to_string(path).ok()?).map(Arc::new)).clone()
 }
-pub(crate) fn other(cx: &Ctx, p: &Params, key: &str, s: f32) -> Option<std::sync::Arc<Buf>> {
+pub fn other(cx: &Ctx, p: &Params, key: &str, s: f32) -> Option<std::sync::Arc<Buf>> {
     let l = cx.comp.layer(p.n(key) as u64).filter(|l| l.id != cx.layer.id)?;
     cx.r.layer_content(cx.comp, l, cx.t, s, cx.depth + 1, None)
 }
@@ -1351,7 +1357,7 @@ fn particles(mut b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
     let (life, sd) = (p.n("life").max(0.01), p.n("seed") as u64);
     // Parameter emisi dibaca pada saat partikel lahir (per frame) sehingga emitor bisa bergerak.
     let fps = cx.comp.fps.max(1.);
-    let from = cx.layer.local(cx.layer.tin).max(lt - life * 1.3);
+    let from = (cx.layer.local(cx.layer.tin) - p.n("warm")).max(lt - life * 1.3);
     let (f0, f1) = ((from * fps).ceil() as i64, (lt * fps + 1e-6).floor() as i64);
     let k = |c: &str| p.f(c);
     let (g, drag, tu, sh, z1, z2, c1, c2, fade, spin, add) = (k("gravity") * s, k("drag"), k("turb") * s, p.i("shape"), k("size1") * s / 2., k("size2") * s / 2., p.c("c1"), p.c("c2"), (k("fade") / 100.).max(0.001), k("spin").to_radians(), p.b("add"));

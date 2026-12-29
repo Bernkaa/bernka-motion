@@ -1,0 +1,33 @@
+[package]
+name = "bm-ofx-host"
+description = "Proses terpisah yang memuat dan menjalankan plugin OpenFX"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "bm_ofx_host"
+
+[[bin]]
+name = "bernka-ofx"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+libloading = "0.8"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+bm-core.workspace = true
+bm-render.workspace = true
+bm-ofx.workspace = true
+
+[[example]]
+name = "uji_ofx"
+crate-type = ["cdylib"]

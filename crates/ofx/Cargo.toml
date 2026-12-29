@@ -1,0 +1,13 @@
+[package]
+name = "bm-ofx"
+description = "Dukungan plugin OpenFX: pencarian, pemindaian, dan render lewat proses terpisah"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bm-core.workspace = true
+bm-render.workspace = true
+bm-ofx-host = { path = "../ofx-host" }
+serde.workspace = true
+serde_json.workspace = true

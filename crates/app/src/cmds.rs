@@ -30,6 +30,8 @@ cmds! {
     ImportSeq, "File>Import", "Image Sequence...", k(CS, Key::I);
     Subtitle, "File>Import", "Subtitles as Captions...", k(CA, Key::I);
     Relink, "File>Dependencies", "Find Missing Footage...", None;
+    SaveTemplate, "File>Templates", "Save Composition as Template...", None;
+    AddTemplate, "File>Templates", "Import Template or Preset...", None;
     Quit, "File", "Exit", k(C, Key::Q);
     Undo, "Edit", "Undo", k(C, Key::Z);
     Redo, "Edit", "Redo", k(CS, Key::Z);
@@ -59,6 +61,14 @@ cmds! {
     NewNull, "Layer>New", "Null Object", k(CS, Key::Y);
     NewShape, "Layer>New", "Shape Layer", None;
     NewAdjust, "Layer>New", "Adjustment Layer", k(CA, Key::Y);
+    New3dText, "Layer>New 3D Shape", "3D Text", None;
+    NewSphere, "Layer>New 3D Shape", "Sphere", None;
+    NewCube, "Layer>New 3D Shape", "Cube", None;
+    NewCylinder, "Layer>New 3D Shape", "Cylinder", None;
+    NewCone, "Layer>New 3D Shape", "Cone", None;
+    NewTorus, "Layer>New 3D Shape", "Torus", None;
+    NewCapsule, "Layer>New 3D Shape", "Capsule", None;
+    NewPlane, "Layer>New 3D Shape", "Plane", None;
     CenterAnchor, "Layer>Transform", "Center Anchor Point in Layer Content", k(CA, Key::Home);
     CenterLayer, "Layer>Transform", "Center in View", k(C, Key::Home);
     FitComp, "Layer>Transform", "Fit to Comp", k(CA, Key::F);
@@ -79,6 +89,7 @@ cmds! {
     Up, "Layer>Arrange", "Bring Layer Forward", k(C, Key::CloseBracket);
     Down, "Layer>Arrange", "Send Layer Backward", k(C, Key::OpenBracket);
     Precompose, "Layer", "Pre-compose...", k(CS, Key::C);
+    ManageFx, "Effect", "Manage Plugins...", None;
     Presets, "Animation", "Browse Presets...", None;
     SavePreset, "Animation", "Save Animation Preset...", None;
     KeyPos, "Animation>Add Keyframe", "Position", k(A, Key::P);
@@ -210,10 +221,12 @@ impl App {
         self.menu_item(ui, Cmd::WinFx);
         ui.separator();
         let ok = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
-        for cat in bm_core::registry::CATEGORIES {
-            ui.menu_button(*cat, |ui| egui::ScrollArea::vertical().max_height(ui.ctx().screen_rect().height() - 80.).show(ui, |ui| {
+        self.menu_item(ui, Cmd::ManageFx);
+        ui.separator();
+        for cat in bm_core::registry::categories() {
+            ui.menu_button(cat, |ui| egui::ScrollArea::vertical().max_height(ui.ctx().screen_rect().height() - 80.).show(ui, |ui| {
                 ui.set_min_width(200.);
-                let mut v: Vec<_> = bm_core::registry::effects().filter(|e| e.cat == *cat).collect();
+                let mut v: Vec<_> = bm_core::registry::effects().filter(|e| e.cat == cat).collect();
                 v.sort_by_key(|e| e.label);
                 for e in v { if ui.add_enabled(ok, egui::Button::new(e.label)).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } }
             }));
@@ -224,7 +237,7 @@ impl App {
         match c {
             Undo => self.hist.undo_label().is_some(),
             Redo => self.hist.redo_label().is_some(),
-            New | Open | Save | SaveAs | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
+            New | Open | Save | SaveAs | AddTemplate | ManageFx | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
             Cut | Copy => !self.sel.is_empty(),
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
             Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
@@ -451,6 +464,16 @@ impl App {
                 let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).frame(id, t, 1., false);
                 match image::save_buffer(&f, &b.to_rgba8(), b.w as u32, b.h as u32, image::ColorType::Rgba8) { Ok(()) => self.say("Frame disimpan"), Err(e) => self.err(format!("Frame tidak bisa disimpan: {e}")) }
             },
+            New3dText => {
+                let mut l = Layer::new("3D Text", LayerKind::Text, dur, size);
+                l.tr_mut("position").value = mid;
+                l.three_d = true;
+                l.tr_mut("rotation_y").value = Value::Num(25.);
+                for (g, k, v) in [("text", "size", (size[0].min(size[1]) * 0.2).round()), ("geometry", "depth", (size[0].min(size[1]) * 0.05).round()), ("geometry", "bevel_size", 3.)] { if let Some(p) = l.root.child_mut(g).and_then(|g| g.prop_mut(k)) { p.value = Value::Num(v) } }
+                self.add_layer(l);
+                self.right = RightTab::Props;
+                self.focus_text = true;
+            }
             NewText => { let mut l = Layer::new("Text", LayerKind::Text, dur, size); l.tr_mut("position").value = mid; self.add_layer(l); self.right = RightTab::Props; self.focus_text = true }
             NewSolid | NewAdjust => {
                 let adj = c == NewAdjust;
@@ -464,6 +487,20 @@ impl App {
                 self.add_layer(l);
             }
             NewShape => { let l = Layer::new("Shape Layer", LayerKind::Shape, dur, size); let id = l.id; self.add_layer(l); self.tl.open.insert(id); }
+            NewSphere | NewCube | NewCylinder | NewCone | NewTorus | NewCapsule | NewPlane => {
+                let k = [NewSphere, NewCube, NewCylinder, NewCone, NewTorus, NewCapsule, NewPlane].iter().position(|x| *x == c).unwrap_or(0);
+                let mut l = Layer::new(name(c), LayerKind::Mesh, dur, size);
+                let e = (size[0].min(size[1]) * 0.35).round();
+                let z = match c { NewCylinder | NewCapsule => [e * 0.7, e, e * 0.7], _ => [e; 3] };
+                if let Some(g) = l.root.child_mut("mesh") {
+                    for (n, v) in [("shape", Value::Num(k as f64)), ("size", Value::V3(z))] { if let Some(p) = g.prop_mut(n) { p.value = v } }
+                }
+                l.tr_mut("anchor").value = Value::V3([z[0] / 2., z[1] / 2., 0.]);
+                // Sedikit miring supaya kedalamannya langsung terlihat.
+                if !matches!(c, NewSphere | NewPlane) { l.tr_mut("rotation_x").value = Value::Num(-20.); l.tr_mut("rotation_y").value = Value::Num(30.) }
+                self.add_layer(l);
+                self.right = RightTab::Props;
+            }
             NewNull => { let mut l = Layer::new("Null", LayerKind::Null, dur, size); l.tr_mut("anchor").value = Value::V3([50., 50., 0.]); self.add_layer(l); }
             NewCamera => {
                 let mut l = Layer::new("Camera", LayerKind::Camera, dur, size);
@@ -604,6 +641,9 @@ impl App {
             WinLib => self.right = RightTab::Library,
             WinTime => self.show_queue = false,
             WinQueue => self.show_queue = true,
+            ManageFx => self.dialog = Some(Dialog::Plugins),
+            SaveTemplate => self.ask_template(),
+            AddTemplate => if let Some(f) = rfd::FileDialog::new().add_filter("Template dan preset", crate::library::EXTS).pick_files() { f.iter().for_each(|f| self.install(f)) },
             SavePreset => match self.sel.first().and_then(|i| self.layer(*i)).map(|l| (l.name.clone(), bm_core::preset::Preset::available(l))) {
                 Some((n, w)) if w.effects || w.animators || w.transform => self.dialog = Some(Dialog::SavePreset { name: n, what: w }),
                 Some(_) => self.err("Layer ini belum punya efek, animator teks, atau keyframe untuk disimpan"),

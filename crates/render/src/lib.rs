@@ -5,6 +5,7 @@ pub mod blend;
 pub mod buf;
 pub mod fx;
 pub mod fx2;
+pub mod geo;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod key;
@@ -59,12 +60,14 @@ pub struct ContentCache {
     mips: Mutex<HashMap<usize, (std::sync::Weak<Buf>, Arc<Buf>)>>,
     flows: retime::FlowCache,
     poses: Mutex<Vec<(usize, u64, Arc<mesh::Posed>, std::sync::Weak<mesh::Model>)>>,
+    #[allow(clippy::type_complexity)]
+    made: Mutex<Vec<(u64, Option<Arc<Buf>>, Option<Arc<mesh::Model>>)>>,
     pads: Mutex<HashMap<(usize, usize), (std::sync::Weak<Buf>, Arc<Buf>)>>,
     pub limit: usize,
 }
 impl Default for ContentCache {
     fn default() -> Self {
-        ContentCache { m: Mutex::default(), mips: Mutex::default(), flows: Default::default(), poses: Mutex::default(), pads: Mutex::default(), limit: 768 << 20 }
+        ContentCache { m: Mutex::default(), mips: Mutex::default(), flows: Default::default(), poses: Mutex::default(), pads: Mutex::default(), made: Mutex::default(), limit: 768 << 20 }
     }
 }
 impl ContentCache {
@@ -102,6 +105,7 @@ impl ContentCache {
         self.flows.clear();
         self.poses.lock().unwrap().clear();
         self.pads.lock().unwrap().clear();
+        self.made.lock().unwrap().clear();
     }
     /// Pose model pada waktu tertentu; beberapa pose terakhir disimpan.
     fn pose(&self, m: &Arc<mesh::Model>, t: f64) -> Arc<mesh::Posed> {
@@ -405,7 +409,7 @@ impl<'r> Renderer<'r> {
         }
         b
     }
-    fn params<'a>(&self, c: &'a Comp, l: &'a Layer, g: &'a Group, t: f64) -> Params<'a>
+    pub fn params<'a>(&self, c: &'a Comp, l: &'a Layer, g: &'a Group, t: f64) -> Params<'a>
     where
         'r: 'a,
     {
@@ -659,7 +663,7 @@ impl<'r> Renderer<'r> {
     }
     /// Layer yang sudah ditransformasi ke ruang kanvas, terpotong ke batas kanvas.
     fn placed(&self, c: &Comp, l: &Layer, t: f64, s: f32, sc: &Scene, depth: u32, size: (usize, usize)) -> Option<Buf> {
-        if let Some((_, m)) = self.model_of(l) {
+        if let Some(m) = self.model_of(c, l, t, s, depth) {
             return Some(self.model_layer(c, l, &m, t, s, sc, size)?.0);
         }
         Some(self.plan(c, l, t, s, sc, size, |k| self.layer_content(c, l, t, k, depth, None))?.raster())

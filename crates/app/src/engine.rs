@@ -164,13 +164,14 @@ impl Engine {
                 ctx.request_repaint();
                 continue;
             }
+            let faults = bm_render::fx::FAULTS.load(Relaxed);
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let rn = Renderer::new(&r.proj, &self.media, &self.content).with_gpu();
                 let fps = r.proj.comp(k.comp).map_or(25., |c| c.fps);
                 let (w, h, d) = rn.frame_rgba8(k.comp, k.frame as f64 / fps, k.res as f32 / 1000., false, true);
                 let img = egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) };
                 // Frame yang cepat dirender tidak perlu disimpan.
-                if let Some(dk) = dk.filter(|_| t0.elapsed().as_millis() > 25 && self.media.errors.lock().unwrap().is_empty()) {
+                if let Some(dk) = dk.filter(|_| t0.elapsed().as_millis() > 25 && faults == bm_render::fx::FAULTS.load(Relaxed) && self.media.errors.lock().unwrap().is_empty()) {
                     let _ = tx.try_send((dk, k, w, h, d));
                 }
                 img

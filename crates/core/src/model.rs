@@ -217,6 +217,8 @@ pub enum LayerKind {
     Null,
     Camera,
     Light,
+    /// Bentuk dasar 3D.
+    Mesh,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,8 +284,9 @@ impl Layer {
         match kind {
             LayerKind::Item(_) => { add("remap"); add("audio"); }
             LayerKind::Solid => add("source"),
-            LayerKind::Shape => add("contents"),
-            LayerKind::Text => { add("text"); add("animators"); }
+            LayerKind::Shape => { add("contents"); add("geometry"); }
+            LayerKind::Text => { add("text"); add("animators"); add("geometry"); }
+            LayerKind::Mesh => add("mesh"),
             LayerKind::Camera => add("camera"),
             LayerKind::Light => add("light"),
             LayerKind::Null => {}
@@ -296,13 +299,14 @@ impl Layer {
         if !matches!(kind, LayerKind::Camera | LayerKind::Light | LayerKind::Null) {
             add("material");
         }
-        let color = match kind { LayerKind::Item(_) => 1, LayerKind::Solid => 2, LayerKind::Shape => 3, LayerKind::Text => 4, LayerKind::Null => 5, LayerKind::Camera => 6, LayerKind::Light => 7 };
+        let color = match kind { LayerKind::Item(_) => 1, LayerKind::Solid => 2, LayerKind::Shape => 3, LayerKind::Text => 4, LayerKind::Null => 5, LayerKind::Camera => 6, LayerKind::Light => 7, LayerKind::Mesh => 3 };
         let mut l = Layer {
             id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false,
             lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, frame_blend: FrameBlend::Off, blend: Blend::Normal,
             matte: None, parent: None, color, markers: vec![], root,
         };
         l.tr_mut("position").value = Value::V3([c[0], c[1], 0.]);
+        l.three_d = l.kind == LayerKind::Mesh;
         l
     }
     pub fn transform(&self) -> &Group {
@@ -440,8 +444,8 @@ pub struct Item {
     pub kind: ItemKind,
 }
 
-/// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah, dan model 3D.
-pub const FORMAT: u32 = 3;
+/// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah, dan model 3D. 4 = bentuk dan teks 3D.
+pub const FORMAT: u32 = 4;
 
 /// Proyek. Item dibungkus `Arc` sehingga snapshot undo dan thread render murah.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -492,6 +496,7 @@ impl Project {
             LayerKind::Item(i) => self.item_size(*i).map_or([100.; 2], |s| s.0),
             LayerKind::Solid => l.root.child("source").and_then(|g| g.prop("size")).map_or([100.; 2], |p| p.value.v2()),
             LayerKind::Null => [100.; 2],
+            LayerKind::Mesh => l.root.child("mesh").and_then(|g| g.prop("size")).map_or([100.; 2], |p| { let v = p.value.v3(); [v[0], v[1]] }),
             _ => [comp.w as f64, comp.h as f64],
         }
     }
@@ -517,6 +522,7 @@ impl Project {
                 for l in &mut c.layers {
                     reserve(l.id);
                     let s = match l.kind { LayerKind::Item(i) => sizes.iter().find(|s| s.0 == i).map_or(cs, |s| s.1), _ => cs };
+                    if matches!(l.kind, LayerKind::Shape | LayerKind::Text) && l.root.child("geometry").is_none() { l.root.items.push(Node::Group(new_group("geometry", s))) }
                     migrate(&mut l.root, s);
                     reserve(l.root.max_id());
                 }
