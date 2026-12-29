@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Catatan rilis versi ini harus ada di CHANGELOG
+        run: python3 installer/catatan.py "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev ffmpeg
       - uses: actions/cache@v4
         with:

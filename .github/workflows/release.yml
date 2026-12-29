@@ -5,6 +5,22 @@ on:
 permissions:
   contents: write
 jobs:
+  # Isi catatan diambil dari CHANGELOG.md, jadi halaman rilis cukup diterbitkan kosong.
+  # Catatan yang ditulis sendiri tidak ditimpa.
+  catatan:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          if [ -n "$(gh release view "$TAG" --json body --jq '.body' | tr -d '[:space:]')" ]; then
+            echo "Catatan sudah diisi, dibiarkan"
+            exit 0
+          fi
+          python3 installer/catatan.py "${TAG#v}" > catatan.md
+          gh release edit "$TAG" --notes-file catatan.md
   windows:
     runs-on: windows-latest
     env:
