@@ -72,6 +72,7 @@ fn fonts(p: &Project) -> Vec<String> {
 }
 /// Berkas `.gltf` membawa tekstur dan data di sampingnya; hanya bentuk satu berkas yang bisa dikemas.
 fn packable(f: &Footage) -> Result<(), String> {
+    if f.kind == FootageKind::Model && f.path.to_lowercase().ends_with(".obj") { return Err("Model .obj membawa bahan dan tekstur di berkas terpisah. Simpan sebagai .glb dulu supaya bisa ikut dikemas.".into()) }
     if f.kind == FootageKind::Model && f.path.to_lowercase().ends_with(".gltf") { return Err("Model .gltf terdiri dari banyak berkas. Simpan sebagai .glb dulu supaya bisa ikut dikemas.".into()) }
     Ok(())
 }

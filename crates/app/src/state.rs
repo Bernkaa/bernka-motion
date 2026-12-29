@@ -194,6 +194,7 @@ pub struct App {
     pub audio_key: Option<(u64, u64)>,
     pub prefs: Prefs,
     pub dialog: Option<Dialog>,
+    pub designer: Option<crate::designer::Designer>,
     pub toast: Option<(String, bool, f64)>,
     /// Pemberitahuan ini menawarkan tombol Urungkan.
     pub toast_undo: bool,
@@ -237,7 +238,7 @@ impl App {
         let mut a = App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
-            audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
+            audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         a.find_plugins();

@@ -51,7 +51,14 @@ impl App {
         let (t, ids) = (self.time, self.sel.clone());
         let p = self.proj.clone();
         let Some((c, l)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| ids.first().and_then(|i| c.layer(*i)).map(|l| (c, l))) else { return self.err("Pilih satu layer dulu") };
-        let q = Preset::capture(l, name, t, p.layer_size(c, l), what);
+        let z = p.layer_size(c, l);
+        self.store_at(l, name, t, z, what);
+    }
+    pub fn store_preset(&mut self, l: &Layer, name: &str, size: [f64; 2], what: Parts) {
+        self.store_at(l, name, self.time, size, what)
+    }
+    fn store_at(&mut self, l: &Layer, name: &str, t: f64, size: [f64; 2], what: Parts) {
+        let q = Preset::capture(l, name, t, size, what);
         let d = preset_dir();
         let f = free_name(&d, name, EXT);
         match std::fs::create_dir_all(&d).and_then(|_| write_atomic(&f, &q.to_json())) {

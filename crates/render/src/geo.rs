@@ -353,3 +353,19 @@ pub fn deform(m: &crate::mesh::Posed, p: &Params) -> crate::mesh::Posed {
     };
     m.bent(&f, &shift, r * 1e-3 + 0.01)
 }
+
+/// Pindahkan, putar, dan skalakan satu bagian model di sekitar titik tengahnya.
+pub fn part(m: &crate::mesh::Posed, p: &Params) -> crate::mesh::Posed {
+    use rayon::prelude::*;
+    let id = p.i("part").max(1) as u32;
+    let (a, b) = m.tris.iter().filter(|t| t.part == id).flat_map(|t| t.p).fold((Vec3::MAX, Vec3::MIN), |r, p| (r.0.min(p), r.1.max(p)));
+    if a.x > b.x { return m.many(&[glam::Affine3A::IDENTITY]) }
+    let v = |k: &str| Vec3::from(p.get(k).v3().map(|v| v as f32));
+    let c = (a + b) / 2. + v("pivot");
+    let q = Quat::from_rotation_x(p.f("rotation_x").to_radians()) * Quat::from_rotation_y(p.f("rotation_y").to_radians()) * Quat::from_rotation_z(p.f("rotation_z").to_radians());
+    let s = p.f("scale").max(0.) / 100.;
+    let x = glam::Affine3A::from_scale_rotation_translation(Vec3::splat(s.max(1e-4)), q, c + v("position")) * glam::Affine3A::from_translation(-c);
+    let hide = p.b("hide") || s <= 0.;
+    let tris: Vec<_> = m.tris.par_iter().filter(|t| !(hide && t.part == id)).map(|t| if t.part == id { crate::mesh::Tri { p: t.p.map(|p| x.transform_point3(p)), n: t.n.map(|n| x.transform_vector3(n).normalize_or(n)), ..*t } } else { *t }).collect();
+    crate::mesh::Posed::new(tris)
+}

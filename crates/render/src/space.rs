@@ -11,18 +11,18 @@ use std::sync::Arc;
 /// Layer yang menghalangi cahaya.
 pub(crate) struct Caster {
     id: u64,
-    inv: DMat4,
+    pub inv: DMat4,
     /// Piksel layer per satuan dunia.
-    k: f64,
-    opacity: f32,
+    pub k: f64,
+    pub opacity: f32,
     trans: f32,
-    kind: Shape,
+    pub kind: Shape,
 }
-enum Shape {
+pub(crate) enum Shape {
     Plane(Vec<Arc<Buf>>),
     Mesh(Arc<Posed>),
 }
-pub(crate) struct Casters(Vec<Caster>);
+pub(crate) struct Casters(pub Vec<Caster>);
 impl Casters {
     /// Bagian cahaya (per warna) yang sampai ke titik `p` milik layer `me`.
     pub fn visible(&self, l: &Light, p: DVec3, n: DVec3, me: u64) -> [f32; 3] {
@@ -197,7 +197,7 @@ impl<'r> Renderer<'r> {
     /// Pose model setelah 3D Deform dan 3D Replicator.
     fn posed(&self, c: &Comp, l: &Layer, m: &Arc<Model>, t: f64) -> Arc<Posed> {
         let mut o = self.cache.pose(m, self.source_time(c, l, t));
-        for g in l.effects().filter(|e| l.fx_on && e.enabled && matches!(e.kind.as_str(), "fx.deform" | "fx.replicate")) {
+        for g in l.effects().filter(|e| l.fx_on && e.enabled && matches!(e.kind.as_str(), "fx.deform" | "fx.replicate" | "fx.part")) {
             let mut h = crate::Hasher(l.id);
             let known = self.hash_group(c, l, g, t, &mut h).is_some();
             if known {
@@ -207,7 +207,7 @@ impl<'r> Renderer<'r> {
                 }
             }
             let p = self.params(c, l, g, t);
-            let r = Arc::new(if g.kind == "fx.deform" { crate::geo::deform(&o, &p) } else { crate::geo::replicate(&o, &p) });
+            let r = Arc::new(match g.kind.as_str() { "fx.deform" => crate::geo::deform(&o, &p), "fx.part" => crate::geo::part(&o, &p), _ => crate::geo::replicate(&o, &p) });
             if known {
                 let mut v = self.cache.copies.lock().unwrap();
                 if v.len() >= 8 { v.remove(0); }
@@ -400,13 +400,24 @@ impl<'r> Renderer<'r> {
             }
         }
         let env = self.environ(c, l, t, s);
+        let ao = self.fx3d(c, l, "fx.ao", t).last().map(|p| Ao { amount: p.f("amount") / 100., radius: p.f("radius").max(1.), n: p.i("samples").clamp(4, 64) }).filter(|a| a.amount > 0.);
         let k = 1. / ts.len() as f32;
         let mut out: Option<(Buf, Vec<f32>)> = None;
         for tt in &ts {
             let pose = self.posed(c, l, m, *tt);
             let mx = layer_matrix(self.proj, c, l, *tt);
             let cam = if ts.len() > 1 { camera_view(self.proj, c, *tt) } else { sc.cam };
-            let Some((b, z)) = raster(m, &pose, mx, &cam, s, (cw, ch), &|p, n, v, q| shade_px(q, p, n, v, if lit { sc } else { &NONE }, shade.then_some(l.id), env.as_ref())) else { continue };
+            #[cfg(feature = "gpu")]
+            let on_gpu = |v: &[Vis], r: [i32; 4]| {
+                let g = self.gpu.filter(|_| crate::gpu::benda::inside())?;
+                let cast = if lit && shade { sc.cast.as_ref().map_or(&[][..], |c| &c.0) } else { &[] };
+                g.solid(&crate::gpu::benda::Job { m, pose: &pose, mx, cam: &cam, s, lights: if lit { &sc.lights } else { &[] }, casters: cast, env: env.as_ref(), ao }, v, r)
+            };
+            #[cfg(feature = "gpu")]
+            let job: Option<&GpuShade> = Some(&on_gpu);
+            #[cfg(not(feature = "gpu"))]
+            let job: Option<&GpuShade> = None;
+            let Some((b, z)) = raster(m, &pose, mx, &cam, s, (cw, ch), &|p, n, v, q| shade_px(q, p, n, v, if lit { sc } else { &NONE }, shade.then_some(l.id), env.as_ref()), ao, job) else { continue };
             if ts.len() == 1 {
                 out = Some((b, z));
                 break;
@@ -470,10 +481,14 @@ fn shade_px(q: &Surf, p: DVec3, n: Vec3, v: Vec3, sc: &Scene, me: Option<u64>, e
     o + mesh::indirect(q, v, env) * (amb + if env.is_some() { 1. } else { 0.12 })
 }
 
-const SS: usize = 2;
+pub(crate) const SS: usize = 2;
+/// Segitiga terdekat per sampel: (1/jarak, indeks).
+pub(crate) type Vis = [(f32, u32); SS * SS];
+/// Pewarnaan di GPU: menerima segitiga yang terlihat dan kotaknya di layar; `None` = kerjakan di CPU.
+pub(crate) type GpuShade<'a> = dyn Fn(&[Vis], [i32; 4]) -> Option<Vec<Px>> + 'a;
 /// Raster model ke piksel layar. Hasil: warna premultiplied dan kedalaman per piksel.
 #[allow(clippy::type_complexity)]
-fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch): (usize, usize), light: &(dyn Fn(DVec3, Vec3, Vec3, &Surf) -> Vec3 + Sync)) -> Option<(Buf, Vec<f32>)> {
+fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch): (usize, usize), light: &(dyn Fn(DVec3, Vec3, Vec3, &Surf) -> Vec3 + Sync), ao: Option<Ao>, gpu: Option<&GpuShade>) -> Option<(Buf, Vec<f32>)> {
     let mv = (cam.view * mx).as_mat4();
     let (zf, cx, cy) = (cam.zoom as f32 * s, cam.center[0] as f32 * s, cam.center[1] as f32 * s);
     const NEAR: f32 = 1.;
@@ -533,8 +548,8 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
     let inv = mv.inverse();
     let nrm = { let k = Mat3::from_mat4(mx.as_mat4()).inverse().transpose(); if k.is_finite() { k } else { Mat3::IDENTITY } };
     let eye = cam.pos;
-    // Warna satu titik: sinar kamera dipotongkan ke bidang segitiganya.
-    let shade = |id: u32, x: f32, y: f32| -> Option<(Vec3, f32, f32)> {
+    // Titik pada segitiga yang terlihat di (x, y): posisi, koordinat barisentris, jarak dari kamera.
+    let point = |id: u32, x: f32, y: f32| -> Option<(Vec3, Vec3, f32)> {
         let t = &pose.tris[id as usize];
         let (o, d) = (inv.transform_point3(Vec3::ZERO), inv.transform_vector3(Vec3::new((x - cx) / zf, (y - cy) / zf, 1.)));
         let (e1, e2) = (t.p[1] - t.p[0], t.p[2] - t.p[0]);
@@ -552,16 +567,24 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
         let f = (b1 + b2).max(1.);
         let b = Vec3::new(1. - (b1 + b2) / f, b1 / f, b2 / f);
         let pl = t.p[0] * b.x + t.p[1] * b.y + t.p[2] * b.z;
-        let vz = mv.transform_point3(pl).z.max(1e-3);
+        Some((pl, b, mv.transform_point3(pl).z.max(1e-3)))
+    };
+    // Warna satu titik. `ao` = bagian cahaya sekeliling yang sampai.
+    let shade = |id: u32, x: f32, y: f32, ao: f32| -> Option<(Vec3, f32, f32)> {
+        let (pl, b, vz) = point(id, x, y)?;
+        let t = &pose.tris[id as usize];
+        let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]);
+        let d = inv.transform_vector3(Vec3::new((x - cx) / zf, (y - cy) / zf, 1.));
         let pw = mx.transform_point3(pl.as_dvec3());
         let v = (eye - pw).normalize_or_zero().as_vec3();
         // Texel per piksel menentukan tingkat resolusi tekstur.
         let uva = (t.uv[1] - t.uv[0]).perp_dot(t.uv[2] - t.uv[0]).abs();
         let sa = n.length() * (zf / vz).powi(2) * mv.x_axis.truncate().length_squared() * (n.normalize().dot(d.normalize_or_zero())).abs().max(0.15);
-        let q = m.surface(t, b, &nrm, v, |x: &Texture| (uva * (x.mips[0].0 * x.mips[0].1) as f32 / sa.max(1e-6)).sqrt());
+        let mut q = m.surface(t, b, &nrm, v, |x: &Texture| (uva * (x.mips[0].0 * x.mips[0].1) as f32 / sa.max(1e-6)).sqrt());
         if q.alpha <= 0. {
             return None;
         }
+        q.ao *= ao;
         let c = light(pw, q.n, v, &q);
         Some((Vec3::from_array(c.to_array().map(|v| mesh::srgb(v.clamp(0., 1.)))), q.alpha, vz))
     };
@@ -588,49 +611,65 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
             }
         }
     };
-    out.px.par_chunks_mut(w * STRIP).zip(zs.par_chunks_mut(w * STRIP)).enumerate().for_each(|(k, (row, zr))| {
+    // Langkah 1: segitiga mana yang terlihat di tiap sampel.
+    let mut vis: Vec<[(f32, u32); SS * SS]> = vec![[(0., u32::MAX); SS * SS]; w * h];
+    vis.par_chunks_mut(w * STRIP).enumerate().for_each(|(k, row)| {
         let (ya, n) = (k * STRIP, row.len() / w);
-        let mut vis = vec![(0f32, u32::MAX); w * SS * n * SS];
         for t in &solid[k] {
             let id = t[3].x.to_bits();
             let cut = m.mats[pose.tris[id as usize].mat as usize].alpha == 1;
             cover(t, ya, n, &mut |x, y, iz| {
-                let v = &mut vis[(y - ya * SS) * w * SS + x];
+                let v = &mut row[(y / SS - ya) * w + x / SS][y % SS * SS + x % SS];
                 if iz > v.0 {
                     // Bahan bercutout diperiksa per sampel supaya tepi daun tetap tajam.
-                    if cut && shade(id, x0 as f32 + (x as f32 + 0.5) / SS as f32, y0 as f32 + (y as f32 + 0.5) / SS as f32).is_none() { return }
+                    if cut && shade(id, x0 as f32 + (x as f32 + 0.5) / SS as f32, y0 as f32 + (y as f32 + 0.5) / SS as f32, 1.).is_none() { return }
                     *v = (iz, id);
                 }
             });
         }
-        for y in 0..n {
-            for x in 0..w {
-                let (mut c, mut near, mut done): (Px, f32, [(u32, Option<(Vec3, f32, f32)>); 4]) = ([0.; 4], 0., [(u32::MAX, None); 4]);
-                for i in 0..SS * SS {
-                    let v = vis[(y * SS + i / SS) * w * SS + x * SS + i % SS];
-                    if v.1 == u32::MAX { continue }
-                    near = near.max(v.0);
-                    let hit = done[..i].iter().find(|d| d.0 == v.1).map(|d| d.1);
-                    let r = hit.unwrap_or_else(|| shade(v.1, (x0 as usize + x) as f32 + 0.5, (y0 as usize + y + ya) as f32 + 0.5));
-                    done[i] = (v.1, r);
-                    if let Some((q, _, _)) = r { let k = 1. / (SS * SS) as f32; c = [c[0] + q.x * k, c[1] + q.y * k, c[2] + q.z * k, c[3] + k] }
-                }
-                row[y * w + x] = c;
-                if near > 0. { zr[y * w + x] = 1. / near }
+    });
+    let at = |i: usize| ((x0 as usize + i % w) as f32 + 0.5, (y0 as usize + i / w) as f32 + 0.5);
+    let has_cut = m.mats.iter().any(|m| m.alpha == 1);
+    let done = gpu.filter(|_| !has_cut).and_then(|g| g(&vis, [x0, y0, w as i32, h as i32]));
+    if let Some(px) = done {
+        out.px = px;
+    } else {
+        #[cfg(feature = "gpu")]
+        let t0 = std::time::Instant::now();
+        // Langkah 2: celah dan sudut yang sulit dijangkau cahaya sekeliling.
+        let ao = ao.map(|a| occlusion(&vis, w, &a, pose, &|id, i| { let (x, y) = at(i); let (p, b, z) = point(id, x, y)?; let t = &pose.tris[id as usize]; Some((p, (t.n[0] * b.x + t.n[1] * b.y + t.n[2] * b.z).normalize_or_zero(), z)) }, zf * mv.x_axis.truncate().length(), inv.transform_point3(Vec3::ZERO)));
+        // Langkah 3: warna.
+        out.px.par_iter_mut().enumerate().for_each(|(i, o)| {
+            let (mut c, mut done): (Px, [(u32, Option<(Vec3, f32, f32)>); SS * SS]) = ([0.; 4], [(u32::MAX, None); SS * SS]);
+            let (x, y) = at(i);
+            for (j, v) in vis[i].iter().enumerate() {
+                if v.1 == u32::MAX { continue }
+                let r = done[..j].iter().find(|d| d.0 == v.1).map(|d| d.1).unwrap_or_else(|| shade(v.1, x, y, ao.as_ref().map_or(1., |a| a[i])));
+                done[j] = (v.1, r);
+                if let Some((q, _, _)) = r { let k = 1. / (SS * SS) as f32; c = [c[0] + q.x * k, c[1] + q.y * k, c[2] + q.z * k, c[3] + k] }
             }
-        }
+            *o = c;
+        });
+        #[cfg(feature = "gpu")]
+        crate::gpu::benda::judge(t0.elapsed());
+    }
+    zs.par_iter_mut().zip(&vis).for_each(|(z, v)| { let near = v.iter().fold(0f32, |a, v| a.max(v.0)); if near > 0. { *z = 1. / near } });
+    // Langkah 4: yang tembus, dari belakang.
+    out.px.par_chunks_mut(w * STRIP).zip(zs.par_chunks_mut(w * STRIP)).enumerate().filter(|(k, _)| !clear[*k].is_empty()).for_each(|(k, (row, zr))| {
+        let (ya, n) = (k * STRIP, row.len() / w);
         for t in &clear[k] {
             let id = t[3].x.to_bits();
-            let mut hits: std::collections::HashMap<usize, (u8, f32)> = Default::default();
+            let mut hits: std::collections::BTreeMap<usize, (u8, f32)> = Default::default();
             cover(t, ya, n, &mut |x, y, iz| {
-                if iz > vis[(y - ya * SS) * w * SS + x].0 {
+                if iz > vis[y / SS * w + x / SS][y % SS * SS + x % SS].0 {
                     let e = hits.entry((y / SS - ya) * w + x / SS).or_default();
                     e.0 += 1;
                     e.1 = e.1.max(iz);
                 }
             });
             for (i, (cnt, iz)) in hits {
-                let Some((q, a, _)) = shade(id, (x0 as usize + i % w) as f32 + 0.5, (y0 as usize + i / w + ya) as f32 + 0.5) else { continue };
+                let (x, y) = at(ya * w + i);
+                let Some((q, a, _)) = shade(id, x, y, 1.) else { continue };
                 let a = a * cnt as f32 / (SS * SS) as f32;
                 row[i] = over([q.x * a, q.y * a, q.z * a, a], row[i]);
                 zr[i] = zr[i].min(1. / iz);
@@ -638,4 +677,46 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
         }
     });
     Some((out, zs))
+}
+/// Pengaturan ambient occlusion: kuat, jangkauan dalam piksel layer, jumlah sinar.
+#[derive(Clone, Copy)]
+pub(crate) struct Ao {
+    pub amount: f32,
+    pub radius: f32,
+    pub n: usize,
+}
+/// Sinar pendek ke segala arah di atas permukaan. Polanya berulang tiap 4x4 piksel, lalu diratakan
+/// pada jendela seukuran pola, jadi hasilnya halus tanpa bintik. Rumusnya sama dengan kernel GPU.
+#[allow(clippy::type_complexity)]
+fn occlusion(vis: &[[(f32, u32); SS * SS]], w: usize, a: &Ao, pose: &Posed, at: &(dyn Fn(u32, usize) -> Option<(Vec3, Vec3, f32)> + Sync), px: f32, eye: Vec3) -> Vec<f32> {
+    let raw: Vec<(f32, f32, Vec3)> = vis.par_iter().enumerate().map(|(i, v)| {
+        let Some((p, mut n, z)) = v.iter().find(|v| v.1 != u32::MAX).and_then(|v| at(v.1, i)) else { return (1., f32::MAX, Vec3::ZERO) };
+        if n.dot(eye - p) < 0. { n = -n }
+        let k = (i % w % 4 + i / w % 4 * 4) * 7 % 16;
+        let (t, b) = n.any_orthonormal_pair();
+        let o = p + n * (z / px + 0.05);
+        let mut hit = 0;
+        for j in 0..a.n {
+            let r2 = (j as f32 + (k as f32 + 0.5) / 16.) / a.n as f32;
+            let (sn, cs) = (k as f32 * 0.392_699_1 + j as f32 * 2.399_963).sin_cos();
+            let l = a.radius * (0.2 + 0.8 * ((j * 5 + k * 3) % 16) as f32 / 15.);
+            let d = (t * cs + b * sn) * r2.sqrt() + n * (1. - r2).max(0.0025).sqrt();
+            hit += pose.bvh.hit(&pose.tris, o, d * l, 1e-4, 1.) as usize;
+        }
+        (hit as f32 / a.n as f32, z, n)
+    }).collect();
+    let h = raw.len() / w.max(1);
+    (0..raw.len()).into_par_iter().map(|i| {
+        let (x, y) = ((i % w) as i32, (i / w) as i32);
+        let (_, z, n) = raw[i];
+        if z == f32::MAX { return 1. }
+        let (mut s, mut k) = (0., 0.);
+        for dy in -2..2 { for dx in -2..2 {
+            let (u, v) = (x + dx, y + dy);
+            if u < 0 || v < 0 || u >= w as i32 || v >= h as i32 { continue }
+            let q = raw[v as usize * w + u as usize];
+            if (q.1 - z).abs() < z * 0.02 && q.2.dot(n) > 0.8 { s += q.0; k += 1. }
+        } }
+        (1. - a.amount * s / f32::max(k, 1.)).max(0.)
+    }).collect()
 }

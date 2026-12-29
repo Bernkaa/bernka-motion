@@ -109,6 +109,8 @@ pub struct Tri {
     pub n: [Vec3; 3],
     pub uv: [Vec2; 3],
     pub mat: u32,
+    /// Nomor bagian model, mulai 1.
+    pub part: u32,
 }
 pub struct Posed {
     pub tris: Vec<Tri>,
@@ -118,6 +120,10 @@ pub struct Posed {
 pub const SIZE: f32 = 600.;
 
 impl Model {
+    /// Banyaknya bagian yang bisa digerakkan sendiri.
+    pub fn parts(&self) -> usize {
+        self.nodes.iter().filter(|n| !n.prims.is_empty()).count()
+    }
     pub fn scale(&self) -> f32 {
         let d = self.max - self.min;
         if self.raw { return 1. }
@@ -161,7 +167,9 @@ impl Model {
     fn triangles(&self, t: f32) -> Vec<Tri> {
         let m = self.matrices(t);
         let mut out = vec![];
+        let mut part = 0;
         for (i, n) in self.nodes.iter().enumerate() {
+            part += !n.prims.is_empty() as u32;
             for p in n.prims.iter().filter_map(|p| self.prims.get(*p)) {
                 let skin = n.skin.and_then(|s| self.skins.get(s));
                 let js: Vec<Mat4> = skin.map_or(vec![], |s| s.joints.iter().zip(&s.inv).map(|(j, i)| m.get(*j).copied().unwrap_or_default() * *i).collect());
@@ -180,7 +188,7 @@ impl Model {
                     let mut t = t.map(|i| i as usize);
                     if t.iter().any(|i| *i >= v.len()) { continue }
                     if flip { t.swap(1, 2) }
-                    out.push(Tri { p: t.map(|i| v[i].0), n: t.map(|i| v[i].1), uv: t.map(|i| p.verts[i].uv), mat: p.mat as u32 });
+                    out.push(Tri { p: t.map(|i| v[i].0), n: t.map(|i| v[i].1), uv: t.map(|i| p.verts[i].uv), mat: p.mat as u32, part });
                 }
             }
         }
@@ -217,6 +225,10 @@ impl Model {
 }
 
 impl Posed {
+    pub fn new(tris: Vec<Tri>) -> Posed {
+        let bvh = Bvh::new(&tris);
+        Posed { tris, bvh }
+    }
     pub fn bounds(&self) -> (Vec3, Vec3) {
         self.tris.iter().flat_map(|t| t.p).fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(p), b.max(p)))
     }
@@ -236,7 +248,7 @@ impl Posed {
                 type C = (Vec3, Vec3, Vec2);
                 let q: [C; 3] = std::array::from_fn(|i| (t.p[i], t.n[i], t.uv[i]));
                 let m: [C; 3] = std::array::from_fn(|i| { let (a, b) = (q[i], q[(i + 1) % 3]); ((a.0 + b.0) / 2., (a.1 + b.1).normalize_or(a.1), (a.2 + b.2) / 2.) });
-                let mut put = |a: C, b: C, c: C| o.push(Tri { p: [a.0, b.0, c.0], n: [a.1, b.1, c.1], uv: [a.2, b.2, c.2], mat: t.mat });
+                let mut put = |a: C, b: C, c: C| o.push(Tri { p: [a.0, b.0, c.0], n: [a.1, b.1, c.1], uv: [a.2, b.2, c.2], mat: t.mat, part: t.part });
                 match n {
                     3 => { put(q[0], m[0], m[2]); put(m[0], q[1], m[1]); put(m[2], m[1], q[2]); put(m[0], m[1], m[2]) }
                     2 => { let k = long.iter().position(|l| !l).unwrap(); let (a, b, c) = (k, (k + 1) % 3, (k + 2) % 3); put(q[a], q[b], m[b]); put(q[a], m[b], m[c]); put(m[c], m[b], q[c]) }
@@ -319,6 +331,33 @@ impl Bvh {
             todo.extend([l, l + 1]);
         }
         b
+    }
+    /// Pohon dalam urutan kunjungan tanpa tumpukan: (batas, simpul berikut bila meleset, daun) dan urutan segitiga.
+    /// Daun ditulis `awal * 8 + jumlah`; cabang -1.
+    #[allow(clippy::type_complexity)]
+    pub fn flat(&self) -> (Vec<(Vec3, Vec3, f32, f32)>, &[u32]) {
+        let mut out = Vec::with_capacity(self.n.len());
+        // (simpul, tujuan bila meleset). Anak kanan diisi setelah ukuran anak kiri diketahui.
+        let mut size = vec![1usize; self.n.len()];
+        for i in (0..self.n.len()).rev() { if self.n[i].c == 0 { let l = self.n[i].a as usize; size[i] = 1 + size[l] + size[l + 1] } }
+        let mut st = if self.n.is_empty() { vec![] } else { vec![(0usize, -1i64)] };
+        while let Some((i, miss)) = st.pop() {
+            let n = &self.n[i];
+            let at = out.len();
+            out.push((n.lo, n.hi, miss as f32, if n.c == 0 { -1. } else { (n.a * 8 + n.c) as f32 }));
+            if n.c == 0 {
+                let l = n.a as usize;
+                st.push((l + 1, miss));
+                st.push((l, (at + 1 + size[l]) as i64));
+            }
+        }
+        (out, &self.ix)
+    }
+    /// Letak tiap segitiga di urutan pohon.
+    pub fn rank(&self) -> Vec<u32> {
+        let mut r = vec![0; self.ix.len()];
+        for (k, i) in self.ix.iter().enumerate() { r[*i as usize] = k as u32 }
+        r
     }
     /// Apakah ada segitiga pada `o + d*s` dengan `s` di antara `lo` dan `hi`.
     pub fn hit(&self, t: &[Tri], o: Vec3, d: Vec3, lo: f32, hi: f32) -> bool {
@@ -437,6 +476,9 @@ pub struct Env {
     blur: f32,
 }
 impl Env {
+    pub fn parts(&self) -> (&[crate::Buf], f32, f32, f32) {
+        (&self.mips, self.rot, self.k, self.blur)
+    }
     pub fn new(b: &crate::Buf, rot: f32, k: f32, blur: f32) -> Env {
         let mut q = b.gen_size(512, 256);
         q.map(|x, y, _| { let c = b.sample_clamp((x as f32 + 0.5) * b.w as f32 / 512., (y as f32 + 0.5) * b.h as f32 / 256.); [lin(c[0]), lin(c[1]), lin(c[2]), 1.] });

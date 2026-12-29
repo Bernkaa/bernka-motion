@@ -218,3 +218,85 @@ fn twitch_can_follow_the_beat() {
     assert!(d(1.0) > 0.01 && d(3.0) > 0.01);
     assert!(d(0.5) == 0. && d(2.) == 0. && d(5.) == 0.);
 }
+#[test]
+fn matte_guides_the_motion_of_front_and_back() {
+    // Benda bergaris melaju cepat ke kiri di depan latar bertekstur yang bergerak ke kanan.
+    fn ball(t: f64, x: f32, y: f32) -> bool { (x - 250. + t as f32 * 300.).hypot(y - 90.) < 40. }
+    fn scene(t: f64, x: f32, y: f32) -> [f32; 4] {
+        if ball(t, x, y) { let u = x - 250. + t as f32 * 300.; let k = 0.5 + 0.4 * (u * 0.3).sin() * (y * 0.25).cos(); return [0.95 * k, 0.35, 0.1 + 0.3 * k, 1.] }
+        let u = x - t as f32 * 60.;
+        let v = |s: u32| 0.5 + 0.45 * bm_core::noise::noise3(u * 0.08, y * 0.08, 0., s) + 0.2 * bm_core::noise::noise3(u * 0.25, y * 0.25, 0., s + 9);
+        [v(1), v(2), v(3), 1.]
+    }
+    struct Two;
+    impl Media for Two {
+        fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>> {
+            let mut b = Buf::new(320, 180, 1.);
+            let t = (t * 25. + 1e-3).floor() / 25.;
+            let m = f.path == "m";
+            b.map(|x, y, _| if m { if ball(t, x as f32, y as f32) { [1.; 4] } else { [0.; 4] } } else { scene(t, x as f32, y as f32) });
+            Some(Arc::new(b))
+        }
+        fn audio(&self, _: &Footage) -> Option<Arc<Audio>> { None }
+    }
+    let mk = |guide: bool| {
+        let mut p = Project::default();
+        let mut add = |n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false }), None);
+        let (v, m) = (add("v"), add("m"));
+        let mut c = Comp::new(320, 180, 25., 8.);
+        let lay = |i: u64| { let mut l = Layer::new("L", LayerKind::Item(i), 8., S); l.tr_mut("anchor").value = Value::V3([160., 90., 0.]); l };
+        let (mut l, mut k) = (lay(v), lay(m));
+        k.visible = false;
+        put(&mut l, "fx.retimer", &[("speed", n(50.)), ("matte", n(if guide { k.id as f64 } else { 0. }))]);
+        c.layers = vec![l, k];
+        let id = p.add("c", ItemKind::Comp(c), None);
+        Renderer::new(&p, &Two, &ContentCache::default()).frame(id, 0.36, 1., true)
+    };
+    let mut want = Buf::new(320, 180, 1.);
+    want.map(|x, y, _| scene(4.5 / 25., x as f32, y as f32));
+    let (free, led) = (psnr(&mk(false), &want), psnr(&mk(true), &want));
+    println!("PSNR tanpa matte {free:.1} dengan matte {led:.1}");
+    assert!(led > free + 2. && led > 26., "{free} {led}");
+}
+#[test]
+fn parts_move_alone_and_corners_get_darker() {
+    let m = Clip(blank);
+    let mk = |set: &dyn Fn(&mut Layer)| {
+        let mut l = Layer::new("m", LayerKind::Mesh, 8., S);
+        l.three_d = true;
+        let g = l.root.child_mut("mesh").unwrap();
+        for (k, v) in [("size", Value::V3([40.; 3])), ("shape", n(1.)), ("color", Value::Color([1.; 4]))] { g.prop_mut(k).unwrap().value = v }
+        l.tr_mut("anchor").value = Value::V3([20., 20., 0.]);
+        l.tr_mut("position").value = Value::V3([160., 90., 0.]);
+        l.tr_mut("orientation").value = Value::V3([-30., 40., 0.]);
+        set(&mut l);
+        let (p, id) = wrap(vec![l]);
+        show(&p, id, &m, 0.)
+    };
+    let a = centre(&mk(&|_| ())).0;
+    let b = centre(&mk(&|l| put(l, "fx.part", &[("position", Value::V3([30., 0., 0.]))]))).0;
+    assert!(b[0] > a[0] + 15., "{a:?} {b:?}");
+    assert_eq!(centre(&mk(&|l| put(l, "fx.part", &[("hide", n(1.))]))).1, 0.);
+    // Kubus yang berdempetan saling menutupi cahaya sekeliling; yang sendirian tidak berubah.
+    let grid = |l: &mut Layer| put(l, "fx.replicate", &[("nx", n(3.)), ("ny", n(3.)), ("nz", n(2.)), ("spacing", Value::V3([44.; 3]))]);
+    let ao = |l: &mut Layer| put(l, "fx.ao", &[("radius", n(40.))]);
+    let one = centre(&mk(&|l| ao(l))).1 / centre(&mk(&|_| ())).1;
+    let many = centre(&mk(&|l| { grid(l); ao(l) })).1 / centre(&mk(&|l| grid(l))).1;
+    println!("AO sendiri {one:.3} berdempetan {many:.3}");
+    assert!(one > 0.985 && many < 0.97, "{one} {many}");
+}
+#[test]
+fn flare_elements_replace_the_preset_and_stack_equals_chain() {
+    let m = Clip(blank);
+    let mk = |f: &dyn Fn(&mut Layer)| { let mut l = solid([0.1, 0.12, 0.2, 1.]); f(&mut l); let (p, id) = wrap(vec![l]); show(&p, id, &m, 0.4) };
+    // Gaya bawaan yang diuraikan harus tampak sama persis.
+    for style in 0..10 {
+        let a = mk(&|l| put(l, "fx.flares", &[("style", n(style as f64))]));
+        let b = mk(&|l| { put(l, "fx.flares", &[("style", n(0.))]); l.root.child_mut("effects").unwrap().child_mut("fx.flares").unwrap().items.extend(bm_core::studio::flare(style)) });
+        assert_eq!(a.px, b.px, "gaya {style}");
+    }
+    let chain = |l: &mut Layer| { for g in bm_core::studio::recipe(1, S) { l.root.child_mut("effects").unwrap().items.push(g) } };
+    let stack = |mix: f64| move |l: &mut Layer| { put(l, "fx.stack", &[("mix", n(mix))]); l.root.child_mut("effects").unwrap().child_mut("fx.stack").unwrap().items.extend(bm_core::studio::recipe(1, S)) };
+    assert_eq!(mk(&chain).px, mk(&stack(100.)).px);
+    assert_eq!(mk(&|_| ()).px, mk(&stack(0.)).px);
+}

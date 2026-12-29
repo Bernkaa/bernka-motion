@@ -32,7 +32,7 @@ pub fn time_dependent(kind: &str) -> bool {
 
 /// Entri yang tidak mengubah gambar sendiri (Posterize Time ditangani renderer).
 pub fn inert(kind: &str) -> bool {
-    crate::fx2::is_audio(kind) || matches!(kind, "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point" | "fx.layerctl" | "fx.camtrack" | "fx.replicate" | "fx.deform" | "fx.environ")
+    crate::fx2::is_audio(kind) || matches!(kind, "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point" | "fx.layerctl" | "fx.camtrack" | "fx.replicate" | "fx.deform" | "fx.environ" | "fx.ao" | "fx.part")
 }
 
 const MAX_PAD: f32 = 1500.;

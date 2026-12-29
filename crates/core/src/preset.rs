@@ -34,6 +34,16 @@ pub struct Preset {
 fn personal(kind: &str) -> bool {
     matches!(kind, "fx.roto" | "fx.planar" | "fx.camtrack")
 }
+/// Kunjungi properti beserta jenis grup pemiliknya, termasuk elemen dan efek di dalam efek.
+fn each_in(g: &mut Group, f: &mut dyn FnMut(&str, &mut Prop)) {
+    let k = g.kind.clone();
+    for n in &mut g.items {
+        match n {
+            Node::Prop(p) => p.parts_mut().into_iter().for_each(|p| f(&k, p)),
+            Node::Group(g) => each_in(g, f),
+        }
+    }
+}
 fn times(p: &mut Prop, f: &mut dyn FnMut(&mut f64)) {
     p.keys.iter_mut().for_each(|k| f(&mut k.t));
     if let Some(s) = &mut p.split {
@@ -64,8 +74,7 @@ impl Preset {
         if first < f64::MAX { p.each(&mut |t| *t -= first) }
         // Rujukan ke layer lain tidak berlaku di proyek lain.
         for g in &mut p.effects {
-            let k = g.kind.clone();
-            g.visit_mut(&mut |q| if prop_spec(&k, &q.key).is_some_and(|s| s.kind == PKind::Layer) { q.value = Value::Num(0.); q.keys.clear(); });
+            each_in(g, &mut |k, q| if prop_spec(k, &q.key).is_some_and(|s| s.kind == PKind::Layer) { q.value = Value::Num(0.); q.keys.clear(); });
         }
         p
     }
@@ -82,9 +91,8 @@ impl Preset {
         let mut done = false;
         if let Some(e) = l.root.child_mut("effects").filter(|_| !c.effects.is_empty()) {
             for mut g in c.effects {
-                let kind = g.kind.clone();
                 // Titik relatif seperti pusat efek mengikuti ukuran layer baru.
-                g.visit_mut(&mut |p| if prop_spec(&kind, &p.key).is_some_and(|s| matches!(s.def, Def::Rel(..))) { map(p, &|v| { let q = v.v2(); Value::V2([q[0] * k[0], q[1] * k[1]]) }) });
+                each_in(&mut g, &mut |kind, p| if prop_spec(kind, &p.key).is_some_and(|s| matches!(s.def, Def::Rel(..))) { map(p, &|v| { let q = v.v2(); Value::V2([q[0] * k[0], q[1] * k[1]]) }) });
                 crate::registry::migrate(&mut g, size);
                 g.renew();
                 e.items.push(Node::Group(g));

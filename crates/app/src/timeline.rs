@@ -937,7 +937,7 @@ pub fn label(g: &Group, p: &Prop) -> &'static str {
     prop_spec(&g.kind, &p.key).map_or("?", |s| s.label)
 }
 pub fn removable(k: &str) -> bool {
-    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || (k.starts_with("shape.") && k != "shape.transform")
+    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || k.starts_with("flare.") || (k.starts_with("shape.") && k != "shape.transform")
 }
 /// Sembunyikan properti yang tidak berpengaruh pada layer 2D.
 pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
@@ -953,6 +953,8 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
         "mesh" => { let s = g.prop("shape").map_or(0., |p| p.value.num()); match p.key.as_str() { "tube" => s == 4., "round" => s == 1. || s == 2., "detail" => s != 6., _ => true } }
         "remap" => l.remap,
         "fx.camtrack" => false,
+        // Gaya bawaan tidak berlaku lagi setelah elemennya disusun sendiri.
+        "fx.flares" if p.key == "style" => !g.groups().any(|x| x.kind.starts_with("flare.")),
         "fx.planar" | "fx.roto" if p.key == "data" => false,
         "fx.planar" => { let m = g.prop("mode").map_or(0., |p| p.value.num()); match p.key.as_str() { "layer" | "opacity" | "blend" | "feather" => m == 1., "zoom" => m == 2., _ => true } }
         "pin" => { let s = g.prop("type").is_some_and(|p| p.value.num() > 0.5); match p.key.as_str() { "radius" => s, "position" => !s, _ => true } }

@@ -219,10 +219,14 @@ impl App {
             ui.label(RichText::new(if self.scanning { "Plugin sedang dicari...".into() } else { format!("Plugin {} tidak terpasang di komputer ini. Pengaturannya tetap tersimpan di proyek.", g.kind.trim_start_matches(bm_core::registry::PLUGIN)) }).color(ROSE));
             return;
         }
+        if crate::designer::designable(&g.kind) && ui.add_sized([ui.available_width(), 26.], egui::Button::new(format!("{}  Open Designer", ic::MAGIC_WAND))).clicked() { self.open_designer(l.id, g.uid) }
         self.prop_list(ui, p, c, l, g);
         ui.add_space(4.);
+        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.")) {
+            ui.horizontal(|ui| { ui.add_space(12.); ui.vertical(|ui| self.group_box(ui, p, c, l, x)) });
+        }
     }
-    fn prop_list(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
+    pub fn prop_list(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
         for q in g.items.iter().filter_map(|n| if let Node::Prop(q) = n { Some(q.parts()) } else { None }).flatten() {
             if !visible_prop(l, g, q) { continue }
             let tall = matches!(q.value, Value::Curve(_));
@@ -522,6 +526,7 @@ impl App {
         });
         self.group = last;
         self.left = LeftTab::Effects;
+        if let ("fx.stack", Some(g)) = (kind, last) { if let Some(l) = self.sel.last().copied() { self.open_designer(l, g) } }
     }
     pub fn layer_menu(&mut self, ui: &mut Ui) {
         if self.sel.is_empty() {

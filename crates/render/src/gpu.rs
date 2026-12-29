@@ -14,6 +14,8 @@ const LIB: &str = include_str!("gpu.wgsl");
 
 #[path = "gpu_kreatif.rs"]
 mod kreatif;
+#[path = "gpu_benda.rs"]
+pub(crate) mod benda;
 
 type Free = Mutex<HashMap<u64, Vec<wgpu::Buffer>>>;
 struct Mem {
@@ -75,6 +77,7 @@ pub struct Gpu {
     trace: bool,
     /// Satu frame dalam satu waktu: DirectX 12 bisa memutus perangkat bila pratinjau dan ekspor memakainya bersamaan.
     turn: Mutex<()>,
+    scenes: benda::Scenes,
 }
 
 /// 0 = otomatis, 1 = mati, 2 = paksa (termasuk adaptor perangkat lunak, untuk pengujian).
@@ -205,7 +208,7 @@ impl Gpu {
         let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[st(0, true), st(1, true), st(2, false), st(3, true), wgpu::BindGroupLayoutEntry { ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, ..st(4, true) }] });
         let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&layout], push_constant_ranges: &[] });
         let zero = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: 256, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
-        Ok(Gpu { dev, queue, layout, pl, pipes: Mutex::default(), enc: Mutex::default(), free: Arc::default(), up: Mutex::default(), cache: Mutex::default(), zero, limit: 1 << 30, name: format!("{} ({:?})", info.name, info.backend), dead, trace: std::env::var_os("BERNKA_GPU_JEJAK").is_some(), turn: Mutex::default() })
+        Ok(Gpu { dev, queue, layout, pl, pipes: Mutex::default(), enc: Mutex::default(), free: Arc::default(), up: Mutex::default(), cache: Mutex::default(), zero, limit: 1 << 30, name: format!("{} ({:?})", info.name, info.backend), dead, trace: std::env::var_os("BERNKA_GPU_JEJAK").is_some(), turn: Mutex::default(), scenes: Default::default() })
     }
     /// Matikan perangkat secara paksa, untuk menguji jalur cadangan.
     #[doc(hidden)]
@@ -216,6 +219,7 @@ impl Gpu {
     pub fn forget(&self) {
         self.up.lock().unwrap_or_else(|e| e.into_inner()).clear();
         *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
+        self.scenes.clear();
         self.free.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
     fn fits(&self, w: usize, h: usize) -> bool {
@@ -495,6 +499,7 @@ impl<'r> Renderer<'r> {
         if g.dead.load(Relaxed) {
             return None;
         }
+        let _inside = benda::Turn::start();
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.gpu_frame_raw(g, cid, t, scale, bg, premul))).unwrap_or_else(|_| {
             g.dead.store(true, Relaxed);
             None

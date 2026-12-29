@@ -212,3 +212,53 @@ fn flagship_options_match_cpu() {
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
+
+fn mesh(shape: f64, size: f64, set: &[(&str, f64)]) -> Layer {
+    let mut l = Layer::new("m", LayerKind::Mesh, 5., z());
+    l.three_d = true;
+    let g = l.root.child_mut("mesh").unwrap();
+    g.prop_mut("size").unwrap().value = Value::V3([size; 3]);
+    g.prop_mut("shape").unwrap().value = Value::Num(shape);
+    for (k, v) in set { g.prop_mut(k).unwrap_or_else(|| panic!("{k}")).value = Value::Num(*v) }
+    l.tr_mut("anchor").value = Value::V3([size / 2., size / 2., 0.]);
+    l.tr_mut("position").value = Value::V3([160., 90., 0.]);
+    l.tr_mut("orientation").value = Value::V3([-25., 35., 0.]);
+    l
+}
+#[test]
+fn solid_objects_match_cpu() {
+    let mut bad = vec![];
+    let n = Value::Num;
+    let fx = |l: &mut Layer, k: &str, v: &[(&str, f64)]| { let mut g = new_group(k, z()); for (a, b) in v { g.prop_mut(a).unwrap_or_else(|| panic!("{k}.{a}")).value = n(*b) } l.root.child_mut("effects").unwrap().items.push(Node::Group(g)) };
+    let pic = || { let mut l = busy(vec![]); l.visible = false; l };
+    for shape in 0..6 { check(&format!("bentuk {shape}"), render(vec![mesh(shape as f64, 110., &[("metal", 60.), ("rough", 20.)])], |_, _| (), 0.), 0.8, 0.01, &mut bad) }
+    let mut a = mesh(1., 110., &[("metal", 0.)]);
+    fx(&mut a, "fx.ao", &[("radius", 60.), ("samples", 16.)]);
+    fx(&mut a, "fx.replicate", &[("nx", 3.), ("ny", 2.), ("scale", 40.)]);
+    a.root.child_mut("effects").unwrap().child_mut("fx.replicate").unwrap().prop_mut("spacing").unwrap().value = Value::V3([48.; 3]);
+    check("ambient occlusion", render(vec![a], |_, _| (), 0.), 0.8, 0.012, &mut bad);
+    let e = pic();
+    let mut b = mesh(0., 130., &[("metal", 100.), ("rough", 25.)]);
+    fx(&mut b, "fx.environ", &[("layer", e.id as f64), ("rotate", 40.)]);
+    check("lingkungan", render(vec![b, e], |_, _| (), 0.), 0.8, 0.012, &mut bad);
+    let e = solid("tex", [0.2, 0.5, 0.9, 1.], vec![new_group("fx.grid", z()), new_group("fx.four", z())]);
+    let mut e = e;
+    e.visible = false;
+    let t = mesh(1., 120., &[("texture", e.id as f64)]);
+    check("tekstur", render(vec![t, e], |_, _| (), 0.), 0.9, 0.015, &mut bad);
+    for soft in [0., 14.] {
+        let mut s = mesh(0., 60., &[]);
+        s.tr_mut("position").value = Value::V3([130., 60., -60.]);
+        let mut f = mesh(1., 150., &[]);
+        f.tr_mut("orientation").value = Value::V3([0., 0., 0.]);
+        for l in [&mut s, &mut f] { if let Some(p) = l.root.child_mut("material").and_then(|m| m.prop_mut("cast")) { p.value = n(1.) } }
+        let mut li = Layer::new("l", LayerKind::Light, 5., z());
+        li.tr_mut("position").value = Value::V3([60., -60., -300.]);
+        let g = li.root.child_mut("light").unwrap();
+        for (k, v) in [("type", 1.), ("shadows", 1.), ("diffusion", soft)] { if let Some(p) = g.prop_mut(k) { p.value = n(v) } }
+        let mut am = Layer::new("a", LayerKind::Light, 5., z());
+        for (k, v) in [("type", 0.), ("intensity", 30.)] { if let Some(p) = am.root.child_mut("light").unwrap().prop_mut(k) { p.value = n(v) } }
+        check(&format!("bayangan {soft}"), render(vec![li, am, s, f], |_, _| (), 0.), 0.9, 0.02, &mut bad);
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}

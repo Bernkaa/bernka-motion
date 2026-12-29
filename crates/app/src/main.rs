@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod cmds;
 mod crash;
+mod designer;
 mod dialogs;
 mod engine;
 mod graph;
@@ -166,6 +167,7 @@ impl eframe::App for App {
         egui::SidePanel::left("left").frame(fr(8.)).resizable(true).default_width((sc.x * 0.19).clamp(215., 300.)).width_range(200. ..=520.).show(ctx, |ui| self.left_panel(ui));
         egui::SidePanel::right("right").frame(fr(8.)).resizable(true).default_width((sc.x * 0.2).clamp(240., 310.)).width_range(230. ..=520.).show(ctx, |ui| self.right_panel(ui));
         egui::CentralPanel::default().frame(fr(0.)).show(ctx, |ui| self.viewer(ui));
+        self.designer(ctx);
         self.dialogs(ctx);
         self.request_frame();
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {

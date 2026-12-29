@@ -4,6 +4,7 @@ pub mod disk;
 pub mod export;
 pub mod ffmpeg;
 pub mod gltf;
+pub mod obj;
 pub mod psd;
 pub mod svg;
 pub mod template;
@@ -19,10 +20,13 @@ pub const VIDEO_EXT: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mpg
 pub const AUDIO_EXT: &[&str] = &["wav", "mp3", "aac", "m4a", "flac", "ogg", "opus", "wma"];
 
 /// Berkas yang menjadi komposisi berisi banyak layer.
-pub const MODEL_EXT: &[&str] = &["glb", "gltf"];
+pub const MODEL_EXT: &[&str] = &["glb", "gltf", "obj", "stl"];
 /// Model 3D: masuk sebagai footage, bukan komposisi.
 pub fn is_model(p: &Path) -> bool {
     MODEL_EXT.contains(&ext(p).as_str())
+}
+pub fn model(p: &Path) -> Result<bm_render::mesh::Model, String> {
+    if matches!(ext(p).as_str(), "obj" | "stl") { obj::load(p) } else { gltf::load(p) }
 }
 pub const SCENE_EXT: &[&str] = &["svg", "svgz", "psd", "psb"];
 pub fn is_scene(p: &Path) -> bool {
@@ -49,7 +53,7 @@ pub fn probe(path: &Path) -> Result<Footage, String> {
         return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false });
     }
     if is_model(path) {
-        let z = gltf::load(path)?.size();
+        let z = model(path)?.size();
         return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false });
     }
     if e == "psd" || e == "psb" {
@@ -230,7 +234,7 @@ impl Media for MediaStore {
         if let Some(a) = m.get(&f.path) {
             return a.clone();
         }
-        let r = gltf::load(Path::new(&f.path));
+        let r = model(Path::new(&f.path));
         if let Err(e) = &r {
             self.fail(&f.path, e.clone());
         }

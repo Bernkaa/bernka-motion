@@ -44,6 +44,8 @@ fn tambah(q: vec4<f32>, l: vec3<f32>) -> vec4<f32> {
   let a = max(q.xyz, vec3<f32>(0.0)); let b = max(l, vec3<f32>(0.0)); let r = select(a, a + b - a * min(b, vec3<f32>(1.0)), a < vec3<f32>(1.0));
   return vec4<f32>(r, max(q.w, min(max(r.x, max(r.y, r.z)), 1.0)));
 }
+// Normal yang disimpan ringkas oleh kernel ambient occlusion.
+fn nor(q: vec4<f32>) -> vec3<f32> { return vec3<f32>(q.z, q.w, sqrt(max(1.0 - q.z * q.z - q.w * q.w, 0.0)) * select(1.0, -1.0, q.x > 1.5)); }
 fn sat1(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn emod(x: f32, n: f32) -> f32 { return x - n * floor(x / n); }
 fn rot2(x: f32, y: f32, a: f32) -> vec2<f32> { let s = sin(a); let c = cos(a); return vec2<f32>(x * c - y * s, x * s + y * c); }
