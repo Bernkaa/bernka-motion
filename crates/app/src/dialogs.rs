@@ -4,7 +4,7 @@ use crate::theme::*;
 use bm_core::*;
 use eframe::egui::{self, vec2, Align2, Key, RichText};
 
-fn window(ctx: &egui::Context, title: &str, w: f32, f: impl FnOnce(&mut egui::Ui)) -> bool {
+pub fn window(ctx: &egui::Context, title: &str, w: f32, f: impl FnOnce(&mut egui::Ui)) -> bool {
     let mut open = true;
     egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0., -30.)).open(&mut open).show(ctx, |ui| {
         ui.set_width(w);
@@ -12,7 +12,7 @@ fn window(ctx: &egui::Context, title: &str, w: f32, f: impl FnOnce(&mut egui::Ui
     });
     open && !ctx.input(|i| i.key_pressed(Key::Escape))
 }
-fn primary(t: &str) -> egui::Button<'static> {
+pub fn primary(t: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(t.to_string()).color(BG)).fill(EMBER)
 }
 
@@ -147,6 +147,11 @@ impl App {
                     keep = false;
                 }
             }
+            Dialog::Planar { .. } | Dialog::PlanarUse { .. } | Dialog::CamTrack { .. } => {
+                keep &= self.vfx_dialog(&mut d, ctx, enter);
+                // Langkah berikutnya bisa membuka dialog baru.
+                if self.dialog.is_some() { return }
+            }
             Dialog::BeatCut { every } => {
                 let mut ok = false;
                 keep &= window(ctx, "Susun klip mengikuti beat", 340., |ui| {
@@ -239,7 +244,7 @@ impl App {
                     });
                 });
                 if let Some(c) = run {
-                    match c { Ok(c) => self.run(c, ctx), Err(e) => self.add_effect(e) }
+                    match c { Ok(c) => self.run(c, ctx), Err(e) => self.add_effect(e, ctx) }
                     keep = false;
                 }
             }

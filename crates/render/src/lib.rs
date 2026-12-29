@@ -4,9 +4,11 @@ pub mod beat;
 pub mod blend;
 pub mod buf;
 pub mod fx;
+pub mod puppet;
 pub mod text;
 pub mod track;
 pub mod vector;
+pub mod vfx;
 
 pub use buf::Buf;
 use bm_core::eval::{camera_view, layer_matrix, CameraView, Params};
@@ -101,6 +103,7 @@ impl Hasher {
             Value::Text(s) => self.s(s),
             Value::Path(p) => p.pts.iter().for_each(|q| [q.p, q.i, q.o].iter().flatten().for_each(|x| self.u(x.to_bits()))),
             Value::Curve(c) => c.iter().flatten().for_each(|x| self.u(x.to_bits())),
+            Value::Data(d) => self.u(d.stamp),
             v => v.comps().iter().for_each(|x| self.u(x.to_bits())),
         }
     }

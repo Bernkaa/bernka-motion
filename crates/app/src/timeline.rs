@@ -711,7 +711,8 @@ impl App {
             self.edit_prop("Animasikan properti", false, l.id, q.uid, |p, t| if p.animated() { p.value = p.at(t); p.keys.clear() } else { let v = p.value.clone(); p.set_key(t, v); });
             self.prop = Some((l.id, q.uid));
         }
-        if !q.animated() { return }
+        // Panel sempit hanya memuat jam; navigasi keyframe ada di timeline.
+        if !q.animated() || r.width() < 60. { return }
         let e = 1e-3;
         let (pv, nx) = (q.keys.iter().rev().find(|k| k.t < lt - e).map(|k| l.to_comp(k.t)), q.keys.iter().find(|k| k.t > lt + e).map(|k| l.to_comp(k.t)));
         if mini(ui, cell(1.), id.with(1), ic::CARET_LEFT, pv.is_some(), "Keyframe sebelumnya") { if let Some(t) = pv { self.seek(t) } }
@@ -896,7 +897,7 @@ pub fn label(g: &Group, p: &Prop) -> &'static str {
     prop_spec(&g.kind, &p.key).map_or("?", |s| s.label)
 }
 pub fn removable(k: &str) -> bool {
-    k == "mask" || k == "animator" || k.starts_with("fx.") || (k.starts_with("shape.") && k != "shape.transform")
+    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || (k.starts_with("shape.") && k != "shape.transform")
 }
 /// Sembunyikan properti yang tidak berpengaruh pada layer 2D.
 pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
@@ -908,6 +909,10 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
         },
         "material" => l.three_d,
         "remap" => l.remap,
+        "fx.camtrack" => false,
+        "fx.planar" | "fx.roto" if p.key == "data" => false,
+        "fx.planar" => { let m = g.prop("mode").map_or(0., |p| p.value.num()); match p.key.as_str() { "layer" | "opacity" | "blend" | "feather" => m == 1., "zoom" => m == 2., _ => true } }
+        "pin" => { let s = g.prop("type").is_some_and(|p| p.value.num() > 0.5); match p.key.as_str() { "radius" => s, "position" => !s, _ => true } }
         _ => true,
     }
 }

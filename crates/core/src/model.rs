@@ -401,7 +401,8 @@ pub struct Item {
     pub kind: ItemKind,
 }
 
-pub const FORMAT: u32 = 1;
+/// 2 = memuat hasil pelacakan dan seleksi.
+pub const FORMAT: u32 = 2;
 
 /// Proyek. Item dibungkus `Arc` sehingga snapshot undo dan thread render murah.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

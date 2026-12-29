@@ -27,6 +27,8 @@ pub enum PKind {
     /// Jalur berkas; ekstensi yang diterima.
     File(&'static [&'static str]),
     Curve,
+    /// Hasil hitungan; tidak disunting langsung.
+    Data,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -40,6 +42,7 @@ pub enum Def {
     T(&'static str),
     Curve,
     Path,
+    Data,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -95,6 +98,9 @@ const fn ly(key: &'static str, label: &'static str) -> PSpec {
 const fn path(key: &'static str, label: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Path, def: Def::Path }
 }
+const fn dt(key: &'static str, label: &'static str) -> PSpec {
+    PSpec { key, label, kind: PKind::Data, def: Def::Data }
+}
 const fn cv(key: &'static str, label: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Curve, def: Def::Curve }
 }
@@ -118,8 +124,9 @@ const TIM: &str = "Time";
 const TRA: &str = "Transition";
 const CTL: &str = "Expression Controls";
 const SIM: &str = "Simulation";
+const TRK: &str = "Tracking";
 /// Urutan kategori di panel Effects.
-pub const CATEGORIES: &[&str] = &[BLUR, COL, DIS, GEN, KEY, NOI, SIM, STY, TIM, TRA, CTL];
+pub const CATEGORIES: &[&str] = &[BLUR, COL, DIS, GEN, KEY, NOI, SIM, STY, TIM, TRK, TRA, CTL];
 
 const SG_TR: &[PSpec] = &[
     xy("anchor", "Anchor Point", 0., 0.),
@@ -344,6 +351,14 @@ pub static GROUPS: &[GSpec] = &[
         pc("opacity", "Opacity", 100., 0., 100.),
     ]),
     g("fx.corner", "Corner Pin", DIS, &[pt("tl", "Upper Left", 0., 0.), pt("tr", "Upper Right", 1., 0.), pt("bl", "Lower Left", 0., 1.), pt("br", "Lower Right", 1., 1.)]),
+    g("fx.puppet", "Puppet Pins", DIS, &[n("density", "Mesh Density", 26., 6., 80.), n("expand", "Mesh Expansion", 6., 0., 200.)]),
+    g("pin", "Pin", "", &[
+        ch("type", "Pin Type", 0, &["Move", "Stiffen"]),
+        xy("rest", "Rest Position", 0., 0.),
+        xy("position", "Position", 0., 0.),
+        pc("depth", "In Front", 0., -100., 100.),
+        n("radius", "Stiffen Radius", 80., 1., 4000.),
+    ]),
     g("fx.wave", "Wave Warp", DIS, &[
         ch("type", "Wave Type", 0, &["Sine", "Square", "Triangle", "Sawtooth", "Noise"]),
         n("height", "Wave Height", 10., -1000., 1000.),
@@ -388,6 +403,17 @@ pub static GROUPS: &[GSpec] = &[
         n("soften", "Soften Edge", 0.6, 0., 50.),
         pc("spill", "Spill Suppression", 100., 0., 100.),
         ch("view", "View", 0, &["Final Result", "Matte"]),
+    ]),
+    g("fx.roto", "Selection Brush", KEY, &[
+        dt("data", "Selection"),
+        ch("view", "View", 0, &["Final Result", "Matte", "Highlight"]),
+        n("refine", "Edge Detail", 5., 0., 40.),
+        n("feather", "Feather", 0., 0., 200.),
+        n("shift", "Shift Edge", 0., -50., 50.),
+        pc("contrast", "Edge Contrast", 25., 0., 100.),
+        pc("smooth", "Reduce Chatter", 40., 0., 100.),
+        pc("clean", "Edge Color Cleanup", 60., 0., 100.),
+        ck("invert", "Invert Selection", false),
     ]),
     g("fx.luma", "Luma Key", KEY, &[ch("type", "Key Type", 0, &["Key Out Darker", "Key Out Brighter"]), n("threshold", "Threshold", 40., 0., 255.), n("soft", "Edge Softness", 20., 0., 255.)]),
     g("fx.spill", "Spill Suppressor", KEY, &[ch("color", "Screen", 0, &["Green", "Blue"]), pc("amount", "Suppression", 100., 0., 200.)]),
@@ -456,6 +482,21 @@ pub static GROUPS: &[GSpec] = &[
     // --- Time ---
     g("fx.echo", "Echo", TIM, &[n("time", "Echo Time (seconds)", -0.05, -10., 10.), n("count", "Number of Echoes", 5., 1., 40.), n("start", "Starting Intensity", 1., 0., 1.), n("decay", "Decay", 0.7, 0., 1.), ch("op", "Echo Operator", 1, &["Add", "Composite in Back", "Composite in Front", "Maximum", "Screen"])]),
     g("fx.postime", "Posterize Time", TIM, &[n("fps", "Frame Rate", 12., 0.1, 120.)]),
+    // --- Tracking ---
+    g("fx.planar", "Planar Track", TRK, &[
+        dt("data", "Track"),
+        ch("mode", "Use For", 0, &["Track Only", "Insert Layer", "Stabilize"]),
+        ly("layer", "Insert Layer"),
+        xy("tl", "Surface Upper Left", 0., 0.),
+        xy("tr", "Surface Upper Right", 0., 0.),
+        xy("br", "Surface Lower Right", 0., 0.),
+        xy("bl", "Surface Lower Left", 0., 0.),
+        pc("opacity", "Insert Opacity", 100., 0., 100.),
+        ch("blend", "Insert Blend", 0, &["Normal", "Multiply", "Screen", "Add", "Overlay"]),
+        n("feather", "Insert Feather", 1., 0., 200.),
+        pc("zoom", "Stabilize Zoom", 100., 50., 300.),
+    ]),
+    g("fx.camtrack", "Camera Track", TRK, &[dt("data", "Camera Data")]),
     // --- Transition ---
     g("fx.linwipe", "Linear Wipe", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), an("angle", "Wipe Angle", 90.), n("feather", "Feather", 0., 0., 4000.)]),
     g("fx.radwipe", "Radial Wipe", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), an("angle", "Start Angle", 0.), pt("center", "Wipe Center", 0.5, 0.5), ch("dir", "Wipe", 0, &["Clockwise", "Counterclockwise", "Both"]), n("feather", "Feather", 0., 0., 1000.)]),
@@ -497,6 +538,7 @@ fn def_value(s: &PSpec, size: [f64; 2]) -> Value {
         Def::T(t) => Value::Text(t.into()),
         Def::Curve => Value::Curve(vec![[0., 0.], [1., 1.]]),
         Def::Path => Value::Path(BPath::default()),
+        Def::Data => Value::Data(crate::data::Blob::new(Default::default())),
     }
 }
 

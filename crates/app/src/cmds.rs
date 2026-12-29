@@ -81,6 +81,9 @@ cmds! {
     KeysLeft, "Animasi", "Geser keyframe 1 frame ke kiri", k(A, Key::ArrowLeft);
     KeysRight, "Animasi", "Geser keyframe 1 frame ke kanan", k(A, Key::ArrowRight);
     TrackMotion, "Animasi", "Lacak gerak (klik titik)", None;
+    TrackPlane, "Animasi", "Lacak bidang datar (dari mask)...", k(CA, Key::P);
+    TrackCamera, "Animasi", "Lacak kamera 3D...", k(CA, Key::M);
+    RotoSpread, "Animasi", "Teruskan Seleksi Kuas ke seluruh klip", None;
     Beats, "Animasi", "Tandai beat musik", k(CA, Key::B);
     BeatCut, "Animasi", "Susun klip mengikuti beat...", None;
     AudioKeys, "Animasi", "Ubah audio menjadi keyframe", None;
@@ -123,6 +126,9 @@ cmds! {
     ToolStar, "Alat", "Bintang", None;
     ToolPen, "Alat", "Pena", k(N, Key::G);
     ToolText, "Alat", "Teks", k(C, Key::T);
+    ToolRoto, "Alat", "Seleksi Kuas", k(A, Key::W);
+    ToolPuppet, "Alat", "Boneka: pin untuk melenturkan gambar", k(C, Key::P);
+    ToolPoints, "Alat", "Titik 3D dari pelacakan kamera", None;
     ToolOrbit, "Alat", "Orbit kamera", k(N, Key::C);
     ToolPanCam, "Alat", "Geser kamera", None;
     ToolDolly, "Alat", "Maju-mundur kamera", None;
@@ -458,6 +464,12 @@ impl App {
             KeysRight => self.nudge_keys(1),
             TrackMotion => { self.tool = Tool::Track; self.say("Klik detail yang kontras di viewer. Pelacakan berjalan sampai akhir work area.") }
             AudioKeys => self.audio_keys(),
+            TrackPlane => self.ask_plane(),
+            TrackCamera => self.ask_camera(),
+            RotoSpread => self.roto_spread(),
+            ToolRoto => self.start_roto(),
+            ToolPuppet => self.start_puppet(),
+            ToolPoints => { self.fxui.pts.clear(); self.set_tool(Tool::Points) }
             KeyPos | KeyScale | KeyRot | KeyOpacity => {
                 let n = match c { KeyPos => "position", KeyScale => "scale", KeyRot => "rotation", _ => "opacity" };
                 self.edit_layers("Keyframe", false, &ids, |l| { let lt = l.local(t); let p = l.tr_mut(n); match p.key_at(lt) { Some(i) => { if p.keys.len() == 1 { p.value = p.keys[0].v.clone() } p.keys.remove(i); } None => { let v = p.at(lt); p.set_key(lt, v); } } });

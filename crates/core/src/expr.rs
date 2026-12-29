@@ -677,7 +677,7 @@ impl<'a> Vm<'a> {
         Ok(match (&self.base, &v) {
             (_, V::U) => return Err("Ekspresi tidak menghasilkan nilai".into()),
             (Value::Text(_), v) => Value::Text(self.text(v)?),
-            (Value::Path(_) | Value::Curve(_), _) => self.base.clone(),
+            (Value::Path(_) | Value::Curve(_) | Value::Data(_), _) => self.base.clone(),
             (b, V::A(a)) => {
                 let c = a.borrow().iter().map(|x| self.num(x)).collect::<R<Vec<_>>>()?;
                 if c.is_empty() || c.iter().any(|x| !x.is_finite()) {

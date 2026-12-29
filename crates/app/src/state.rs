@@ -22,6 +22,10 @@ pub enum Tool {
     PanCam,
     Dolly,
     Track,
+    Roto,
+    Puppet,
+    /// Titik 3D hasil pelacakan kamera.
+    Points,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LeftTab {
@@ -110,6 +114,9 @@ pub enum Dialog {
     Caption { cues: Vec<bm_core::caption::Cue>, opt: bm_core::caption::Options },
     Reformat { pick: [bool; 4] },
     BeatCut { every: usize },
+    Planar { motion: usize },
+    PlanarUse { layer: u64, fx: u64, mask: u64, info: String },
+    CamTrack { auto: bool, fov: f64 },
     Batch { table: Arc<bm_core::batch::Table>, dir: PathBuf, name: String },
 }
 #[derive(Clone)]
@@ -120,6 +127,8 @@ pub enum After {
 }
 /// Hasil kerja latar belakang yang diterapkan di thread GUI.
 pub enum Msg {
+    /// Hasil pekerjaan latar yang diterapkan langsung ke aplikasi.
+    Do(Box<dyn FnOnce(&mut App) + Send>),
     Import(Vec<Result<(String, Footage), String>>, Option<u64>),
     Tracked { comp: u64, layer: u64, pts: Vec<(f64, [f64; 2])>, lost: bool },
     AudioKeys { comp: u64, name: String, keys: Vec<(f64, f64)> },
@@ -180,6 +189,11 @@ pub struct App {
     pub focus_text: bool,
     pub force_close: bool,
     pub thumbs: crate::thumbs::Thumbs,
+    pub task: Option<crate::vfx::Task>,
+    pub fxui: crate::vfx::FxUi,
+    /// Tombol pengubah pada frame ini, untuk alat di viewer.
+    pub alt: bool,
+    pub ctrl: bool,
     pub title: String,
     pub bounds: std::collections::HashMap<u64, (u64, i64, Option<[f64; 4]>)>,
 }
@@ -196,7 +210,7 @@ impl App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), title: String::new(), bounds: Default::default(),
+            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         let auto = autosave_path();
         if let Some(p) = open {
@@ -424,6 +438,7 @@ impl App {
         while let Ok(m) = self.rx.try_recv() {
             self.pending = self.pending.saturating_sub(1);
             match m {
+                Msg::Do(f) => f(self),
                 Msg::Import(r, folder) => {
                     let (ok, bad): (Vec<_>, Vec<_>) = r.into_iter().partition(|x| x.is_ok());
                     let mut ids = vec![];
@@ -696,6 +711,7 @@ impl App {
         let set = export::Settings { format, out: dir.join(format!("{safe}.{}", format.ext())), scale: 1., quality: 18, range: c.work, alpha: false, audio: true };
         self.jobs.push(Job { proj: None, comp: id, name, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
         self.show_queue = true;
+        if let Some(n) = self.unfinished(id) { self.err(format!("Seleksi Kuas di layer \"{n}\" belum diteruskan ke seluruh klip. Frame sisanya akan memakai seleksi terdekat.")) }
     }
     pub fn start_jobs(&mut self, ctx: &egui::Context) {
         if self.jobs.iter().any(|j| *j.state.lock().unwrap() == JobState::Running) {

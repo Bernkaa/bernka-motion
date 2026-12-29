@@ -1,6 +1,6 @@
 # Bernka Motion
 
-Aplikasi desktop motion graphics dan compositing, ditulis dengan Rust. Layer, keyframe, efek, mask, shape, teks, kamera 3D, ekspresi, dan render ke video.
+Aplikasi desktop motion graphics dan compositing, ditulis dengan Rust. Layer, keyframe, efek, mask, shape, teks, kamera 3D, ekspresi, seleksi objek dengan kuas, boneka, pelacakan bidang dan kamera 3D, dan render ke video.
 
 Produk independen dengan kode, nama, dan tampilan sendiri. Tidak berafiliasi dengan Adobe.
 

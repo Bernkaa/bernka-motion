@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod batch;
 pub mod caption;
+pub mod data;
 pub mod eval;
 pub mod expr;
 pub mod history;

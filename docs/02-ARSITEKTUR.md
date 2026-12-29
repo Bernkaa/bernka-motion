@@ -5,7 +5,7 @@ bm-app (GUI egui)      bm-cli (bernka-render)
         \                 /
          bm-media  (impor, FFmpeg, ekspor)
               |
-         bm-render (piksel dan audio)
+         bm-render (piksel dan audio) ── bm-vision (pelacakan, seleksi; hanya piksel dan angka)
               |
          bm-core   (model, animasi, ekspresi, operasi edit)
 ```
@@ -39,3 +39,11 @@ Piksel berformat RGBA f32 premultiplied. Pembauran dilakukan di ruang sRGB.
 | FFmpeg sebagai proses terpisah | Codec lengkap; kode aplikasi tetap MIT | Installer membawa `ffmpeg.exe` GPL v3 beserta lisensi dan tautan sumbernya |
 | Undo dengan snapshot `Arc` | Sederhana dan sulit salah | Memori naik untuk komposisi sangat besar |
 | Proyek berformat JSON | Bisa dibaca, di-diff, dan dibuat skrip | Lebih besar dari biner |
+
+## Pelacakan dan seleksi
+Hasil hitungan berat disimpan di proyek sebagai `Value::Data`, sehingga render tetap murni fungsi dari proyek dan waktu, dan urungkan bekerja seperti biasa. Isinya dibungkus `Arc`, jadi snapshot tetap murah.
+
+- **Seleksi Kuas**: model warna campuran Gauss, jarak geodesik, dan potongan graf minimum. Antarframe, gerak dihitung hanya dari piksel objek, lalu tepi dinilai ulang dengan model warna lokal. Disimpan hitam-putih pada lebar 640; tepi halus dihitung saat render dengan guided filter pada resolusi penuh.
+- **Pelacak Bidang**: fitur Lucas-Kanade dan RANSAC untuk gerak kasar, lalu penyelarasan langsung terhadap frame acuan supaya kesalahan tidak menumpuk.
+- **Pelacak Kamera**: pose relatif dari jarak epipolar dengan banyak titik awal, lalu bundle adjustment dengan komplemen Schur. Fokus ikut dicari.
+- **Boneka**: jaring segitiga as-rigid-as-possible, dihitung per frame dari keyframe pin.

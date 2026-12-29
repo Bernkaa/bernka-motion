@@ -56,3 +56,29 @@ Turunkan Resolusi di bawah viewer, matikan motion blur komposisi selagi menyunti
 3. **Komposisi > Render banyak versi dari CSV**.
 
 Dari baris perintah: `bernka-render proyek.bmotion --csv data.csv -o hasil`
+
+## Memisahkan objek dari latar (Seleksi Kuas)
+1. Pilih layer video, tekan **Alt+W**, lalu coret bagian dalam objek. Coretan tidak perlu rapi.
+2. Bagian latar ikut terpilih? Tahan **Alt** dan coret bagian itu.
+3. Klik **Teruskan ke seluruh klip**. Hasilnya bisa dibatalkan di tengah jalan tanpa hilang.
+4. Putar klipnya. Di frame yang meleset, coret lagi, lalu teruskan lagi. Hanya bagian setelahnya yang dihitung ulang.
+
+Tepi diatur di Effect Controls: *Edge Detail* untuk rambut dan bulu, *Shift Edge* untuk menyusutkan, *Edge Color Cleanup* untuk membuang sisa warna latar.
+
+## Melenturkan gambar (Boneka)
+1. Pilih gambar, shape, atau teks, tekan **Ctrl+P**, lalu klik di sendi: bahu, siku, tangan.
+2. Geser playhead, lalu seret pin. Keyframe dibuat sendiri.
+3. **Ctrl + seret** merekam gerak sambil waktu berjalan.
+4. **Pin kaku** menahan kepala atau badan supaya tidak ikut melentur. *In Front* menentukan bagian mana yang tampil di depan saat bertumpuk.
+
+## Menempel di layar, papan, atau dinding (Lacak bidang)
+1. Pilih video. Dengan alat Pena, klik empat sudut permukaannya dan tutup di titik pertama.
+2. **Ctrl+Alt+P**, lalu **Lacak**. Permukaan dilacak maju dan mundur dari frame ini.
+3. Pilih pemakaiannya: tempelkan layer, buat Corner Pin, gerakkan mask, atau stabilkan gambar. Sudut oranye bisa digeser kapan saja.
+
+## Menaruh teks di dalam adegan (Lacak kamera 3D)
+1. Atur work area ke bagian yang dipakai, pilih video, lalu **Ctrl+Alt+M**.
+2. Klik titik di permukaan, atau seret kotak di sekitar beberapa titik. Lingkaran oranye menunjukkan kemiringan bidangnya.
+3. Pilih Teks, Bidang warna, Null, atau taruh layer yang sudah ada.
+
+Paling baik untuk video yang kameranya berpindah, tajam, dan tanpa zoom. Orang atau kendaraan besar yang bergerak sebaiknya ditutup mask Subtract dulu.

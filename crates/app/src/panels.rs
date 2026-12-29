@@ -24,16 +24,18 @@ impl App {
                 (Tool::Star, ic::STAR, "Bintang", None),
                 (Tool::Pen, ic::PEN_NIB, "Pena", Some(Cmd::ToolPen)),
                 (Tool::Text, ic::TEXT_T, "Teks", Some(Cmd::ToolText)),
+                (Tool::Roto, ic::PAINT_BRUSH, "Seleksi Kuas: pisahkan objek dari latar", Some(Cmd::ToolRoto)),
+                (Tool::Puppet, ic::PUSH_PIN, "Boneka: lenturkan gambar dengan pin", Some(Cmd::ToolPuppet)),
                 (Tool::Orbit, ic::CUBE_FOCUS, "Orbit kamera", Some(Cmd::ToolOrbit)),
                 (Tool::PanCam, ic::ARROWS_OUT_CARDINAL, "Geser kamera", None),
                 (Tool::Dolly, ic::ARROWS_IN_LINE_VERTICAL, "Maju-mundur kamera", None),
             ] {
-                if matches!(t, Tool::Rect | Tool::Orbit) {
+                if matches!(t, Tool::Rect | Tool::Roto | Tool::Orbit) {
                     ui.add_space(8.);
                 }
                 let k = c.map(|c| crate::cmds::shortcut(c, ui.ctx())).filter(|s| !s.is_empty()).map_or(n.to_string(), |s| format!("{n} ({s})"));
                 if icon_button(ui, i, self.tool == t, &k).clicked() {
-                    self.set_tool(t);
+                    match t { Tool::Roto => self.start_roto(), Tool::Puppet => self.start_puppet(), t => self.set_tool(t) }
                 }
             }
             ui.add_space(20.);
@@ -450,12 +452,13 @@ impl App {
                 let v: Vec<_> = effects().filter(|e| e.cat == *cat && (e.label.to_lowercase().contains(&q) || cat.to_lowercase().contains(&q))).collect();
                 if v.is_empty() { continue }
                 egui::CollapsingHeader::new(*cat).open(force).show(ui, |ui| for e in v {
-                    if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label) { self.add_effect(e.kind) }
+                    if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label) { self.add_effect(e.kind, ui.ctx()) }
                 });
             }
         });
     }
-    pub fn add_effect(&mut self, kind: &str) {
+    pub fn add_effect(&mut self, kind: &str, ctx: &egui::Context) {
+        if self.after_add(kind, ctx) { return }
         let (p, ids) = (self.proj.clone(), self.sel.clone());
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         if !ids.iter().any(|i| c.layer(*i).is_some_and(|l| l.root.child("effects").is_some())) { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
@@ -479,7 +482,7 @@ impl App {
             return;
         }
         ui.menu_button("Tambah efek", |ui| for cat in CATEGORIES {
-            ui.menu_button(*cat, |ui| for e in effects().filter(|e| e.cat == *cat) { if ui.button(e.label).clicked() { self.add_effect(e.kind); ui.close_menu() } });
+            ui.menu_button(*cat, |ui| for e in effects().filter(|e| e.cat == *cat) { if ui.button(e.label).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } });
         });
         for c in [Cmd::Duplicate, Cmd::Split, Cmd::Precompose, Cmd::Toggle3d, Cmd::Remap, Cmd::Reverse, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Sequence, Cmd::Marker, Cmd::Delete] { self.item(ui, c) }
     }

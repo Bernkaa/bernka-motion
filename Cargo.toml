@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/render", "crates/media", "crates/cli", "crates/app"]
+members = ["crates/core", "crates/vision", "crates/render", "crates/media", "crates/cli", "crates/app"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "MIT"
 authors = ["Bernka"]
@@ -11,6 +11,7 @@ repository = "https://github.com/Bernkaa/bernka-motion"
 
 [workspace.dependencies]
 bm-core = { path = "crates/core" }
+bm-vision = { path = "crates/vision" }
 bm-render = { path = "crates/render" }
 bm-media = { path = "crates/media" }
 serde = { version = "1", features = ["derive", "rc"] }

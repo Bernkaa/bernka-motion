@@ -1,6 +1,6 @@
 # Kesetaraan dengan After Effects
 
-Status per 0.3. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 0.4. **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
@@ -15,14 +15,18 @@ Status per 0.3. **Ada** berarti berfungsi, bukan berarti identik.
 | 3D: kamera, orbit, cahaya ambient/point/spot/parallel, depth of field | Sebagian | Tanpa bayangan, layer berpotongan, dan model 3D |
 | Motion blur, time remap, stretch, mundur | Ada | Tanpa frame blending dan optical flow |
 | Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
-| Efek | Sebagian | 85 efek dan 6 kontrol; After Effects punya ratusan |
+| Efek | Sebagian | 89 efek dan 6 kontrol; After Effects punya ratusan |
 | Keying | Sebagian | Green Screen Pro, chroma key, luma key; belum diuji pada banyak rekaman nyata |
-| Pelacakan gerak | Sebagian | Satu titik ke Null; tanpa kamera 3D tracker, stabilizer, planar |
+| Pelacakan titik | Ada | Satu titik ke Null |
+| Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, koreksi lensa, dan penghapusan objek |
+| Pelacak kamera 3D | Sebagian | Fokus otomatis atau manual, kamera tripod; tanpa zoom berubah, distorsi lensa kuat, dan bidang tanah |
 | Audio: level, pan, spektrum, waveform, audio ke keyframe | Ada | |
 | RAM preview | Ada | Tanpa disk cache |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
 | Akselerasi GPU | Belum | |
-| Roto Brush, Content-Aware Fill, Puppet | Belum | |
+| Seleksi objek (Roto Brush) | Sebagian | Coretan, penerusan dua arah, koreksi, tepi halus; tanpa model AI, jadi butuh coretan lebih banyak pada latar yang mirip |
+| Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
+| Content-Aware Fill | Belum | |
 | Plugin, skrip ExtendScript, template MOGRT | Belum | |
 | Buka `.aep`, impor layer PSD/AI | Belum | |
 | Manajemen warna ICC/ACES, 32-bit linear | Belum | Hitungan internal sudah f32 |

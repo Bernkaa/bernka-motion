@@ -10,6 +10,7 @@ mod state;
 mod theme;
 mod thumbs;
 mod timeline;
+mod vfx;
 mod viewer;
 mod widgets;
 
@@ -78,6 +79,9 @@ impl App {
             Tool::Orbit => "Seret untuk mengitari adegan 3D. Tekan C untuk alat kamera berikutnya.",
             Tool::PanCam => "Seret untuk menggeser kamera. Tekan C untuk alat kamera berikutnya.",
             Tool::Dolly => "Seret naik atau turun untuk mendekat dan menjauh.",
+            Tool::Roto => "Coret di dalam objek untuk memilihnya. Alt mengurangi. Lalu teruskan ke seluruh klip.",
+            Tool::Puppet => "Klik menaruh pin, seret pin menggerakkan gambar. Ctrl + seret merekam gerak sambil waktu berjalan.",
+            Tool::Points => "Klik titik di sebuah permukaan, atau seret kotak. Lalu pilih yang ingin ditaruh di sana.",
             Tool::Track => "Klik detail yang kontras, misalnya sudut atau titik terang.",
         };
         ui.horizontal(|ui| {

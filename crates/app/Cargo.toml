@@ -19,6 +19,7 @@ audio = ["dep:cpal"]
 bm-core.workspace = true
 bm-render.workspace = true
 bm-media.workspace = true
+bm-vision.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 glam.workspace = true

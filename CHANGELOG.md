@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## 0.4.0 (29 Desember 2026)
+Fokus: memisahkan, melenturkan, dan melacak.
+
+- **Seleksi Kuas** (Alt+W): coret objek, teruskan ke seluruh klip, tepi halus mengikuti gambar
+- **Boneka** (Ctrl+P): pin gerak dan pin kaku, urutan depan-belakang, rekam gerak dengan Ctrl + seret
+- **Lacak bidang datar** (Ctrl+Alt+P): tempel layer, stabilkan, gerakkan mask, atau buat keyframe Corner Pin
+- **Lacak kamera 3D** (Ctrl+Alt+M): titik 3D, layer kamera, dan menaruh teks, bidang, null, atau layer lain di permukaan
+- Bilah kemajuan dengan tombol Batalkan untuk pekerjaan panjang
+- Perbaikan: tombol keyframe menimpa nama properti di panel kanan
+- Format proyek menjadi 2; proyek lama tetap terbuka, proyek baru butuh versi 0.4 ke atas
+
 ## 0.3.0 (29 Desember 2026)
 Fokus: konten pendek yang selesai lebih cepat.
 

@@ -98,6 +98,8 @@ pub enum Value {
     Text(String),
     /// Titik kurva (0..1) untuk efek Curves.
     Curve(Vec<[f64; 2]>),
+    /// Hasil pelacakan atau seleksi.
+    Data(crate::data::Blob),
 }
 
 impl Value {
@@ -128,6 +130,9 @@ impl Value {
     }
     pub fn text(&self) -> &str {
         if let Value::Text(s) = self { s } else { "" }
+    }
+    pub fn data(&self) -> Option<&crate::data::Blob> {
+        if let Value::Data(d) = self { Some(d) } else { None }
     }
     pub fn path(&self) -> Option<&BPath> {
         if let Value::Path(p) = self { Some(p) } else { None }

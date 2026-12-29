@@ -22,7 +22,7 @@ pub struct Ctx<'a, 'r> {
 
 /// Efek yang hasilnya bergantung pada waktu atau layer lain walau parameternya tetap.
 pub fn time_dependent(kind: &str) -> bool {
-    matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe")
+    matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar")
 }
 
 const MAX_PAD: f32 = 1500.;
@@ -383,6 +383,13 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
                 if w <= 1e-9 { return [0.; 4] }
                 b.sample((h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w)
             })
+        }
+        "fx.roto" => crate::vfx::roto(b, p, cx),
+        "fx.planar" => crate::vfx::plane(b, p, cx),
+        "fx.puppet" => {
+            let pins = puppet_pins(p, cx);
+            if pins.iter().all(|q| q.stiff || q.pos == q.rest) { return b }
+            match crate::puppet::solve(&b, &pins, p.f("density"), p.f("expand")) { Some(m) => crate::puppet::draw(&b, &m), None => b }
         }
         "fx.wave" => {
             let (h, w, ty) = (p.f("height") * s, (p.f("width") * s).max(1.), p.i("type"));
@@ -1217,9 +1224,18 @@ fn lut3(path: &str) -> Option<std::sync::Arc<Lut>> {
     if path.is_empty() { return None }
     C.get_or_init(Default::default).lock().unwrap().entry(path.into()).or_insert_with(|| Lut::parse(&std::fs::read_to_string(path).ok()?).map(Arc::new)).clone()
 }
-fn other(cx: &Ctx, p: &Params, key: &str, s: f32) -> Option<std::sync::Arc<Buf>> {
+pub(crate) fn other(cx: &Ctx, p: &Params, key: &str, s: f32) -> Option<std::sync::Arc<Buf>> {
     let l = cx.comp.layer(p.n(key) as u64).filter(|l| l.id != cx.layer.id)?;
     cx.r.layer_content(cx.comp, l, cx.t, s, cx.depth + 1, None)
+}
+/// Pin dalam ruang yang dilihat efek (teks dan shape sudah digeser ke tengah bidang).
+pub fn puppet_pins(p: &Params, cx: &Ctx) -> Vec<crate::puppet::Pin> {
+    let o = if matches!(cx.layer.kind, bm_core::LayerKind::Shape | bm_core::LayerKind::Text) { cx.size.map(|v| v / 2.) } else { [0.; 2] };
+    p.group.groups().filter(|g| g.kind == "pin" && g.enabled).map(|g| {
+        let q = Params { group: g, ..*p };
+        let f = |k: &str| { let v = q.v2(k); [(v[0] + o[0]) as f32, (v[1] + o[1]) as f32] };
+        crate::puppet::Pin { rest: f("rest"), pos: f("position"), stiff: q.i("type") == 1, depth: q.f("depth"), radius: q.f("radius") }
+    }).collect()
 }
 /// Buffer kosong yang memuat titik-titik `q` (indeks piksel `b`).
 fn fit(b: &Buf, q: &[[f32; 2]]) -> Buf {
