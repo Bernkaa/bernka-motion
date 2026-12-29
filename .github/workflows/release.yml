@@ -26,7 +26,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN=../target/release installer/installer.nsi
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN='..\target\release' installer/installer.nsi
           cd dist && sha256sum *.exe > SHA256SUMS.txt
       - shell: bash
         run: gh release upload "$TAG" dist/* --clobber

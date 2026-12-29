@@ -7,7 +7,7 @@
 | Integrasi | `crates/render/tests` | Geometri tepat piksel, 3D, matte, motion blur, semua efek |
 | Pelacakan dan seleksi | `crates/vision`, `crates/render/tests/vfx.rs` | Adegan buatan dengan jawaban pasti: homografi, jalur kamera, alpha objek, bentuk boneka |
 | Ujung ke ujung | `crates/media/tests` | Ekspor MP4/WebM/MOV lalu impor lagi, akurat per frame |
-| GPU | `crates/render/tests/gpu.rs` | Hasil GPU sama dengan CPU untuk setiap efek, blend, matte, dan 3D; dilewati bila tidak ada adaptor. Di CI Windows berjalan di DirectX 12 perangkat lunak (WARP) |
+| GPU | `crates/render/tests/gpu.rs` | Hasil GPU sama dengan CPU untuk setiap efek, blend, matte, dan 3D; dilewati bila tidak ada adaptor. Di CI Windows Server 2025 berjalan di DirectX 12 perangkat lunak (WARP); WARP di Server 2022 rusak, jadi di sana yang diuji adalah aplikasi tetap selesai saat GPU mati |
 | GPU hilang | `crates/render/tests/gpu_hilang.rs` | Perangkat yang diputus di tengah kerja tidak menghentikan render |
 | Ruang 3D | `crates/media/tests/ruang.rs` | Perpotongan, letak bayangan, urutan dan bayangan model |
 | Visual | contoh `lembar_efek` | Lembar kontak semua efek, diperiksa mata |

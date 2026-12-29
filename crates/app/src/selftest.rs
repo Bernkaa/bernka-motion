@@ -130,7 +130,7 @@ impl App {
             18 if t.frames > 5 => snap("3-render"),
             19 => {
                 let bad = t.log.iter().any(|l| l.starts_with("GAGAL"));
-                let s = format!("Bernka Motion {}\ngrafis: {}\n{}\n", env!("CARGO_PKG_VERSION"), self.title_gfx(), t.log.join("\n"));
+                let s = format!("Bernka Motion {}\ngrafis: {}\nrender: {}\n{}\n", env!("CARGO_PKG_VERSION"), self.title_gfx(), bm_render::gpu::status(), t.log.join("\n"));
                 let _ = std::fs::write(t.dir.join("hasil.txt"), &s);
                 println!("{s}");
                 std::process::exit(bad as i32);

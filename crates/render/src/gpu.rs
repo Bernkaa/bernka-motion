@@ -477,7 +477,9 @@ fn shade(q: vec4<f32>, w: vec3<f32>, n0: vec3<f32>) -> vec4<f32> {
   if (mode < 0) { D[ly * H.d.x + lx] = acc; return; }
   let i = cy * H.d.x + cx; let q = acc * P[0];
   if (q.w <= 0.0 && q.x <= 0.0) { return; }
-  D[i] = blend(mode, D[i], q, uhash(u32(i) ^ (u32(P[17]) * 2654435761u)));
+  // Mode Normal dipisah: lebih ringan, dan WARP lama (Windows 10) berhenti bila semua mode disatukan di sini.
+  var o = over(q, D[i]); if (mode != 0) { o = blend(mode, D[i], q, uhash(u32(i) ^ (u32(P[17]) * 2654435761u))); }
+  D[i] = o;
 }";
 
 impl<'r> Renderer<'r> {

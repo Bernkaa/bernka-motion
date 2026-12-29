@@ -45,7 +45,11 @@ jobs:
       - run: python installer/ambil-ffmpeg.py
       - shell: bash
         run: cygpath -w "$PWD/installer/ffmpeg" >> "$GITHUB_PATH"
+      # WARP di Server 2022 menghentikan perangkat pada shader yang sah, jadi kesamaan GPU dan CPU diuji di 2025 saja.
+      # Di 2022 kegagalan itu justru dipakai di langkah terakhir: aplikasi harus tetap selesai.
       - run: cargo test --workspace --release --locked
+        env:
+          BERNKA_GPU: ${{ matrix.os == 'windows-2022' && '0' || '' }}
       - run: cargo build --release --locked -p bm-app -p bm-cli
       - run: choco install nsis -y --no-progress
       - name: Buat installer
@@ -53,7 +57,7 @@ jobs:
         run: |
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           mkdir -p dist
-          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN=../target/release installer/installer.nsi
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$V" -DBIN='..\target\release' installer/installer.nsi
       - name: Pasang, jalankan, dan uji aplikasi yang terpasang
         shell: pwsh
         run: |
@@ -64,6 +68,10 @@ jobs:
           $p = Start-Process $exe -ArgumentList '--uji-mandiri', "$PWD\uji" -Wait -PassThru
           Get-Content uji\hasil.txt, "$env:APPDATA\BernkaMotion\catatan.txt" -ErrorAction Continue
           if ($p.ExitCode -ne 0) { throw "Uji mandiri gagal: $($p.ExitCode)" }
+          $env:BERNKA_GPU = '2'
+          $p = Start-Process $exe -ArgumentList '--uji-mandiri', "$PWD\uji\gpu" -Wait -PassThru
+          Get-Content uji\gpu\hasil.txt, "$env:APPDATA\BernkaMotion\catatan.txt" -ErrorAction Continue
+          if ($p.ExitCode -ne 0) { throw "Uji mandiri dengan GPU dipaksa gagal: $($p.ExitCode)" }
       - if: always()
         uses: actions/upload-artifact@v4
         with:

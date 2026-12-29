@@ -16,10 +16,10 @@ Name "Bernka Motion"
 OutFile "..\dist\BernkaMotion-${VERSION}-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Bernka Motion"
 RequestExecutionLevel user
-!define MUI_ICON "../assets/icon.ico"
-!define MUI_UNICON "../assets/icon.ico"
+!define MUI_ICON "..\assets\icon.ico"
+!define MUI_UNICON "..\assets\icon.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\bernka-motion.exe"
-!insertmacro MUI_PAGE_LICENSE "../LICENSE"
+!insertmacro MUI_PAGE_LICENSE "..\LICENSE"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -56,15 +56,15 @@ Section
     FileClose $0
   ${EndIf}
   SetOutPath "$INSTDIR"
-  File "${BIN}/bernka-motion.exe"
-  File "${BIN}/bernka-render.exe"
-  File "../LICENSE"
+  File "${BIN}\bernka-motion.exe"
+  File "${BIN}\bernka-render.exe"
+  File "..\LICENSE"
   SetOutPath "$INSTDIR\ffmpeg"
-  File "ffmpeg/ffmpeg.exe"
-  File "ffmpeg/LISENSI-GPLv3.txt"
-  File "ffmpeg/BACA-SAYA.txt"
+  File "ffmpeg\ffmpeg.exe"
+  File "ffmpeg\LISENSI-GPLv3.txt"
+  File "ffmpeg\BACA-SAYA.txt"
   SetOutPath "$INSTDIR\examples"
-  File "../examples/pembuka.bmotion"
+  File "..\examples\pembuka.bmotion"
   SetOutPath "$INSTDIR"
   CreateShortcut "$SMPROGRAMS\Bernka Motion.lnk" "$INSTDIR\bernka-motion.exe"
   WriteRegStr HKCU "Software\Classes\.bmotion" "" "BernkaMotion.Project"
