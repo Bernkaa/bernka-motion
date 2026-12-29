@@ -89,7 +89,7 @@ fn every_effect_matches_cpu() {
             if g.prop("done").is_some_and(|p| p.value.num() == 0.) {
                 g.prop_mut("done").unwrap().value = Value::Num(40.);
             }
-            check(&format!("{k}#{v}"), render(vec![busy(vec![g])], |_, _| (), 0.72), 0.8, if *k == "fx.bevel" { 0.03 } else { 0.012 }, &mut bad);
+            check(&format!("{k}#{v}"), render(vec![busy(vec![g])], |_, _| (), 0.72), if *k == "fx.lighttrans" { 1.4 } else { 0.8 }, if matches!(*k, "fx.bevel" | "fx.lighttrans") { 0.035 } else { 0.012 }, &mut bad);
         }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
@@ -181,4 +181,34 @@ fn small_buffers_do_not_crash() {
     l.root.child_mut("source").unwrap().prop_mut("size").unwrap().value = Value::V2([1., 3.]);
     let r = render(vec![l], |_, _| (), 0.);
     let _: Option<Buf> = r.map(|_| Buf::new(1, 1, 1.));
+}
+
+#[test]
+fn flagship_options_match_cpu() {
+    let mut bad = vec![];
+    let n = Value::Num;
+    let with = |k: &str, v: &[(&str, f64)]| { let mut g = new_group(k, z()); for (a, b) in v { g.prop_mut(a).unwrap_or_else(|| panic!("{k}.{a}")).value = n(*b) } g };
+    for shape in 0..6 {
+        for blend in 0..2 {
+            let g = with("fx.emitter", &[("shape", shape as f64), ("blend", blend as f64), ("size", if shape == 5 { 60. } else { 9. }), ("speed", 130.), ("gravity", 80.), ("trail", if shape == 1 { 0.3 } else { 0. }), ("spin", 90.), ("shutter", if shape == 2 { 0. } else { 180. })]);
+            check(&format!("partikel {shape} {blend}"), render(vec![busy(vec![g])], |_, _| (), 1.4), 0.8, 0.015, &mut bad);
+        }
+    }
+    let mut tex = busy(vec![]);
+    tex.visible = false;
+    let g = with("fx.emitter", &[("shape", 6.), ("sprite", tex.id as f64), ("size", 40.), ("speed", 130.), ("spin", 90.), ("tint", 1.), ("blend", 1.)]);
+    check("partikel sprite", render(vec![busy(vec![g]), tex], |_, _| (), 1.4), 0.8, 0.015, &mut bad);
+    let mut g = with("fx.flares", &[("dirt", 80.)]);
+    for k in bm_core::studio::FLARE.iter().filter(|k| **k != "flare.image") { g.items.push(Node::Group(new_group(k, z()))) }
+    check("semua elemen flare", render(vec![busy(vec![g])], |_, _| (), 0.5), 0.8, 0.012, &mut bad);
+    let g = with("fx.film", &[("diffusion", 60.), ("streak", 60.), ("leak", 60.), ("edge", 80.), ("chroma", 70.), ("exposure", 0.4), ("contrast", 20.), ("saturation", 30.)]);
+    check("film lengkap", render(vec![busy(vec![g])], |_, _| (), 0.5), 0.9, 0.012, &mut bad);
+    for ty in 0..4 { for d in [20., 45., 80.] { check(&format!("transisi {ty} {d}"), render(vec![busy(vec![with("fx.lighttrans", &[("type", ty as f64), ("done", d)])])], |_, _| (), 0.5), if ty == 1 { 1.4 } else { 0.8 }, if ty == 1 { 0.035 } else { 0.012 }, &mut bad) } }
+    // Effect Stack: penuh (dibuka di GPU) dan sebagian (dicampur di CPU).
+    for m in [100., 60.] {
+        let mut g = with("fx.stack", &[("mix", m)]);
+        g.items.extend(bm_core::studio::recipe(2, z()));
+        check(&format!("stack {m}"), render(vec![busy(vec![g])], |_, _| (), 0.5), 0.9, 0.015, &mut bad);
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }

@@ -7,6 +7,7 @@ pub mod fx;
 pub mod fx2;
 pub mod fx3;
 mod fx4;
+mod flare;
 pub mod sync;
 pub mod geo;
 #[cfg(feature = "gpu")]

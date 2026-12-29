@@ -3,10 +3,10 @@ use crate::buf::*;
 use crate::fx::{at_time, draw_sprites, other, pad_for, Ctx, Sprite};
 use crate::fx3::{add, canvas, fbm, light, lines};
 use crate::Buf;
-use bm_core::eval::{camera_view, layer_matrix, CameraView, Params};
-use bm_core::noise::{hash, noise1, noise3, rnd};
+use bm_core::eval::{camera_view, CameraView, Params};
+use bm_core::noise::{hash, noise3, rnd};
 use bm_core::LayerKind;
-use glam::{DVec3, Vec3};
+use glam::Vec3;
 use rayon::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
@@ -18,8 +18,9 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let lt = cx.layer.local(cx.t);
     match p.group.kind.as_str() {
         "fx.emitter" => emitter(b, p, cx),
-        "fx.flares" => flares(b, p, cx, lt),
+        "fx.flares" => crate::flare::draw(b, p, cx, lt),
         "fx.retimer" => retimer(b, p, cx),
+        "fx.stack" => stack(b, p, cx),
         "fx.starglow" => starglow(b, p),
         "fx.spectral" => spectral(b, p),
         "fx.edgerays" => edgerays(b, p, lt),
@@ -81,11 +82,27 @@ struct Part {
     id: u64,
     col: [f32; 3],
 }
+type Line = ([f32; 2], [f32; 2], f32, Px);
+/// Daftar gambar partikel, berurutan dari belakang; digambar CPU atau GPU.
+#[derive(Default)]
+pub(crate) struct Draws {
+    pub lines: Vec<Line>,
+    pub dots: Vec<Sprite>,
+    pub tex: Vec<(Arc<Buf>, Vec<Quad>)>,
+    pub add: bool,
+}
 fn emitter(b: Buf, p: &Params, cx: &Ctx) -> Buf {
-    let s = b.scale;
+    let mut b = { let q = canvas(b, cx); if p.b("over") { q } else { q.like() } };
+    let d = emit(p, cx, b.scale, [b.ox, b.oy]);
+    lines(&mut b, &d.lines, d.add);
+    draw_sprites(&mut b, &d.dots);
+    for (t, q) in &d.tex { sprites(&mut b, t, q, d.add) }
+    b
+}
+pub(crate) fn emit(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
+    let mut out = Draws { add: p.i("blend") == 0, ..Default::default() };
     let src = other(cx, p, "layer", s);
     let sprite = other(cx, p, "sprite", s.max(0.25));
-    let mut b = { let q = canvas(b, cx); if p.b("over") { q } else { q.like() } };
     let lt = cx.layer.local(cx.t);
     let (rate, life, lr) = (p.n("rate").max(0.), p.n("life").max(0.03), p.f("life_r") / 100.);
     let (kind, size3, sd) = (p.i("emitter"), p.get("area").v3().map(|v| v as f32), p.n("seed") as u64);
@@ -102,11 +119,11 @@ fn emitter(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     });
     // Teks dan shape berpusat di nol; samakan dengan bidang efek.
     let shift = { let l = cx.comp.layer(p.n("layer") as u64); if l.is_some_and(|l| matches!(l.kind, LayerKind::Shape | LayerKind::Text)) { let q = cx.r.proj.layer_size(cx.comp, l.unwrap()); [q[0] as f32 / 2., q[1] as f32 / 2.] } else { [0.; 2] } };
-    if kind == 4 && grain.is_empty() { return b }
+    if kind == 4 && grain.is_empty() { return out }
     let c = [p.c("c1"), p.c("c2"), p.c("c3")];
     let cm = p.i("color_mode");
     let (first, last) = (((lt - life * (1. + lr as f64)) * rate).floor().max((-warm * rate).floor()) as i64, (lt * rate).floor() as i64);
-    if last < first { return b }
+    if last < first { return out }
     let first = first.max(last - 60_000);
     // Posisi pemancar berubah saat dianimasikan; dihitung per 1/60 detik lalu dipakai bersama.
     let base = p.group.prop("pos").is_some_and(|q| q.animated() || q.expr.is_some());
@@ -185,9 +202,9 @@ fn emitter(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     };
     let parts: Vec<Part> = (first..=last).into_par_iter().filter_map(|i| sim(i, 0.)).collect();
     let z = cx.size.map(|v| v as f32);
-    let eye = Eye { cam: p.b("camera").then(|| camera_view(cx.r.proj, cx.comp, cx.t)), mid: [z[0] / 2., z[1] / 2.], o: [-b.ox as f32, -b.oy as f32], s, f: z[0] * 50. / 36. };
+    let eye = Eye { cam: p.b("camera").then(|| camera_view(cx.r.proj, cx.comp, cx.t)), mid: [z[0] / 2., z[1] / 2.], o: [-org[0] as f32, -org[1] as f32], s, f: z[0] * 50. / 36. };
     let (size, szr, sc, oc, op) = (p.f("size"), p.f("size_r") / 100., p.i("size_life"), p.i("op_life"), p.f("opacity") / 100.);
-    let (shape, add_, spin) = (p.i("shape"), p.i("blend") == 0, p.f("spin").to_radians());
+    let (shape, add_, spin) = (p.i("shape"), out.add, p.f("spin").to_radians());
     let (trail, tw, sh, fog) = (p.f("trail"), p.f("trail_w") / 100., p.f("shutter") / 360. / cx.comp.fps.max(1.) as f32, p.f("fog"));
     struct Drawn { z: f32, xy: [f32; 2], r: f32, a: f32, rot: f32, c: [f32; 3], tail: Option<[f32; 2]> }
     let mut v: Vec<Drawn> = parts.par_iter().filter_map(|q| {
@@ -211,25 +228,29 @@ fn emitter(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let pts: Vec<Option<(Part, [f32; 2], f32)>> = (0..=n).map(|j| sim(i, trail * j as f32 / n as f32).and_then(|q| eye.see(q.q).map(|e| (q, e.0, e.1)))).collect();
             (0..n as usize).filter_map(move |j| { let (a, z) = (pts[j]?, pts[j + 1]?); let f = 1. - j as f32 / n as f32; let w = size * tw * a.2 * s * 0.5 * f * curve(sc, a.0.u).max(0.15); (w > 0.02).then_some((a.1, z.1, w, premul([a.0.col[0], a.0.col[1], a.0.col[2], 1.], op * curve(oc, a.0.u) * f))) }).collect::<Vec<_>>()
         }).collect();
-        lines(&mut b, &ln, add_);
+        out.lines = ln;
     }
-    match (&sprite, shape) {
-        (Some(t), 6) => sprites(&mut b, t, &v.iter().map(|d| (d.xy, d.r, d.rot, d.a, if p.b("tint") { Some(d.c) } else { None })).collect::<Vec<_>>(), add_),
-        _ => {
-            let (mut dots, mut ln) = (vec![], vec![]);
-            for d in &v {
-                match d.tail { Some(t) if (t[0] - d.xy[0]).hypot(t[1] - d.xy[1]) > d.r * 0.7 => { let l = (t[0] - d.xy[0]).hypot(t[1] - d.xy[1]); ln.push((d.xy, t, d.r * 0.8, premul([d.c[0], d.c[1], d.c[2], 1.], d.a * (2. * d.r / (l + 2. * d.r)).max(0.08)))) } _ => dots.push(Sprite { x: d.xy[0], y: d.xy[1], r: d.r, c: [d.c[0], d.c[1], d.c[2], 1.], a: d.a, rot: d.rot, shape: match shape { 0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 5, _ => 0 }, add: add_ }) }
+    if let (Some(t), 6) = (&sprite, shape) {
+        let tint = p.b("tint");
+        out.tex.push((t.clone(), v.iter().map(|d| (d.xy, d.r, d.rot, d.a, tint.then_some(d.c))).collect()));
+        return out;
+    }
+    for d in &v {
+        match d.tail {
+            Some(t) if (t[0] - d.xy[0]).hypot(t[1] - d.xy[1]) > d.r * 0.7 => {
+                let l = (t[0] - d.xy[0]).hypot(t[1] - d.xy[1]);
+                out.lines.push((d.xy, t, d.r * 0.8, premul([d.c[0], d.c[1], d.c[2], 1.], d.a * (2. * d.r / (l + 2. * d.r)).max(0.08))));
             }
-            lines(&mut b, &ln, add_);
-            if shape == 5 { smoke(&mut b, &dots, sd) } else { draw_sprites(&mut b, &dots) }
+            _ => out.dots.push(Sprite { x: d.xy[0], y: d.xy[1], r: d.r, c: [d.c[0], d.c[1], d.c[2], 1.], a: d.a, rot: d.rot, shape: match shape { 1..=3 => shape as _, 4 => 5, _ => 0 }, add: add_ }),
         }
     }
-    b
+    if shape == 5 { out.tex = smoke(&out.dots, sd); out.dots.clear() }
+    out
 }
 /// Gumpalan asap: titik lembut yang tepinya digerogoti derau.
-fn smoke(b: &mut Buf, v: &[Sprite], sd: u64) {
+fn smoke(v: &[Sprite], sd: u64) -> Vec<(Arc<Buf>, Vec<Quad>)> {
     let n = 96usize;
-    let tex: Vec<Buf> = (0..4u32).map(|k| {
+    (0..4u32).map(|k| {
         let mut t = Buf::new(n, n, 1.);
         t.map(|x, y, _| {
             let (u, w) = ((x as f32 + 0.5) / n as f32 * 2. - 1., (y as f32 + 0.5) / n as f32 * 2. - 1.);
@@ -237,20 +258,21 @@ fn smoke(b: &mut Buf, v: &[Sprite], sd: u64) {
             let a = (smooth(1., 0.15, u.hypot(w) + (1. - f) * 0.55) * (0.35 + 0.65 * f)).clamp(0., 1.);
             [a; 4]
         });
-        t
-    }).collect();
-    for k in 0..4 {
-        let q: Vec<_> = v.iter().enumerate().filter(|(i, _)| i % 4 == k).map(|(_, s)| ([s.x, s.y], s.r * 1.6, s.rot + s.x * 0.001, s.a * 0.6, Some([s.c[0], s.c[1], s.c[2]]))).collect();
-        sprites(b, &tex[k], &q, v.first().is_some_and(|s| s.add));
-    }
+        (Arc::new(t), v.iter().enumerate().filter(|(i, _)| i % 4 == k as usize).map(|(_, s)| ([s.x, s.y], s.r * 1.6, s.rot + s.x * 0.001, s.a * 0.6, Some([s.c[0], s.c[1], s.c[2]]))).collect())
+    }).collect()
 }
-type Quad = ([f32; 2], f32, f32, f32, Option<[f32; 3]>);
+pub(crate) type Quad = ([f32; 2], f32, f32, f32, Option<[f32; 3]>);
 /// Gambar tekstur yang diputar dan diskalakan, berurutan dari belakang.
-fn sprites(b: &mut Buf, t: &Buf, v: &[Quad], add_: bool) {
+/// Rantai pengecilan tekstur sampai sisi terpendek 8 piksel.
+pub(crate) fn chain(t: &Arc<Buf>) -> Vec<Arc<Buf>> {
+    let mut mips = vec![t.clone()];
+    while mips[mips.len() - 1].w.min(mips[mips.len() - 1].h) > 8 { mips.push(Arc::new(mips[mips.len() - 1].half())) }
+    mips
+}
+fn sprites(b: &mut Buf, t: &Arc<Buf>, v: &[Quad], add_: bool) {
     let (w, h) = (b.w.max(1), b.h);
     if t.w == 0 || t.h == 0 { return }
-    let mut mips = vec![Arc::new(t.clone())];
-    while mips[mips.len() - 1].w.min(mips[mips.len() - 1].h) > 8 { mips.push(Arc::new(mips[mips.len() - 1].half())) }
+    let mips = chain(t);
     const BAND: usize = 32;
     let mut bands: Vec<Vec<u32>> = vec![vec![]; h.div_ceil(BAND)];
     for (i, q) in v.iter().enumerate() { let e = q.1 * 1.5 + 1.; if q.0[1] + e < 0. || q.0[1] - e > h as f32 || q.0[0] + e < 0. || q.0[0] - e > w as f32 { continue } let (a, z) = (((q.0[1] - e).max(0.) as usize) / BAND, ((q.0[1] + e).min(h as f32 - 1.).max(0.) as usize) / BAND); bands[a..=z].iter_mut().for_each(|b| b.push(i as u32)) }
@@ -278,159 +300,19 @@ fn sprites(b: &mut Buf, t: &Buf, v: &[Quad], add_: bool) {
     });
 }
 
-// ---------- Flare ----------
-/// Cahaya, pita (jumlah, panjang, tebal, sudut), sinar, cincin, hantu, sisi iris, pelangi, warna.
-struct Rig {
-    glow: f32,
-    streaks: (u32, f32, f32, f32),
-    rays: (u32, f32),
-    ring: f32,
-    ghosts: (u32, f32),
-    blades: f32,
-    chroma: f32,
-    tint: [[f32; 3]; 3],
-}
-const RIGS: [Rig; 10] = [
-    Rig { glow: 1., streaks: (0, 0., 0., 0.), rays: (90, 0.5), ring: 0.35, ghosts: (12, 1.), blades: 6., chroma: 0.5, tint: [[1., 0.85, 0.6], [1., 0.55, 0.3], [0.4, 0.75, 1.]] },
-    Rig { glow: 0.7, streaks: (1, 1.5, 0.0022, 0.), rays: (30, 0.18), ring: 0.05, ghosts: (9, 0.7), blades: 0., chroma: 0.35, tint: [[0.65, 0.82, 1.], [0.2, 0.45, 1.], [0.3, 0.6, 1.]] },
-    Rig { glow: 1.1, streaks: (6, 0.35, 0.003, 15.), rays: (160, 0.75), ring: 0.5, ghosts: (16, 1.1), blades: 6., chroma: 0.8, tint: [[1., 0.92, 0.8], [1., 0.75, 0.5], [0.6, 0.9, 0.7]] },
-    Rig { glow: 0.8, streaks: (3, 0.6, 0.0016, 0.), rays: (24, 0.3), ring: 0.2, ghosts: (7, 0.8), blades: 8., chroma: 0.6, tint: [[0.8, 0.95, 1.], [0.2, 0.8, 0.9], [0.9, 0.3, 0.8]] },
-    Rig { glow: 1.4, streaks: (0, 0., 0., 0.), rays: (50, 0.25), ring: 0.15, ghosts: (5, 0.5), blades: 0., chroma: 0.2, tint: [[1., 0.7, 0.35], [1., 0.4, 0.12], [1., 0.6, 0.3]] },
-    Rig { glow: 0.5, streaks: (4, 0.5, 0.0025, 45.), rays: (12, 0.5), ring: 0., ghosts: (0, 0.), blades: 4., chroma: 0.3, tint: [[1., 1., 1.], [0.7, 0.85, 1.], [1., 1., 1.]] },
-    Rig { glow: 0.9, streaks: (2, 1.2, 0.0018, 0.), rays: (220, 0.9), ring: 0.8, ghosts: (20, 0.9), blades: 7., chroma: 1., tint: [[1., 0.95, 1.], [0.75, 0.5, 1.], [0.5, 1., 0.9]] },
-    Rig { glow: 1.2, streaks: (0, 0., 0., 0.), rays: (0, 0.), ring: 0., ghosts: (0, 0.), blades: 0., chroma: 0., tint: [[1., 0.9, 0.75], [1., 0.6, 0.35], [1., 1., 1.]] },
-    Rig { glow: 0.6, streaks: (1, 0.9, 0.006, 90.), rays: (40, 0.3), ring: 0.1, ghosts: (6, 0.9), blades: 5., chroma: 0.4, tint: [[0.7, 1., 0.8], [0.15, 0.9, 0.5], [0.4, 1., 0.6]] },
-    Rig { glow: 0.9, streaks: (8, 0.28, 0.0022, 0.), rays: (64, 0.4), ring: 0.25, ghosts: (10, 0.9), blades: 8., chroma: 0.7, tint: [[1., 0.8, 0.85], [1., 0.3, 0.45], [1., 0.6, 0.8]] },
-];
-fn flares(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
-    let s = b.scale;
-    let b = canvas(b, cx);
-    let g = &RIGS[p.i("style").min(RIGS.len() - 1)];
-    let z = cx.size.map(|v| v as f32);
-    let k = |n: &str| p.f(n) / 100.;
-    // Sumber: titik di layar, atau setiap cahaya di komposisi.
-    let mut src: Vec<([f32; 2], f32, [f32; 3])> = vec![];
-    if p.i("source") == 1 {
-        let cam = camera_view(cx.r.proj, cx.comp, cx.t);
-        for l in cx.comp.layers.iter().filter(|l| l.kind == LayerKind::Light && l.visible && l.active(cx.t)) {
-            let w = layer_matrix(cx.r.proj, cx.comp, l, cx.t).transform_point3(DVec3::ZERO);
-            let (Some(q), Some(g)) = (cam.project(w), l.root.child("light")) else { continue };
-            let q2 = cx.r.params(cx.comp, l, g, cx.t);
-            if q2.i("type") == 0 || q2.i("type") == 4 { continue }
-            let c = q2.c("color");
-            // Cahaya yang jauh tampak lebih kecil.
-            let d = (cam.zoom / cam.view.transform_point3(w).z.max(1.)) as f32;
-            src.push(([q[0] as f32, q[1] as f32], q2.f("intensity").max(0.) / 100. * d.clamp(0.1, 3.), [c[0], c[1], c[2]]));
-        }
-    } else { let q = p.v2("center"); src.push(([q[0] as f32, q[1] as f32], 1., [1.; 3])) }
-    let fl = 1. - k("flicker") * (0.5 + 0.5 * noise1(lt * p.n("speed") * 6., p.n("seed") as u64 ^ 5) as f32).clamp(0., 1.);
-    // Penghalang: alpha layer lain di sekitar titik cahaya meredupkannya bertahap.
-    let mask = other(cx, p, "mask", s);
-    let seen = |q: [f32; 2]| mask.as_ref().map_or(1., |m| { let r = 14f32; let mut a = 0.; for i in 0..24 { let (d, t) = (((i as f32 + 0.5) / 24.).sqrt() * r, i as f32 * 2.4); a += m.sample((q[0] + t.cos() * d) * m.scale - m.ox as f32, (q[1] + t.sin() * d) * m.scale - m.oy as f32)[3] } 1. - a / 24. });
-    // Dihitung pada paling banyak 960 piksel lalu dibesarkan; isinya halus sehingga tidak terlihat bedanya.
-    let lo = (960. / b.w.max(1) as f32).min(1.);
-    let mut f = Buf::new(((b.w as f32 * lo) as usize).max(1), ((b.h as f32 * lo) as usize).max(1), s * lo);
-    let u = z[0].max(z[1]);
-    let (col, sz, sd) = (p.c("color"), p.f("scale") / 100., p.n("seed") as u64);
-    let (kg, ks, kr, ko, kh) = (k("glow") * g.glow, k("streak"), k("rays") * g.rays.1, k("ring") * g.ring, k("ghosts") * g.ghosts.1);
-    let (ch, bl) = (k("chroma") * g.chroma, if p.f("blades") >= 3. { p.f("blades") } else { g.blades });
-    let hot: Vec<_> = src.iter().map(|(q, a, c)| {
-        // Di dekat tepi layar cahaya boleh menguat, seperti kaca yang tersorot miring.
-        let e = ((q[0] / z[0] - 0.5).abs().max((q[1] / z[1] - 0.5).abs()) * 2.).clamp(0., 2.);
-        (*q, a * k("bright") * fl * seen(*q) * (1. + k("edge") * smooth(0.6, 1., e)) * (1. - smooth(1.2, 1.7, e)), [c[0] * col[0], c[1] * col[1], c[2] * col[2]])
-    }).filter(|q| q.1 > 1e-3).collect();
-    if hot.is_empty() { return b }
-    struct Ghost { at: f32, r: f32, a: f32, c: [f32; 3], hollow: f32, rot: f32 }
-    let gh: Vec<Ghost> = (0..g.ghosts.0 as u64).map(|i| { let r = |k: u64| rnd(sd ^ 0xF1A2E, i * 7 + k) as f32; Ghost { at: lerp(0.25, 2.35, (i as f32 + r(0)) / g.ghosts.0 as f32), r: lerp(0.008, 0.075, r(1).powf(1.8)) * (1. + 0.5 * r(2)), a: 0.05 + 0.13 * r(3), c: { let h = r(4); std::array::from_fn(|k| lerp(g.tint[2][k], [1., 0.6, 0.35][k], h) * (0.5 + 0.5 * r(5))) }, hollow: r(6), rot: 0.3 + r(2) * 0.2 } }).collect();
-    let fs = f.scale;
-    let (ox, oy) = (b.ox as f32 * lo, b.oy as f32 * lo);
-    let ang = p.f("angle").to_radians();
-    f.map(|x, y, _| {
-        let (px, py) = ((x as f32 + 0.5 + ox) / fs, (y as f32 + 0.5 + oy) / fs);
-        let mut l = [0f32; 3];
-        for (i, (c, a, tc)) in hot.iter().enumerate() {
-            let (dx, dy) = ((px - c[0]) / u / sz, (py - c[1]) / u / sz);
-            let d = dx.hypot(dy);
-            let t = dy.atan2(dx) + ang;
-            let mut e = [0f32; 3];
-            // Inti dan lingkar cahaya: tiga peluruhan berbeda, dari putih ke warna tepi.
-            let core = kg * 0.0006 / (d * d + 0.00016);
-            let (h1, h2) = (kg * (-d * 14.).exp() * 0.5, kg * (-d * 4.5).exp() * 0.14);
-            for j in 0..3 { e[j] += core * lerp(1., g.tint[0][j], 0.35) + h1 * g.tint[0][j] + h2 * g.tint[1][j] }
-            if kr > 0. && g.rays.0 > 0 {
-                let n = g.rays.0 as f32;
-                let q = (noise3(t.cos() * n * 0.16, t.sin() * n * 0.16, lt as f32 * p.f("speed") * 0.3, 21 + i as u32).abs() * 1.6).min(1.).powi(3) + (noise3(t.cos() * n * 0.5, t.sin() * n * 0.5, 3., 22) * 0.5 + 0.5).powi(6) * 0.7;
-                let r = kr * q * (-d * 7.).exp() * 0.75 * smooth(0., 0.02, d);
-                for j in 0..3 { e[j] += r * lerp(g.tint[0][j], g.tint[1][j], (d * 6.).min(1.)) }
-            }
-            if ks > 0. {
-                let (n, len, w, a0) = g.streaks;
-                for j in 0..n {
-                    let q = a0.to_radians() + ang + j as f32 * PI / n as f32;
-                    let (sn, cs) = q.sin_cos();
-                    let (m, v) = ((dx * cs + dy * sn).abs(), (-dx * sn + dy * cs).abs());
-                    let ww = w * (1. + 0.6 / (1. + m * 40.));
-                    let r = ks * ((-(v / ww).powi(2)).exp() + 0.12 * (-v / (ww * 6.)).exp()) * (-m / (len * 0.28)).exp() * 0.9;
-                    for c in 0..3 { e[c] += r * lerp(1., g.tint[1][c], smooth(0.02, 0.2, m)) }
-                }
-            }
-            if ko > 0. {
-                // Cincin pelangi: tiap warna punya jari-jari sendiri.
-                let shimmer = 0.6 + 0.4 * noise3(t.cos() * 9., t.sin() * 9., 1., 23);
-                for j in 0..3 { let r = 0.155 + (j as f32 - 1.) * -0.008 * (0.4 + ch); e[j] += ko * 0.2 * shimmer * (-((d - r) / 0.0075).powi(2)).exp() }
-            }
-            for j in 0..3 { l[j] += e[j] * a * tc[j] }
-            if kh > 0. {
-                let mid = [z[0] / 2., z[1] / 2.];
-                for h in &gh {
-                    let q = [c[0] + (mid[0] - c[0]) * h.at, c[1] + (mid[1] - c[1]) * h.at];
-                    let (gx, gy) = ((px - q[0]) / u, (py - q[1]) / u);
-                    let r = h.r * (1. + 0.4 * h.at) * sz;
-                    let d = gx.hypot(gy);
-                    if d > r * 1.35 { continue }
-                    let d = if bl >= 3. { let w = TAU / bl; let t = (gy.atan2(gx) + h.rot).rem_euclid(w) - w / 2.; d * t.cos() / (w / 2.).cos() * 0.97 } else { d };
-                    for j in 0..3 {
-                        let r = r * (1. + (j as f32 - 1.) * 0.045 * ch);
-                        let v = d / r;
-                        let m = (1. - smooth(0.93, 1., v)) * lerp(1., 0.25 + 1.3 * v.powi(5), h.hollow);
-                        l[j] += m * h.a * h.c[j] * kh * a * tc[j];
-                    }
-                }
-            }
-        }
-        [l[0], l[1], l[2], 1.]
-    });
-    // Debu di kaca depan hanya tampak bila tersorot.
-    let dirt = k("dirt");
-    if dirt > 0. {
-        let r = f.w as f32 * 0.06;
-        let g = gauss(&f, r, r, true);
-        let w = f.w;
-        f.map(|x, y, q| {
-            let (u, v) = ((x as f32 + ox) / fs / u * 26., (y as f32 + oy) / fs / u * 26.);
-            let mut m = 0f32;
-            for z in [1f32, 2.3] {
-                let (i, j) = ((u * z).floor(), (v * z).floor());
-                for a in -1..=1 { for e in -1..=1 {
-                    let id = hash((i as i64 + a) as u64 ^ ((j as i64 + e) as u64) << 24 ^ sd << 48 ^ z.to_bits() as u64);
-                    if rnd(id, 0) > 0.4 { continue }
-                    let (cx, cy, r) = (i + a as f32 + rnd(id, 1) as f32, j + e as f32 + rnd(id, 2) as f32, 0.12 + 0.6 * (rnd(id, 3) as f32).powi(2));
-                    let d = (u * z - cx).hypot(v * z - cy) / r;
-                    m = m.max((1. - smooth(0.75, 1., d)) * (0.3 + 0.5 * d.powi(4)) * (0.3 + 0.7 * rnd(id, 4) as f32));
-                } }
-            }
-            m += (noise3(u * 3., v * 0.4, 0., 61).abs() * noise3(u * 0.7, v * 5., 0., 62).abs()) * 0.5;
-            let h = g.px[y * w + x];
-            std::array::from_fn(|c| if c == 3 { 1. } else { q[c] + h[c] * m * dirt * 3. })
-        });
+// ---------- Effect Stack ----------
+fn stack(b: Buf, p: &Params, cx: &Ctx) -> Buf {
+    let mix_ = p.f("mix") / 100.;
+    let src = (mix_ < 1.).then(|| b.clone());
+    if mix_ <= 0. { return b }
+    let mut o = b;
+    for g in p.group.groups().filter(|g| g.enabled && g.kind.starts_with("fx.") && !crate::fx::inert(&g.kind)) {
+        o = crate::fx::apply(o, &Params { group: g, ..*p }, cx);
     }
-    let only = p.b("only");
-    let mut o = if only { b.like() } else { b };
-    o.map(|x, y, q| {
-        let v = f.sample_clamp((x as f32 + 0.5) * lo, (y as f32 + 0.5) * lo);
-        // Kurva film supaya pusat yang sangat terang tetap halus menuju putih.
-        light(q, std::array::from_fn(|c| 1. - (-v[c] * 1.25).exp()))
-    });
+    if let Some(s) = src {
+        let (dx, dy) = (o.ox - s.ox, o.oy - s.oy);
+        o.map(|x, y, q| mix(s.get(x as i32 + dx, y as i32 + dy), q, mix_));
+    }
     o
 }
 
@@ -450,6 +332,18 @@ fn retimer(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let t = tin + (k / fps).clamp(0., (cx.layer.tout - tin - 0.5 / cf).max(0.)) + 1e-6;
         if matches!(cx.layer.kind, LayerKind::Shape | LayerKind::Text) { at_time(cx, t, b.scale).map(Arc::new) } else { cx.r.layer_content(cx.comp, cx.layer, t, b.scale, cx.depth + 1, Some(cx.index)) }
     };
+    // Matte dibaca pada waktu sumber yang sama dengan gambarnya. Hanya untuk gambar tanpa bagian tembus.
+    let guide = cx.comp.layer(p.n("matte") as u64).filter(|l| l.id != cx.layer.id);
+    let (by_luma, inv) = (p.i("matte_from") == 1, p.b("invert"));
+    let mask = |k: f64, like: &Buf| -> Option<Arc<Buf>> {
+        let t = tin + (k / fps).clamp(0., (cx.layer.tout - tin - 0.5 / cf).max(0.)) + 1e-6;
+        let m = cx.r.layer_content(cx.comp, guide?, t, like.scale, cx.depth + 1, None)?;
+        if !by_luma && !inv && (m.w, m.h, m.ox, m.oy) == (like.w, like.h, like.ox, like.oy) { return Some(m) }
+        let mut o = like.like();
+        let (dx, dy) = (like.ox - m.ox, like.oy - m.oy);
+        o.map(|x, y, _| { let q = m.get(x as i32 + dx, y as i32 + dy); let v = if by_luma { luma(q) } else { q[3] }; let v = v.clamp(0., 1.); [0., 0., 0., if inv { 1. - v } else { v }] });
+        Some(Arc::new(o))
+    };
     let one = |u: f64| -> Option<Buf> {
         let f = u * fps;
         let (a, k) = (f.floor(), (f - f.floor()) as f32);
@@ -457,7 +351,13 @@ fn retimer(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             0 => get((f + 1e-4).floor()).map(|a| (*a).clone()),
             _ if !(0.002..=0.998).contains(&k) => get(f.round()).map(|a| (*a).clone()),
             1 => { let (a, z) = (get(a)?, get(a + 1.)?); crate::retime::blend(&[(a, 1. - k), (z, k)]) }
-            _ => { let (x, z) = (get(a)?, get(a + 1.)?); Some(crate::retime::between(&cx.r.cache.flows, &x, &z, k)) }
+            _ => {
+                let (x, z) = (get(a)?, get(a + 1.)?);
+                match guide.and_then(|_| Some((mask(a, &x)?, mask(a + 1., &z)?))) {
+                    Some((mx, mz)) => Some(crate::retime::layered(&cx.r.cache.flows, [&x, &mx], [&z, &mz], k)),
+                    None => Some(crate::retime::between(&cx.r.cache.flows, &x, &z, k)),
+                }
+            }
         }
     };
     let mb = p.f("blur") / 100.;
@@ -609,7 +509,7 @@ fn leak_at(u: f32, v: f32, e: f32, sd: u32, c: &[Px; 3]) -> [f32; 3] {
     l
 }
 /// Bocoran cahaya sangat halus, cukup dihitung di petak kecil lalu diregangkan.
-pub(crate) struct LeakMap(Buf);
+pub(crate) struct LeakMap(pub Buf);
 pub(crate) fn leak_map(e: f32, sd: u32, c: &[Px; 3]) -> LeakMap {
     let mut b = Buf::new(163, 93, 1.);
     b.map(|x, y, _| { let l = leak_at((x as f32 - 1.) / 160., (y as f32 - 1.) / 90., e, sd, c); [l[0], l[1], l[2], 1.] });

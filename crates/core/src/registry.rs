@@ -610,6 +610,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.retimer", "Motion Retime", TIM, &[
         ch("mode", "Time Remap Mode", 0, &["Speed", "Frame Number"]), pc("speed", "Speed", 50., 0., 1000.), n("frame", "Frame Number", 0., 0., 1000000.), n("source", "Input Frame Rate (0 = composition)", 0., 0., 240.),
         ch("interp", "Frame Interpolation", 2, &["Nearest", "Blend", "Motion Weighted Warp"]), pc("blur", "Motion Blur", 0., 0., 400.),
+        ly("matte", "Foreground Matte Layer"), ch("matte_from", "Matte Uses", 0, &["Alpha", "Luma"]), ck("invert", "Invert Matte", false),
     ]),
     g("fx.starglow", "Star Glow", STY, &[
         n("points", "Points", 8., 2., 16.), n("length", "Streak Length", 160., 1., 2000.), n("intensity", "Intensity", 1., 0., 20.), pc("threshold", "Threshold", 88., 0., 100.), an("angle", "Rotation", 0.),
@@ -641,6 +642,19 @@ pub static GROUPS: &[GSpec] = &[
         pc("explode", "Explode", 0., 0., 1000.), pc("fall", "Explode Gravity", 0., -500., 500.), n("seed", "Random Seed", 0., 0., 1000.),
     ]),
     g("fx.environ", "3D Environment", D3, &[ly("layer", "Panorama Layer"), pc("intensity", "Intensity", 100., 0., 1000.), an("rotate", "Rotation", 0.), pc("blur", "Blur", 0., 0., 100.)]),
+    // --- Elemen Flare Studio ---
+    g("flare.glow", "Glow", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), pc("scale", "Size", 100., 1., 1000.), co("c1", "Inner Color", 1., 0.85, 0.6), co("c2", "Outer Color", 1., 0.55, 0.3)]),
+    g("flare.streak", "Streak", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), n("count", "Count", 1., 1., 24.), pc("length", "Length", 120., 1., 1000.), n("width", "Thickness", 4., 0.2, 200.), an("angle", "Angle", 0.), co("c1", "Color", 0.2, 0.45, 1.)]),
+    g("flare.rays", "Rays", "Flare", &[pc("bright", "Brightness", 60., 0., 1000.), n("count", "Density", 90., 4., 500.), pc("length", "Length", 100., 5., 1000.), co("c1", "Inner Color", 1., 0.85, 0.6), co("c2", "Outer Color", 1., 0.55, 0.3)]),
+    g("flare.spark", "Spikes", "Flare", &[pc("bright", "Brightness", 80., 0., 1000.), n("count", "Count", 14., 1., 60.), pc("length", "Length", 60., 1., 1000.), pc("random", "Length Random", 70., 0., 100.), n("width", "Thickness", 3., 0.2, 200.), an("angle", "Angle", 0.), co("c1", "Color", 1., 0.9, 0.8), n("seed", "Random Seed", 0., 0., 1000.)]),
+    g("flare.ring", "Halo Ring", "Flare", &[pc("bright", "Brightness", 40., 0., 1000.), pc("radius", "Radius", 100., 1., 1000.), pc("width", "Thickness", 100., 5., 2000.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color", 1., 1., 1.)]),
+    g("flare.hoop", "Rainbow Hoop", "Flare", &[pc("bright", "Brightness", 60., 0., 1000.), pc("distance", "Distance from Light", 200., -300., 500.), pc("radius", "Radius", 100., 1., 1000.), pc("width", "Thickness", 100., 5., 2000.), an("arc", "Arc", 140.), pc("chroma", "Chromatic Spread", 300., 0., 2000.), co("c1", "Color", 1., 1., 1.)]),
+    g("flare.ghosts", "Iris Chain", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), n("count", "Count", 10., 1., 60.), pc("scale", "Size", 100., 1., 1000.), pc("spread", "Spread", 100., 5., 500.), n("blades", "Iris Sides (0 = round)", 6., 0., 12.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color 1", 0.4, 0.75, 1.), co("c2", "Color 2", 1., 0.6, 0.35), n("seed", "Random Seed", 0., 0., 1000.)]),
+    g("flare.iris", "Single Iris", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), pc("distance", "Distance from Light", 160., -300., 500.), pc("scale", "Size", 100., 1., 1000.), n("blades", "Iris Sides (0 = round)", 6., 0., 12.), an("angle", "Rotation", 20.), pc("hollow", "Hollow", 40., 0., 100.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color", 0.4, 0.75, 1.)]),
+    g("flare.image", "Image", "Flare", &[ly("layer", "Image Layer"), pc("bright", "Brightness", 100., 0., 1000.), pc("distance", "Distance from Light", 0., -300., 500.), pc("scale", "Size", 100., 1., 1000.), an("angle", "Rotation", 0.), ck("aim", "Aim at Light", false), co("c1", "Tint", 1., 1., 1.)]),
+    g("fx.stack", "Effect Stack", STY, &[pc("mix", "Strength", 100., 0., 100.)]),
+    g("fx.ao", "3D Ambient Occlusion", D3, &[pc("amount", "Amount", 100., 0., 200.), n("radius", "Radius", 160., 1., 10000.), n("samples", "Samples", 12., 4., 64.)]),
+    g("fx.part", "3D Part Transform", D3, &[n("part", "Part Number", 1., 1., 10000.), p3("position", "Position", 0., 0., 0.), an("rotation_x", "X Rotation", 0.), an("rotation_y", "Y Rotation", 0.), an("rotation_z", "Z Rotation", 0.), pc("scale", "Scale", 100., 0., 10000.), p3("pivot", "Pivot Offset", 0., 0., 0.), ck("hide", "Hide Part", false)]),
     // --- Audio ---
     g("fx.a_eq", "Parametric EQ", AUD, &[
         n("lowcut", "Low Cut (Hz)", 10., 10., 2000.),
@@ -820,6 +834,9 @@ pub fn aliases(kind: &str) -> &'static str {
         "fx.skin" => "beauty kulit wajah haluskan retouch",
         "fx.replicate" => "element 3d array duplikat susun salin cloner",
         "fx.deform" => "element 3d puntir pecah ledak twist bend",
+        "fx.stack" => "looks builder magic bullet look rantai efek susun tumpuk designer",
+        "fx.ao" => "element 3d bayangan celah ambient occlusion ssao",
+        "fx.part" => "element 3d bagian grup animasi model part",
         "fx.environ" => "element 3d hdri pantulan refleksi environment map",
         "fx.deepglow" => "cahaya pendar bloom",
         "fx.energy" => "saber lightsaber neon pedang laser listrik",

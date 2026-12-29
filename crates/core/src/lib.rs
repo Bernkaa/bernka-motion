@@ -14,6 +14,7 @@ pub mod preset;
 pub mod presets;
 pub mod reformat;
 pub mod registry;
+pub mod studio;
 pub mod templates;
 pub mod value;
 

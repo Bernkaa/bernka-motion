@@ -39,6 +39,11 @@ fn sm(a: f32, b: f32, x: f32) -> f32 {
   if (abs(b - a) < 1e-9) { return select(1.0, 0.0, x < a); }
   let t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t);
 }
+// Tambahkan cahaya tanpa melewati putih; sama dengan `fx3::light`.
+fn tambah(q: vec4<f32>, l: vec3<f32>) -> vec4<f32> {
+  let a = max(q.xyz, vec3<f32>(0.0)); let b = max(l, vec3<f32>(0.0)); let r = select(a, a + b - a * min(b, vec3<f32>(1.0)), a < vec3<f32>(1.0));
+  return vec4<f32>(r, max(q.w, min(max(r.x, max(r.y, r.z)), 1.0)));
+}
 fn sat1(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn emod(x: f32, n: f32) -> f32 { return x - n * floor(x / n); }
 fn rot2(x: f32, y: f32, a: f32) -> vec2<f32> { let s = sin(a); let c = cos(a); return vec2<f32>(x * c - y * s, x * s + y * c); }

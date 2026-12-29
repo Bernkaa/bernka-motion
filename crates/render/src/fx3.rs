@@ -446,8 +446,8 @@ fn twitch(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
 
 // ---------- Warna ----------
 /// Tiap gaya: kontras, saturasi, warna bayangan, warna terang, pudar.
-type Look = (f32, f32, [f32; 3], [f32; 3], f32);
-const LOOKS: [Look; 24] = [
+pub(crate) type Look = (f32, f32, [f32; 3], [f32; 3], f32);
+pub(crate) const LOOKS: [Look; 24] = [
     (0.35, 1.12, [-0.01, 0.0, 0.025], [0.03, 0.012, -0.02], 0.02),
     (0.3, 0.92, [-0.03, 0.012, 0.03], [0.05, 0.02, -0.045], 0.01),
     (0.15, 0.85, [0.03, 0.01, 0.03], [0.03, 0.015, -0.03], 0.08),

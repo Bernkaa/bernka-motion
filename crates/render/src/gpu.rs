@@ -12,6 +12,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 // Shader juga harus lolos FXC (DirectX): jangan menulis komponen vektor dengan indeks dinamis, pakai `select`.
 const LIB: &str = include_str!("gpu.wgsl");
 
+#[path = "gpu_kreatif.rs"]
+mod kreatif;
+
 type Free = Mutex<HashMap<u64, Vec<wgpu::Buffer>>>;
 struct Mem {
     b: Option<wgpu::Buffer>,
@@ -656,7 +659,7 @@ impl<'r> Renderer<'r> {
         }
         t = self.posterized(c, l, t);
         let (all, fx_on) = (l.effects().count(), l.fx_on && !l.adjustment && l.effects().any(|e| e.enabled && !e.kind.ends_with("ctl")));
-        let on_gpu = fx_on && l.effects().any(|e| e.enabled && supported(&e.kind));
+        let on_gpu = fx_on && l.effects().any(|e| e.enabled && (supported(&e.kind) || e.kind == "fx.stack"));
         let sub = if let LayerKind::Item(i) = l.kind { self.proj.comp(i) } else { None };
         let solid = l.kind == LayerKind::Solid && !l.masks().any(|m| m.enabled);
         if !on_gpu && sub.is_none() && !solid {
@@ -737,8 +740,13 @@ impl<'r> Renderer<'r> {
             b = Side::G(g.fits(x.w, x.h).then(|| g.upload(x))?);
         }
         b = shift(b, 1);
-        for (i, e) in l.effects().enumerate() {
-            if !which.contains(&i) || !e.enabled || e.kind.ends_with("ctl") || fx::inert(&e.kind) {
+        // Effect Stack penuh sama dengan efek-efek di dalamnya yang dipasang berurutan.
+        let mut list: Vec<(usize, &bm_core::Group)> = vec![];
+        for (i, e) in l.effects().enumerate().filter(|(i, e)| which.contains(i) && e.enabled) {
+            if e.kind == "fx.stack" && self.params(c, l, e, t).f("mix") >= 100. { list.extend(e.groups().filter(|g| g.enabled && g.kind.starts_with("fx.")).map(|g| (i, g))) } else { list.push((i, e)) }
+        }
+        for (i, e) in list {
+            if e.kind.ends_with("ctl") || fx::inert(&e.kind) {
                 continue;
             }
             let (p, cx) = (self.params(c, l, e, t), Ctx { r: self, comp: c, layer: l, t, size, depth, index: i });
@@ -781,6 +789,7 @@ pub const SUPPORTED: &[&str] = &[
     "fx.wave", "fx.twirl", "fx.bulge", "fx.ripple", "fx.turbulent", "fx.mirror", "fx.polar", "fx.offset", "fx.tile", "fx.optics", "fx.kaleido", "fx.shake", "fx.fill",
     "fx.ramp", "fx.four", "fx.checker", "fx.grid", "fx.circle", "fx.chroma", "fx.luma", "fx.spill", "fx.fractal", "fx.grain", "fx.glow", "fx.rgbsplit", "fx.shadow",
     "fx.mosaic", "fx.edges", "fx.emboss", "fx.vignette", "fx.linwipe", "fx.radwipe", "fx.iris", "fx.blinds", "fx.bevel", "fx.scan",
+    "fx.flares", "fx.emitter", "fx.starglow", "fx.edgerays", "fx.spectral", "fx.leak", "fx.lighttrans", "fx.film", "fx.deepglow", "fx.twitch",
 ];
 
 /// Versi GPU satu efek; `None` bila kombinasi parameternya dikerjakan CPU.
@@ -1106,6 +1115,6 @@ fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
             if d >= 1. { return Some(g.fill(b.dim(), [0.; 4])) }
             map!(b, "fx.blinds", "let g = emod((x + f32(H.s.z)) * P[0] + (y + f32(H.s.w)) * P[1], P[2]); return q * sat1((g - P[3] * P[2]) / P[4] + 0.5);", ux, uy, (p.f("width") * s).max(1.), d, (p.f("feather") * s).max(1.))
         }
-        _ => None,
+        _ => kreatif::apply(g, b, p, cx),
     }
 }
