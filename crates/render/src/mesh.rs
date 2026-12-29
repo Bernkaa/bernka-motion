@@ -216,7 +216,69 @@ impl Model {
     }
 }
 
+impl Posed {
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        self.tris.iter().flat_map(|t| t.p).fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(p), b.max(p)))
+    }
+    /// Belah segitiga besar supaya lengkungan tampak halus. Sisi dibelah menurut panjangnya saja,
+    /// jadi dua segitiga bertetangga selalu membelah sisi bersama di titik yang sama.
+    pub fn fine(&self, edge: f32, limit: usize) -> Vec<Tri> {
+        let mut v = self.tris.clone();
+        for _ in 0..7 {
+            if v.len() > limit { break }
+            let mut o = Vec::with_capacity(v.len() * 2);
+            let mut any = false;
+            for t in &v {
+                let long: [bool; 3] = std::array::from_fn(|i| t.p[i].distance(t.p[(i + 1) % 3]) > edge);
+                let n = long.iter().filter(|l| **l).count();
+                if n == 0 { o.push(*t); continue }
+                any = true;
+                type C = (Vec3, Vec3, Vec2);
+                let q: [C; 3] = std::array::from_fn(|i| (t.p[i], t.n[i], t.uv[i]));
+                let m: [C; 3] = std::array::from_fn(|i| { let (a, b) = (q[i], q[(i + 1) % 3]); ((a.0 + b.0) / 2., (a.1 + b.1).normalize_or(a.1), (a.2 + b.2) / 2.) });
+                let mut put = |a: C, b: C, c: C| o.push(Tri { p: [a.0, b.0, c.0], n: [a.1, b.1, c.1], uv: [a.2, b.2, c.2], mat: t.mat });
+                match n {
+                    3 => { put(q[0], m[0], m[2]); put(m[0], q[1], m[1]); put(m[2], m[1], q[2]); put(m[0], m[1], m[2]) }
+                    2 => { let k = long.iter().position(|l| !l).unwrap(); let (a, b, c) = (k, (k + 1) % 3, (k + 2) % 3); put(q[a], q[b], m[b]); put(q[a], m[b], m[c]); put(m[c], m[b], q[c]) }
+                    _ => { let k = long.iter().position(|l| *l).unwrap(); let (a, b, c) = (k, (k + 1) % 3, (k + 2) % 3); put(q[a], m[a], q[c]); put(m[a], q[b], q[c]) }
+                }
+            }
+            v = o;
+            if !any { break }
+        }
+        v
+    }
+    /// Salinan dengan tiap titik dipindah `f`; normal mengikuti perubahan bentuk setempat.
+    pub fn bent(&self, f: &(dyn Fn(Vec3) -> Vec3 + Sync), shift: &(dyn Fn(usize) -> glam::Affine3A + Sync), step: f32) -> Posed {
+        use rayon::prelude::*;
+        let tris: Vec<Tri> = self.tris.par_iter().enumerate().map(|(i, t)| {
+            let a = shift(i);
+            let mut o = *t;
+            for k in 0..3 {
+                let p = t.p[k];
+                let q = f(p);
+                let j = glam::Mat3::from_cols((f(p + Vec3::X * step) - q) / step, (f(p + Vec3::Y * step) - q) / step, (f(p + Vec3::Z * step) - q) / step);
+                let n = Vec3::new(j.y_axis.cross(j.z_axis).dot(t.n[k]), j.z_axis.cross(j.x_axis).dot(t.n[k]), j.x_axis.cross(j.y_axis).dot(t.n[k]));
+                o.p[k] = q;
+                o.n[k] = a.transform_vector3(n.normalize_or(t.n[k])).normalize_or(t.n[k]);
+            }
+            o.p = o.p.map(|p| a.transform_point3(p));
+            o
+        }).collect();
+        let bvh = Bvh::new(&tris);
+        Posed { tris, bvh }
+    }
+    /// Gandakan seluruh bentuk dengan matriks-matriks yang diberikan.
+    pub fn many(&self, m: &[glam::Affine3A]) -> Posed {
+        use rayon::prelude::*;
+        let tris: Vec<Tri> = m.par_iter().flat_map_iter(|a| self.tris.iter().map(move |t| Tri { p: t.p.map(|p| a.transform_point3(p)), n: t.n.map(|n| a.transform_vector3(n).normalize_or(n)), ..*t })).collect();
+        let bvh = Bvh::new(&tris);
+        Posed { tris, bvh }
+    }
+}
+
 /// Pohon kotak pembatas untuk menguji apakah sinar terhalang.
+#[derive(Default)]
 pub struct Bvh {
     n: Vec<BNode>,
     ix: Vec<u32>,
@@ -366,14 +428,57 @@ impl Model {
         Surf { base: c.truncate(), alpha, metal, rough: rough.clamp(0.04, 1.), ao: tx(3).map_or(1., |q| q.x), emit, n, unlit: m.unlit }
     }
 }
-/// Cahaya tidak langsung dari studio buatan.
-pub fn indirect(s: &Surf, v: Vec3) -> Vec3 {
+/// Panorama 360 derajat (equirectangular) sebagai sumber pantulan.
+pub struct Env {
+    /// Rantai resolusi dalam warna linear; indeks 0 paling tajam.
+    mips: Vec<crate::Buf>,
+    rot: f32,
+    k: f32,
+    blur: f32,
+}
+impl Env {
+    pub fn new(b: &crate::Buf, rot: f32, k: f32, blur: f32) -> Env {
+        let mut q = b.gen_size(512, 256);
+        q.map(|x, y, _| { let c = b.sample_clamp((x as f32 + 0.5) * b.w as f32 / 512., (y as f32 + 0.5) * b.h as f32 / 256.); [lin(c[0]), lin(c[1]), lin(c[2]), 1.] });
+        let mut mips = vec![q];
+        // Tiap tingkat dikaburkan melingkar secara mendatar supaya sambungan tidak terlihat.
+        while mips[mips.len() - 1].w > 8 {
+            let h = mips[mips.len() - 1].half();
+            let w = h.w as i32;
+            let mut g = h.like();
+            g.map(|x, y, _| { let mut s = [0f32; 4]; let mut n = 0.; for j in -2..=2i32 { for i in -2..=2i32 { let k = [6., 4., 1.][i.unsigned_abs() as usize] * [6., 4., 1.][j.unsigned_abs() as usize]; let q = h.px[(y as i32 + j).clamp(0, h.h as i32 - 1) as usize * h.w + (x as i32 + i).rem_euclid(w) as usize]; for c in 0..4 { s[c] += q[c] * k } n += k; } } s.map(|v| v / n) });
+            mips.push(g);
+        }
+        Env { mips, rot, k, blur }
+    }
+    /// Cahaya dari arah `d` (y negatif = atas); `rough` memilih seberapa kabur.
+    pub fn look(&self, d: Vec3, rough: f32) -> Vec3 {
+        let u = (d.x.atan2(-d.z) / std::f32::consts::TAU + 0.5 + self.rot).rem_euclid(1.);
+        let v = d.y.clamp(-1., 1.).asin() / std::f32::consts::PI + 0.5;
+        let l = (rough.max(self.blur).sqrt() * (self.mips.len() - 1) as f32).min((self.mips.len() - 1) as f32);
+        let at = |i: usize| {
+            let m = &self.mips[i];
+            let (x, y) = (u * m.w as f32 - 0.5, (v * m.h as f32 - 0.5).clamp(0., m.h as f32 - 1.));
+            let (x0, y0) = (x.floor(), y.floor());
+            let g = |i: i32, j: i32| { let q = m.px[(j as usize).min(m.h - 1) * m.w + i.rem_euclid(m.w as i32) as usize]; Vec3::new(q[0], q[1], q[2]) };
+            let (i, j) = (x0 as i32, y0 as i32);
+            g(i, j).lerp(g(i + 1, j), x - x0).lerp(g(i, j + 1).lerp(g(i + 1, j + 1), x - x0), y - y0)
+        };
+        let i = l as usize;
+        at(i).lerp(at((i + 1).min(self.mips.len() - 1)), l - i as f32) * self.k
+    }
+}
+fn around(e: Option<&Env>, d: Vec3, rough: f32) -> Vec3 {
+    e.map_or_else(|| Vec3::splat(studio(d, rough)), |e| e.look(d, rough))
+}
+/// Cahaya tidak langsung dari studio buatan atau panorama.
+pub fn indirect(s: &Surf, v: Vec3, e: Option<&Env>) -> Vec3 {
     let nv = s.n.dot(v).max(1e-3);
     let f0 = Vec3::splat(0.04).lerp(s.base, s.metal);
     let r = (s.n * 2. * s.n.dot(v) - v).normalize_or_zero();
     let fr = f0 + (Vec3::splat(1. - s.rough).max(f0) - f0) * (1. - nv).powi(5);
-    let sp = fr * studio(r, s.rough) * (1. - s.rough * 0.25);
-    let df = s.base * (1. - s.metal) * studio(s.n, 1.) * 1.15;
+    let sp = fr * around(e, r, s.rough) * (1. - s.rough * 0.25);
+    let df = s.base * (1. - s.metal) * around(e, s.n, 1.) * 1.15;
     (df + sp) * s.ao
 }
 /// Cahaya langsung dari arah `l`; hasil belum dikali warna cahaya.

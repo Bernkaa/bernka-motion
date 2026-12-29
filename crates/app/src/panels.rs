@@ -484,6 +484,7 @@ impl App {
                     if row(ui, &mut self.thumbs, usable, &format!("p:{id}"), &if *text { format!("Text: {n}") } else { n.to_string() }).0 {
                         let (ids, t, s) = (self.sel.clone(), self.time, self.size());
                         if ids.is_empty() { self.err("Pilih layer dulu"); return }
+                        if id.starts_with("d3_") && !ids.iter().filter_map(|i| self.layer(*i)).any(|l| self.is_solid(l)) { self.err("Preset ini untuk benda 3D: 3D Shape, model 3D, atau teks dan shape 3D dengan Extrusion Depth di atas 0"); return }
                         let mut ok = false;
                         self.edit_layers(&format!("Apply Preset {n}"), false, &ids, |l| ok |= ops::apply_preset(l, id, t, s));
                         if !ok { self.err(if id.starts_with("a_") { "Preset ini khusus layer yang punya suara" } else { "Preset ini khusus layer teks" }) } else if id.starts_with("beat") && self.cur().is_some_and(|c| c.markers.is_empty()) { self.err("Preset terpasang. Jalankan Animation > Beat > Mark Music Beats supaya bergerak mengikuti lagu.") } else { self.say(format!("{n} diterapkan")) }
@@ -504,7 +505,9 @@ impl App {
         let (p, ids) = (self.proj.clone(), self.sel.clone());
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         if !ids.iter().any(|i| c.layer(*i).is_some_and(|l| l.root.child("effects").is_some())) { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
-        if ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_model(l)) { return self.err("Efek tidak bisa dipasang langsung pada benda 3D. Pakai Layer > Pre-compose dulu, atau pasang di adjustment layer") }
+        if effects().any(|e| e.kind == kind && e.cat == bm_core::registry::D3) {
+            if !ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_solid(l)) { return self.err("Efek ini untuk benda 3D: 3D Shape, model 3D, atau teks dan shape 3D dengan Extrusion Depth di atas 0") }
+        } else if ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_model(l)) { return self.err("Efek tidak bisa dipasang langsung pada benda 3D. Pakai Layer > Pre-compose dulu, atau pasang di adjustment layer") }
         if kind.starts_with("fx.a_") && !ids.iter().filter_map(|i| c.layer(*i)).any(|l| crate::timeline::has_sound(&p, l)) { return self.err("Efek audio butuh layer yang punya suara") }
         let mut last = None;
         self.edit_layers("Add Effect", false, &ids, |l| {

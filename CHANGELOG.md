@@ -1,7 +1,18 @@
 # Catatan perubahan
 
 ## 0.14.0 (29 Desember 2026)
-Fokus: 34 efek kreatif baru, semuanya bawaan. Jumlah efek menjadi 135.
+Fokus: efek kelas studio. 46 efek baru dan 37 preset baru, semuanya bawaan. Jumlah efek menjadi 147, preset menjadi 207.
+
+**Efek unggulan**
+- **Particle Studio**: partikel 3D di kamera komposisi. Lahir dari titik, kotak, bola, cincin, atau isi layer; gravitasi, angin, hambatan udara, turbulensi, pantulan lantai; jejak, asap, sprite dari layer, dan motion blur
+- **Flare Studio**: 10 gaya flare lensa dengan cahaya inti, goresan anamorfik, sinar, cincin, pantulan iris, dan debu lensa. Bisa menempel pada layer Light 3D dan tertutup oleh layer lain
+- **Motion Retime**: percepat atau perlambat dengan gambar antara yang dihitung dari gerakan. Kecepatannya bisa dianimasikan
+- **3D Replicator, 3D Deform, 3D Environment** untuk benda 3D: gandakan menjadi grid, cincin, bola, spiral, atau sebaran; puntir, lengkungkan, gelombangkan, pecahkan; pantulan dari layer panorama
+- **Film Look** kini punya 24 gaya, ditambah exposure, diffusion, goresan anamorfik, bocoran cahaya, tepi lembut, dan aberasi warna
+- **Twitch** bisa mengikuti marker komposisi (misalnya hasil Mark Music Beats), ditambah lompatan waktu dan warna
+- **Star Glow, Edge Rays, Spectral Warp, Light Leak, Light Transition, Skin Retouch**
+
+**Efek kreatif**
 - **Cahaya dan gaya**: Deep Glow, Energy Outline, Film Look, Soft Shadow, Luminance Color, Clarity & Dehaze
 - **Glitch dan retro**: Pixel Sorter, Block Glitch, Twitch, Dither (6 pola, 6 palet), Recursive Mosaic, Low Poly, Contour Lines
 - **Kabur**: Depth of Field dengan peta kedalaman, Vector Motion Blur dari gerakan gambar, Split Blur

@@ -184,6 +184,39 @@ impl<'r> Renderer<'r> {
         v.push((h.0, tex, m.clone()));
         m
     }
+    /// Efek 3D aktif pada layer, menurut jenisnya.
+    fn fx3d<'a>(&'a self, c: &'a Comp, l: &'a Layer, kind: &'static str, t: f64) -> impl Iterator<Item = bm_core::eval::Params<'a>> + 'a {
+        l.effects().filter(move |e| l.fx_on && e.enabled && e.kind == kind).map(move |e| self.params(c, l, e, t))
+    }
+    fn environ(&self, c: &Comp, l: &Layer, t: f64, s: f32) -> Option<mesh::Env> {
+        let p = self.fx3d(c, l, "fx.environ", t).last()?;
+        let x = c.layer(p.n("layer") as u64).filter(|x| x.id != l.id)?;
+        let b = self.layer_content(c, x, t, s.clamp(0.25, 1.), 1, None)?;
+        Some(mesh::Env::new(&b, p.f("rotate") / 360., p.f("intensity") / 100., p.f("blur") / 100.))
+    }
+    /// Pose model setelah 3D Deform dan 3D Replicator.
+    fn posed(&self, c: &Comp, l: &Layer, m: &Arc<Model>, t: f64) -> Arc<Posed> {
+        let mut o = self.cache.pose(m, self.source_time(c, l, t));
+        for g in l.effects().filter(|e| l.fx_on && e.enabled && matches!(e.kind.as_str(), "fx.deform" | "fx.replicate")) {
+            let mut h = crate::Hasher(l.id);
+            let known = self.hash_group(c, l, g, t, &mut h).is_some();
+            if known {
+                if let Some(q) = self.cache.copies.lock().unwrap().iter().find(|q| q.0 == h.0 && Arc::ptr_eq(&q.1, &o)) {
+                    o = q.2.clone();
+                    continue;
+                }
+            }
+            let p = self.params(c, l, g, t);
+            let r = Arc::new(if g.kind == "fx.deform" { crate::geo::deform(&o, &p) } else { crate::geo::replicate(&o, &p) });
+            if known {
+                let mut v = self.cache.copies.lock().unwrap();
+                if v.len() >= 8 { v.remove(0); }
+                v.push((h.0, o, r.clone()));
+            }
+            o = r;
+        }
+        o
+    }
     pub(crate) fn casters(&self, c: &Comp, t: f64, s: f32, lights: &[Light], depth: u32) -> Option<Casters> {
         if !lights.iter().any(|l| l.shadow.is_some()) {
             return None;
@@ -197,7 +230,7 @@ impl<'r> Renderer<'r> {
             let m = layer_matrix(self.proj, c, l, t);
             let k = 1. / m.transform_vector3(DVec3::X).length().max(1e-9);
             let kind = if let Some(m) = self.model_of(c, l, t, s, depth) {
-                Shape::Mesh(self.cache.pose(&m, self.source_time(c, l, t)))
+                Shape::Mesh(self.posed(c, l, &m, t))
             } else {
                 let mut b = self.layer_content(c, l, t, s.min(1.), depth, None)?;
                 let soft = lights.iter().filter_map(|l| l.shadow).map(|s| s.1).fold(0f32, f32::max);
@@ -366,13 +399,14 @@ impl<'r> Renderer<'r> {
                 ts = (0..n).map(|i| t + ((i as f64 + 0.5) / n as f64 - 0.5) * sh).collect();
             }
         }
+        let env = self.environ(c, l, t, s);
         let k = 1. / ts.len() as f32;
         let mut out: Option<(Buf, Vec<f32>)> = None;
         for tt in &ts {
-            let pose = self.cache.pose(m, self.source_time(c, l, *tt));
+            let pose = self.posed(c, l, m, *tt);
             let mx = layer_matrix(self.proj, c, l, *tt);
             let cam = if ts.len() > 1 { camera_view(self.proj, c, *tt) } else { sc.cam };
-            let Some((b, z)) = raster(m, &pose, mx, &cam, s, (cw, ch), &|p, n, v, q| shade_px(q, p, n, v, if lit { sc } else { &NONE }, shade.then_some(l.id))) else { continue };
+            let Some((b, z)) = raster(m, &pose, mx, &cam, s, (cw, ch), &|p, n, v, q| shade_px(q, p, n, v, if lit { sc } else { &NONE }, shade.then_some(l.id), env.as_ref())) else { continue };
             if ts.len() == 1 {
                 out = Some((b, z));
                 break;
@@ -406,12 +440,12 @@ impl<'r> Renderer<'r> {
 }
 static NONE: Scene = Scene { cam: CameraView { view: DMat4::IDENTITY, zoom: 1., center: [0.; 2], pos: DVec3::ZERO, dof: None }, lights: vec![], cast: None };
 
-fn shade_px(q: &Surf, p: DVec3, n: Vec3, v: Vec3, sc: &Scene, me: Option<u64>) -> Vec3 {
+fn shade_px(q: &Surf, p: DVec3, n: Vec3, v: Vec3, sc: &Scene, me: Option<u64>, env: Option<&mesh::Env>) -> Vec3 {
     if q.unlit {
         return q.base + q.emit;
     }
     if sc.lights.is_empty() {
-        return mesh::indirect(q, v) + q.emit;
+        return mesh::indirect(q, v, env) + q.emit;
     }
     let mut o = q.emit;
     let mut amb = Vec3::ZERO;
@@ -433,7 +467,7 @@ fn shade_px(q: &Surf, p: DVec3, n: Vec3, v: Vec3, sc: &Scene, me: Option<u64>) -
         o += d * col * k * Vec3::from_array(vis);
     }
     // Sedikit pantulan studio selalu ada supaya logam tidak hitam pekat.
-    o + mesh::indirect(q, v) * (amb + 0.12)
+    o + mesh::indirect(q, v, env) * (amb + if env.is_some() { 1. } else { 0.12 })
 }
 
 const SS: usize = 2;

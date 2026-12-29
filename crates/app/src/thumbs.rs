@@ -30,7 +30,29 @@ fn build(id: &str) -> Option<(Project, u64, f64)> {
     let mut c = Comp::new(320, 180, 30., 4.);
     c.bg = [0.13, 0.14, 0.17];
     c.markers = (0..6).map(|i| Marker { t: 0.1 + i as f64 * 0.5, text: String::new() }).collect();
+    let d3 = matches!(id, "fx.replicate" | "fx.deform" | "fx.environ") || id.starts_with("d3_");
+    let big = d3 || matches!(id, "fx.emitter" | "fx.flares") || ["pt_", "fl_"].iter().any(|k| id.starts_with(k));
     let still = match kind {
+        // Ukuran parameternya untuk layar penuh, jadi contohnya dibuat di 1080p lalu dikecilkan.
+        "p" | "f" if big => {
+            let s = [1920., 1080.];
+            c = Comp::new(1920, 1080, 30., 4.);
+            c.bg = [0.08, 0.085, 0.11];
+            let solid = || { let mut l = Layer::new("L", LayerKind::Solid, 4., s); if let Some(g) = l.root.child_mut("source") { if let Some(q) = g.prop_mut("size") { q.value = Value::V2(s) } if let Some(q) = g.prop_mut("color") { q.value = Value::Color([0.08, 0.085, 0.11, 1.]) } } l.tr_mut("anchor").value = Value::V3([960., 540., 0.]); l };
+            let mut l = if d3 { let mut l = Layer::new("L", LayerKind::Mesh, 4., s); l.three_d = true; l.tr_mut("anchor").value = Value::V3([200., 200., 0.]); l.tr_mut("position").value = Value::V3([960., 540., if id == "fx.deform" || id == "fx.environ" || id == "d3_boom" || id == "d3_twist" { 0. } else { 2200. }]); l.tr_mut("orientation").value = Value::V3([-20., 30., 0.]); l } else { solid() };
+            let mut env = solid();
+            env.visible = false;
+            if let Some(g) = env.root.child_mut("effects") { g.items.push(Node::Group(new_group("fx.four", s))) }
+            if kind == "p" { ops::apply_preset(&mut l, id, 0., s); } else {
+                let mut g = new_group(id, s);
+                let set: &[(&str, f64)] = match id { "fx.deform" => &[("twist", 110.), ("taper", 35.)], "fx.environ" => &[("layer", env.id as f64)], _ => &[] };
+                for (k, v) in set { if let Some(q) = g.prop_mut(k) { q.value = Value::Num(*v) } }
+                if let Some(e) = l.root.child_mut("effects") { e.items.push(Node::Group(g)) }
+                if let Some(m) = l.root.child_mut("mesh").filter(|_| id == "fx.environ") { for (k, v) in [("shape", 0.), ("metal", 100.), ("rough", 8.)] { if let Some(q) = m.prop_mut(k) { q.value = Value::Num(v) } } if let Some(q) = m.prop_mut("color") { q.value = Value::Color([1.; 4]) } }
+            }
+            c.layers = vec![l, env];
+            if id == "d3_boom" || id == "d3_twist" { 0.6 } else { 1.6 }
+        }
         "t" => { c = templates::build(id, 1920, 1080, 30., None)?; 3.2 }
         "u" => {
             let q = crate::library::load_preset(std::path::Path::new(id)).ok()?;

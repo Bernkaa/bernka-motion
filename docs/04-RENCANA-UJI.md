@@ -14,8 +14,9 @@
 | Efek 0.10 | `crates/render/tests/efek_baru.rs` | Respons EQ, waktu delay dan reverb, pembersihan bintik |
 | Efek kreatif | `crates/render/tests/efek_kreatif.rs` | Sambungan putaran, arah blur gerak, kedip, warna acuan, terang rata-rata dither, posisi gema teks |
 | Plugin | `crates/ofx-host/tests` | Plugin contoh lewat proses terpisah: arah sumbu, frame lain, nilai beranimasi, plugin rusak, plugin tidak terpasang |
+| Efek unggulan | `crates/render/tests/unggulan.rs` | Gambar antara Motion Retime terhadap gambar sebenarnya, laju beranimasi, gravitasi dan perspektif partikel, letak dan penghalang flare, jumlah salinan 3D, warna lingkungan, tekstur kulit, hentakan di marker |
 | Plugin sungguhan | contoh `coba` di `crates/ofx` | Memindai folder plugin dan merender tiap efek sekali |
-| Visual | contoh `lembar_efek` | Lembar kontak semua efek, diperiksa mata |
+| Visual | contoh `lembar_kreatif`, `lembar_3d`, dan `lembar_efek` | Lembar kontak semua efek, diperiksa mata |
 | Manual | Daftar di bawah | GUI |
 
 Semua uji otomatis berjalan di CI pada Linux dan Windows. Uji video dilewati bila FFmpeg tidak ada.

@@ -27,12 +27,12 @@ pub static FAULTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 
 /// Efek yang hasilnya bergantung pada waktu atau layer lain walau parameternya tetap.
 pub fn time_dependent(kind: &str) -> bool {
-    kind.starts_with(bm_core::registry::PLUGIN) || crate::fx3::time_dependent(kind) || matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
+    kind.starts_with(bm_core::registry::PLUGIN) || crate::fx3::time_dependent(kind) || crate::fx4::time_dependent(kind) || matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
 }
 
 /// Entri yang tidak mengubah gambar sendiri (Posterize Time ditangani renderer).
 pub fn inert(kind: &str) -> bool {
-    crate::fx2::is_audio(kind) || matches!(kind, "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point" | "fx.layerctl" | "fx.camtrack")
+    crate::fx2::is_audio(kind) || matches!(kind, "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point" | "fx.layerctl" | "fx.camtrack" | "fx.replicate" | "fx.deform" | "fx.environ")
 }
 
 const MAX_PAD: f32 = 1500.;

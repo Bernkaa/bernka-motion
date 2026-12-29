@@ -267,3 +267,89 @@ pub fn extrude(draws: &[Draw], g: &Params, front: &Buf) -> Option<Model> {
     }
     model(out, vec![texture(front, false)])
 }
+
+/// Batas segitiga hasil penggandaan supaya komposisi besar tidak menghabiskan memori.
+const MAX_TRIS: usize = 4_000_000;
+/// Susunan salinan: grid, cincin, bola, spiral, atau sebaran acak.
+pub fn places(p: &Params, size: Vec3) -> Vec<glam::Affine3A> {
+    use bm_core::noise::rnd;
+    let (mode, sp) = (p.i("mode"), Vec3::from(p.get("spacing").v3().map(|v| v as f32)));
+    let (nx, ny, nz) = (p.i("nx").max(1), p.i("ny").max(1), p.i("nz").max(1));
+    let n = if mode == 0 { nx * ny * nz } else { p.i("count").max(1) };
+    let (rad, sd, face) = (p.f("radius"), p.n("seed") as u64, p.b("face"));
+    let (turn, rr) = (p.get("turn").v3().map(|v| (v as f32).to_radians()), p.f("rand_rot") / 100.);
+    let (rp, sc0, rs, grow) = (Vec3::from(p.get("rand_pos").v3().map(|v| v as f32)), p.f("scale") / 100., p.f("rand_scale") / 100., (p.f("done") / 100.).clamp(0., 1.));
+    let step = p.f("step") / 100.;
+    let mid = size;
+    (0..n).filter_map(|i| {
+        let r = |k: u64| rnd(sd ^ 0x3D, i as u64 * 16 + k) as f32 * 2. - 1.;
+        let f = i as f32 / n.max(1) as f32;
+        let (mut at, mut dir) = match mode {
+            0 => (Vec3::new((i % nx) as f32 - (nx - 1) as f32 / 2., (i / nx % ny) as f32 - (ny - 1) as f32 / 2., (i / nx / ny) as f32 - (nz - 1) as f32 / 2.) * sp, Vec3::Z),
+            // Cincin mendatar mengelilingi sumbu tegak.
+            1 => { let a = f * std::f32::consts::TAU; let d = Vec3::new(a.sin(), 0., -a.cos()); (d * rad, d) }
+            // Bola Fibonacci: jarak antarsalinan hampir sama di seluruh permukaan.
+            2 => { let z = 1. - 2. * (i as f32 + 0.5) / n as f32; let a = i as f32 * 2.399_963; let k = (1. - z * z).max(0.).sqrt(); let d = Vec3::new(k * a.cos(), z, k * a.sin()); (d * rad, d) }
+            3 => { let a = i as f32 * sp.x.max(1.) / rad.max(1.); let d = Vec3::new(a.sin(), 0., -a.cos()); (d * rad + Vec3::Y * (i as f32 - (n - 1) as f32 / 2.) * sp.y / 10., d) }
+            _ => (Vec3::ZERO, Vec3::Z),
+        };
+        at += rp * Vec3::new(r(0), r(1), r(2)) * if mode == 4 { 1. } else { 0.5 };
+        if mode == 4 && dir == Vec3::ZERO { dir = Vec3::Z }
+        // Kemunculan bertahap: tiap salinan tumbuh bergantian.
+        let g = if grow >= 1. { 1. } else { crate::buf::smooth(0., 1., (grow * 1.35 - f) / 0.35) };
+        let s = sc0 * (1. - rs * (r(3) * 0.5 + 0.5)) * (1. + step * f) * g;
+        if s <= 1e-4 { return None }
+        let q = glam::Quat::from_euler(glam::EulerRot::YXZ, turn[1] * i as f32 + r(4) * std::f32::consts::PI * rr, turn[0] * i as f32 + r(5) * std::f32::consts::PI * rr, turn[2] * i as f32 + r(6) * std::f32::consts::PI * rr);
+        // Menghadap keluar: sisi depan (z negatif) mengikuti arah dari pusat.
+        let o = if face && matches!(mode, 1..=3) { let yaw = (-dir.x).atan2(-dir.z); let pit = dir.y.clamp(-1., 1.).asin(); glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_x(pit) } else { glam::Quat::IDENTITY };
+        Some(glam::Affine3A::from_translation(mid + at) * glam::Affine3A::from_scale_rotation_translation(Vec3::splat(s), o * q, Vec3::ZERO) * glam::Affine3A::from_translation(-mid))
+    }).collect()
+}
+pub fn replicate(m: &crate::mesh::Posed, p: &Params) -> crate::mesh::Posed {
+    let (a, b) = m.bounds();
+    let mut v = places(p, (a + b) / 2.);
+    v.truncate((MAX_TRIS / m.tris.len().max(1)).max(1));
+    m.many(&v)
+}
+/// Puntir, runcingkan, lengkungkan, gelombangkan, dan pecahkan bentuk 3D.
+pub fn deform(m: &crate::mesh::Posed, p: &Params) -> crate::mesh::Posed {
+    use bm_core::noise::{noise3, rnd};
+    if m.tris.is_empty() { return crate::mesh::Posed { tris: vec![], bvh: Default::default() } }
+    let (a, b) = m.bounds();
+    let (c, z) = ((a + b) / 2., (b - a).max(Vec3::splat(1e-3)));
+    let (twist, taper, bend) = (p.f("twist").to_radians(), p.f("taper") / 100., p.f("bend").to_radians());
+    let (na, ns, ne) = (p.f("noise"), p.f("noise_size").max(1.), p.f("evolution") / 90.);
+    let (boom, sd, grav) = (p.f("explode") / 100., p.n("seed") as u64, p.f("fall") / 100.);
+    let r = z.max_element() / 2.;
+    // Bidang datar yang besar dibelah dulu supaya bisa melengkung.
+    let split;
+    let m = if twist != 0. || taper != 0. || bend != 0. || na != 0. || boom > 0. { split = crate::mesh::Posed { tris: m.fine(r / if boom > 0. { 20. } else { 14. }, 400_000), bvh: crate::mesh::Bvh::default() }; &split } else { m };
+    let f = move |q: Vec3| {
+        let mut q = q - c;
+        let v = q.y / z.y;
+        if taper != 0. { let k = (1. - taper * (0.5 - v)).max(0.); q.x *= k; q.z *= k }
+        if twist != 0. { let (s, k) = (twist * v).sin_cos(); q = Vec3::new(q.x * k - q.z * s, q.y, q.x * s + q.z * k) }
+        if bend.abs() > 1e-4 {
+            // Melengkung mengikuti busur; panjang garis tengah tetap.
+            let rad = z.x / bend;
+            let (s, k) = (q.x / rad).sin_cos();
+            q = Vec3::new((rad - q.z) * s, q.y, rad - (rad - q.z) * k);
+        }
+        if na != 0. { let g = q / ns; q += Vec3::new(noise3(g.x, g.y, g.z + ne, 31), noise3(g.x + 19.1, g.y, g.z + ne, 32), noise3(g.x, g.y + 47.7, g.z + ne, 33)) * na }
+        q + c
+    };
+    let shift = move |i: usize| {
+        if boom <= 0. { return glam::Affine3A::IDENTITY }
+        let q = m.tris[i];
+        // Pecahan kecil: segitiga berdekatan dalam satu sel terbang bersama.
+        let o = (q.p[0] + q.p[1] + q.p[2]) / 3. - c;
+        let cell = (o / (r * 0.22)).floor();
+        let id = (cell.x as i64 as u64).wrapping_mul(73_856_093) ^ (cell.y as i64 as u64).wrapping_mul(19_349_663) ^ (cell.z as i64 as u64).wrapping_mul(83_492_791) ^ sd;
+        let k = |n: u64| rnd(id, n) as f32 * 2. - 1.;
+        let d = ((cell + 0.5).normalize_or_zero() + Vec3::new(k(0), k(1), k(2)) * 0.7) * r * boom * (1.2 + k(3) * 0.8) + Vec3::Y * grav * r * boom * boom * 2.;
+        // Tiap pecahan berputar utuh di sekitar titik tengah selnya.
+        let mid = (cell + 0.5) * r * 0.22 + c;
+        glam::Affine3A::from_translation(mid + d) * glam::Affine3A::from_quat(glam::Quat::from_scaled_axis(Vec3::new(k(4), k(5), k(6)) * boom * 4.)) * glam::Affine3A::from_translation(-mid)
+    };
+    m.bent(&f, &shift, r * 1e-3 + 0.01)
+}

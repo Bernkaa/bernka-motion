@@ -14,10 +14,10 @@ Status per 0.14. **Ada** berarti berfungsi, bukan berarti identik.
 | Animator teks per karakter, kata, baris | Ada | Termasuk teks di sepanjang path; karakter tidak berputar sendiri-sendiri di ruang 3D |
 | 3D: kamera, orbit, cahaya ambient/point/spot/parallel, depth of field, bayangan, layer berpotongan | Ada | Tanpa cahaya lingkungan dari HDRI |
 | Bentuk 3D, teks dan shape berketebalan | Ada | Tujuh bentuk dasar; bevel, bahan metalik, tekstur dari layer |
-| Model 3D | Sebagian | glTF dan GLB, animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek langsung pada model |
+| Model 3D | Sebagian | glTF dan GLB, animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek 2D langsung pada model |
 | Motion blur, time remap, stretch, mundur | Ada | Termasuk Frame Mix dan Pixel Motion |
 | Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
-| Efek | Sebagian | 135 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
+| Efek | Sebagian | 147 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
 | Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
 | Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, koreksi lensa, dan penghapusan objek |
@@ -25,7 +25,7 @@ Status per 0.14. **Ada** berarti berfungsi, bukan berarti identik.
 | Audio: level, pan, EQ, delay, reverb, spektrum, waveform, audio ke keyframe | Ada | |
 | RAM preview | Ada | Dengan cache disk |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
-| Akselerasi GPU | Sebagian | 60 dari 135 efek; model, bayangan, dan perpotongan dihitung CPU |
+| Akselerasi GPU | Sebagian | 60 dari 147 efek; model, bayangan, dan perpotongan dihitung CPU |
 | Seleksi objek (Roto Brush) | Sebagian | Coretan, penerusan dua arah, koreksi, tepi halus; tanpa model AI, jadi butuh coretan lebih banyak pada latar yang mirip |
 | Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
 | Content-Aware Fill | Belum | |
@@ -45,15 +45,17 @@ Efek bawaan dengan fungsi serupa. Ditulis dari nol, jadi hasil dan pilihannya ti
 | Yang biasa dicari | Di Bernka Motion |
 |---|---|
 | Glow lanjutan, garis energi | Deep Glow, Energy Outline |
-| Flare, cahaya bergaris | Lens Flare, Light Rays |
-| Slow motion dan motion blur dari gambar | Pixel Motion, Vector Motion Blur |
+| Flare, cahaya bergaris | Flare Studio, Star Glow, Edge Rays, Lens Flare, Light Rays |
+| Slow motion dan motion blur dari gambar | Motion Retime, Pixel Motion, Vector Motion Blur |
 | Lens blur dan bokeh | Camera Lens Blur, Depth of Field |
 | Grading dan emulasi film | Color Grade, Film Look, Apply Color LUT |
 | Pixel sorting, glitch, dither | Pixel Sorter, Block Glitch, Glitch, Twitch, Dither |
-| Partikel, jaringan titik, grid partikel | Particle World, Node Network, Particle Grid |
-| Objek dan teks 3D | Layer > New 3D Shape, model glTF |
+| Partikel, jaringan titik, grid partikel | Particle Studio, Particle World, Node Network, Particle Grid |
+| Objek dan teks 3D | 3D Shape, teks 3D, model glTF, 3D Replicator, 3D Deform, 3D Environment |
 | Simulasi organik, nebula, garis gelombang | Slime Mold, Nebula, Wave Lines |
 | Slit scan, putaran mulus | Time Displacement, Seamless Loop |
+| Bocoran cahaya, transisi cahaya, pelangi lensa | Light Leak, Light Transition, Spectral Warp |
+| Penghalus kulit | Skin Retouch |
 | Pembersih bintik, kedip, kabut | Remove Grain, Flicker Removal, Clarity & Dehaze |
 | Penyelaras suara multikamera | Synchronize Layers by Audio |
 | Peta kedalaman, gaya gambar, dan pembesaran berbasis AI | Belum |

@@ -18,7 +18,7 @@ Dengan Pen Tool: klik menambah titik, seret membuat lengkung, klik titik pertama
 ## 3D
 Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Light. Layer yang saling menembus terpotong di garis pertemuannya.
 
-**Model 3D.** Impor berkas `.glb` atau `.gltf` seperti media lain, lalu seret ke timeline. Animasi di dalamnya berjalan otomatis dan berulang. Model tidak menerima efek dan mask secara langsung; pakai **Layer > Pre-compose** dulu.
+**Model 3D.** Impor berkas `.glb` atau `.gltf` seperti media lain, lalu seret ke timeline. Animasi di dalamnya berjalan otomatis dan berulang. Model menerima efek di kategori 3D Objects, tetapi tidak efek lain dan mask secara langsung; pakai **Layer > Pre-compose** dulu.
 
 **Bentuk 3D.** Layer > New 3D Shape. Warna, Metallic, Roughness, dan Texture Layer ada di panel Properties.
 
@@ -74,6 +74,13 @@ Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOu
 
 ## Visual musik
 Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk menggerakkan properti lain, pilih layer musik lalu **Animation > Keyframe Assistant > Convert Audio to Keyframes**, dan rujuk slider hasilnya lewat ekspresi.
+
+## Partikel, flare, dan retime
+- **Particle Studio** paling mudah dimulai dari preset **Particles:** (Sparks, Smoke, Fire, Snowfall 3D, dan lainnya) pada Solid. Tambahkan layer Camera dan partikelnya ikut ruang 3D. Untuk teks yang buyar menjadi partikel, pilih Emitter Type **Layer** lalu pilih layer teksnya.
+- **Flare Studio** dengan Source **3D Lights** menempel pada setiap layer Light. Isi **Obscuration Layer** dengan layer yang boleh menutupi cahaya.
+- **Motion Retime** pada klip video: Speed 50 berarti setengah kecepatan. Beri keyframe pada Speed untuk speed ramp. Isi Input Frame Rate dengan fps klip bila berbeda dari komposisi.
+- **3D Replicator** pada 3D Shape, model, atau teks 3D. Animasikan **Reveal** dari 0 ke 100 supaya salinan muncul bergantian.
+- **Twitch** dengan Trigger **Composition Markers** menghentak tepat di marker, misalnya setelah **Ctrl+Alt+B**.
 
 ## Bila lambat
 Edit > Preferences menunjukkan apakah GPU sedang dipakai dan berapa ruang cache disk. Garis hijau di timeline berarti frame ada di memori, biru berarti ada di disk. Bayangan dengan Shadow Diffusion termasuk yang paling berat; isi 0 selagi menyunting.

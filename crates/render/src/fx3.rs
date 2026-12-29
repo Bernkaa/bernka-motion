@@ -9,16 +9,16 @@ use rayon::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::sync::{Arc, Mutex};
 
-fn add(a: Px, b: Px) -> Px {
+pub(crate) fn add(a: Px, b: Px) -> Px {
     std::array::from_fn(|c| a[c] + b[c])
 }
 /// Layar: menambah cahaya tanpa terpotong mendadak; alpha ikut tumbuh seperti cahaya nyata.
-fn light(q: Px, l: [f32; 3]) -> Px {
+pub(crate) fn light(q: Px, l: [f32; 3]) -> Px {
     let v: [f32; 3] = std::array::from_fn(|c| { let (a, b) = (q[c].max(0.), l[c].max(0.)); if a < 1. { a + b - a * b.min(1.) } else { a } });
     let m = v[0].max(v[1]).max(v[2]);
     [v[0], v[1], v[2], q[3].max(m.min(1.))]
 }
-fn fbm(x: f32, y: f32, z: f32, oct: i32, seed: u32) -> f32 {
+pub(crate) fn fbm(x: f32, y: f32, z: f32, oct: i32, seed: u32) -> f32 {
     let (mut s, mut a, mut f, mut w) = (0., 1., 1., 0.);
     for i in 0..oct.clamp(1, 10) {
         s += noise3(x * f, y * f, z + i as f32 * 7.3, seed.wrapping_add(i as u32)) * a;
@@ -29,7 +29,7 @@ fn fbm(x: f32, y: f32, z: f32, oct: i32, seed: u32) -> f32 {
     s / w
 }
 /// Nomor undian: tetap selama satu selang, berganti `rate` kali per detik. Dihitung dari waktu layer.
-fn tick(lt: f64, rate: f64) -> u64 {
+pub(crate) fn tick(lt: f64, rate: f64) -> u64 {
     if rate <= 0. { 0 } else { (lt * rate + 1e-4).floor().max(0.) as u64 }
 }
 
@@ -47,7 +47,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.contour" => contour(b, p),
         "fx.energy" => energy(b, p, cx, lt),
         "fx.blockglitch" => blockglitch(b, p, lt),
-        "fx.twitch" => twitch(b, p, lt),
+        "fx.twitch" => twitch(b, p, cx, lt),
         "fx.film" => film(b, p, lt),
         "fx.clarity" => clarity(b, p),
         "fx.lumacolor" => lumacolor(b, p),
@@ -73,7 +73,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.loop" => seamless(b, p, cx),
         "fx.colorrange" => colorrange(b, p),
         "fx.softshadow" => softshadow(b, p),
-        _ => b,
+        _ => crate::fx4::apply(b, p, cx),
     }
 }
 
@@ -90,6 +90,7 @@ fn deepglow(b: Buf, p: &Params) -> Buf {
         let g = smooth(th - 0.12, th + 0.12, l);
         [q[0].max(0.).powf(2.2) * g, q[1].max(0.).powf(2.2) * g, q[2].max(0.).powf(2.2) * g, q[3] * g]
     });
+    let mut mips = vec![src];
     const N: usize = 7;
     let (mut acc, mut w) = (b.like(), 0.);
     for i in 0..N {
@@ -99,8 +100,15 @@ fn deepglow(b: Buf, p: &Params) -> Buf {
         w += wt;
         // Panjang gelombang panjang menyebar lebih jauh.
         let shift = [1. + ch * (u - 0.35), 1., 1. - ch * (u - 0.35)].map(|v| v.max(0.) * wt);
-        let g = if s > 0.3 { gauss(&src, s, s, false) } else { src.clone() };
-        acc.px.par_iter_mut().zip(&g.px).for_each(|(a, g)| for c in 0..3 { a[c] += g[c] * shift[c] });
+        // Kabur lebar dihitung di resolusi kecil: hasilnya halus, jadi tidak ada detail yang hilang.
+        let lv = if s > 6. { ((s / 6.).log2().floor() as usize + 1).min(5) } else { 0 };
+        while mips.len() <= lv && mips[mips.len() - 1].w > 16 && mips[mips.len() - 1].h > 16 { let h = mips[mips.len() - 1].half(); mips.push(h) }
+        let lv = lv.min(mips.len() - 1);
+        let d = 1. / (1 << lv) as f32;
+        let g = if s > 0.3 { gauss(&mips[lv], s * d, s * d, false) } else { mips[0].clone() };
+        if lv == 0 { acc.px.par_iter_mut().zip(&g.px).for_each(|(a, g)| for c in 0..3 { a[c] += g[c] * shift[c] }) } else {
+            acc.map(|x, y, mut a| { let q = g.sample((x as f32 + 0.5) * d, (y as f32 + 0.5) * d); for c in 0..3 { a[c] += q[c] * shift[c] } a })
+        }
     }
     let k = k * 3. / w;
     let mut o = b;
@@ -405,10 +413,10 @@ fn blockglitch(b: Buf, p: &Params, lt: f64) -> Buf {
         [r[0], g[1], l[2], g[3].max(r[3]).max(l[3])]
     })
 }
-fn twitch(b: Buf, p: &Params, lt: f64) -> Buf {
+fn twitch(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
     let (am, sp, sd) = (p.f("amount") / 100., p.n("speed").max(0.01), p.n("seed") as u64);
-    let i = (lt * sp).floor() as i64;
-    let u = (lt * sp - i as f64) as f32;
+    // Hentakan mengikuti waktu, atau tepat di marker komposisi (misalnya dari Mark Music Beats).
+    let (i, u) = if p.i("trigger") == 1 { let Some((i, d)) = crate::fx4::beat(cx) else { return b }; (i as i64, (d * sp) as f32) } else { let i = (lt * sp).floor() as i64; (i, (lt * sp - i as f64) as f32) };
     // Tiap hentakan mulai mendadak lalu mereda sebelum yang berikutnya.
     let id = hash(sd ^ (i as u64).wrapping_mul(0x1234_5677));
     let on = (rnd(id, 0) as f32) < p.f("chance") / 100.;
@@ -416,7 +424,12 @@ fn twitch(b: Buf, p: &Params, lt: f64) -> Buf {
     if e <= 1e-3 { return b }
     let r = |k: u64| rnd(id, k) as f32 * 2. - 1.;
     let s = b.scale;
-    let (dx, dy, z, a) = (r(1) * p.f("slide") * s * e, r(2) * p.f("slide") * s * e, 1. + rnd(id, 3) as f32 * p.f("zoom") / 100. * e, r(4) * p.f("rotate").to_radians() * e);
+    let ax = p.i("axis");
+    let slip = p.n("slip");
+    let b = if slip > 0. && e > 0.05 { crate::fx::at_time(cx, cx.t + (rnd(id, 8) * 2. - 1.) * slip, b.scale).unwrap_or(b) } else { b };
+    let tint = p.f("tint") / 100. * e;
+    let tc: [f32; 3] = std::array::from_fn(|k| 1. + tint * (rnd(id, 9 + k as u64) as f32 * 1.6 - 0.8));
+    let (dx, dy, z, a) = (if ax == 2 { 0. } else { r(1) * p.f("slide") * s * e }, if ax == 1 { 0. } else { r(2) * p.f("slide") * s * e }, 1. + rnd(id, 3) as f32 * p.f("zoom") / 100. * e, r(4) * p.f("rotate").to_radians() * e);
     let (bl, li, ca) = (p.f("blur") * s * e * rnd(id, 5) as f32, 1. + r(6) * p.f("light") / 100. * e, r(7) * p.f("split") * s * e);
     let m = pad_for(dx.abs().max(dy.abs()) + ca.abs() + (z - 1.) * b.w.max(b.h) as f32 * 0.5 + bl);
     let c = [b.w as f32 / 2. + m as f32, b.h as f32 / 2. + m as f32];
@@ -427,23 +440,44 @@ fn twitch(b: Buf, p: &Params, lt: f64) -> Buf {
         let q = |o: f32| b.sample(c[0] + u / z + o, c[1] + v / z);
         let (r, g, l) = (q(ca), q(0.), q(-ca));
         let a = r[3].max(g[3]).max(l[3]);
-        [(r[0] * li).clamp(0., a), (g[1] * li).clamp(0., a), (l[2] * li).clamp(0., a), a]
+        [(r[0] * li * tc[0]).clamp(0., a), (g[1] * li * tc[1]).clamp(0., a), (l[2] * li * tc[2]).clamp(0., a), a]
     })
 }
 
 // ---------- Warna ----------
+/// Tiap gaya: kontras, saturasi, warna bayangan, warna terang, pudar.
+type Look = (f32, f32, [f32; 3], [f32; 3], f32);
+const LOOKS: [Look; 24] = [
+    (0.35, 1.12, [-0.01, 0.0, 0.025], [0.03, 0.012, -0.02], 0.02),
+    (0.3, 0.92, [-0.03, 0.012, 0.03], [0.05, 0.02, -0.045], 0.01),
+    (0.15, 0.85, [0.03, 0.01, 0.03], [0.03, 0.015, -0.03], 0.08),
+    (0.55, 0.45, [-0.01, 0.0, 0.01], [0.01, 0.005, -0.01], 0.),
+    (0.25, 1.05, [0.0, 0.02, 0.035], [-0.01, 0.015, 0.02], 0.015),
+    (0.3, 1.2, [0.03, -0.01, 0.03], [0.06, 0.0, -0.02], 0.03),
+    (0.4, 0., [0.0; 3], [0.0; 3], 0.02),
+    // Blockbuster, Thriller, Desert, Arctic, Romance, Horror, Vintage 60s, Vintage 80s
+    (0.5, 1.08, [-0.05, 0.015, 0.05], [0.08, 0.03, -0.07], 0.),
+    (0.45, 0.7, [-0.02, 0.01, 0.02], [-0.015, 0.012, 0.0], 0.),
+    (0.35, 0.95, [0.02, 0.0, -0.02], [0.09, 0.045, -0.06], 0.02),
+    (0.3, 0.75, [0.0, 0.015, 0.045], [-0.03, 0.01, 0.06], 0.02),
+    (0.1, 1.05, [0.04, 0.0, 0.025], [0.05, 0.015, 0.01], 0.05),
+    (0.6, 0.55, [-0.01, 0.02, 0.0], [-0.02, 0.02, -0.03], 0.),
+    (0.2, 0.9, [0.02, 0.015, 0.0], [0.05, 0.03, -0.05], 0.07),
+    (0.25, 1.25, [0.03, -0.01, 0.05], [0.05, -0.01, 0.03], 0.05),
+    // War, Sunrise, Matrix Green, Autumn, Deep Ocean, Cross Process, Clean Commercial, Sepia, Infrared Mono
+    (0.5, 0.4, [0.0, 0.005, -0.005], [0.03, 0.02, -0.02], 0.02),
+    (0.2, 1.15, [0.03, 0.0, 0.03], [0.1, 0.04, -0.04], 0.03),
+    (0.4, 0.6, [-0.02, 0.035, -0.01], [-0.05, 0.05, -0.05], 0.),
+    (0.3, 1.1, [0.015, 0.0, -0.015], [0.07, 0.015, -0.06], 0.02),
+    (0.35, 0.9, [-0.03, 0.02, 0.06], [-0.06, 0.03, 0.05], 0.01),
+    (0.45, 1.3, [-0.03, 0.0, 0.07], [0.05, 0.06, -0.1], 0.),
+    (0.18, 1.12, [0.0, 0.0, 0.008], [0.01, 0.006, -0.004], 0.),
+    (0.25, 0.08, [0.05, 0.02, -0.02], [0.09, 0.04, -0.07], 0.04),
+    (0.75, 0., [0.0; 3], [0.02, 0.015, 0.0], 0.),
+];
 fn film(b: Buf, p: &Params, lt: f64) -> Buf {
     let k = p.f("strength") / 100.;
-    // Tiap gaya: kontras, saturasi, warna bayangan, warna terang, pudar.
-    let (con, sat, sh, hi, fade): (f32, f32, [f32; 3], [f32; 3], f32) = match p.i("look") {
-        0 => (0.35, 1.12, [-0.01, 0.0, 0.025], [0.03, 0.012, -0.02], 0.02),
-        1 => (0.3, 0.92, [-0.03, 0.012, 0.03], [0.05, 0.02, -0.045], 0.01),
-        2 => (0.15, 0.85, [0.03, 0.01, 0.03], [0.03, 0.015, -0.03], 0.08),
-        3 => (0.55, 0.45, [-0.01, 0.0, 0.01], [0.01, 0.005, -0.01], 0.),
-        4 => (0.25, 1.05, [0.0, 0.02, 0.035], [-0.01, 0.015, 0.02], 0.015),
-        5 => (0.3, 1.2, [0.03, -0.01, 0.03], [0.06, 0.0, -0.02], 0.03),
-        _ => (0.4, 0., [0.0; 3], [0.0; 3], 0.02),
-    };
+    let (con, sat, sh, hi, fade) = LOOKS[p.i("look").min(LOOKS.len() - 1)];
     let s = b.scale;
     let (hal, hr) = (p.f("halation") / 100., 9. * s);
     let halo = (hal > 0.).then(|| {
@@ -451,6 +485,15 @@ fn film(b: Buf, p: &Params, lt: f64) -> Buf {
         m.map(|_, _, q| mul(q, smooth(0.7, 1., luma(q))));
         gauss(&m, hr, hr, true)
     });
+    // Rangkaian lensa sebelum warna: aberasi, tepi kabur, difusi, goresan anamorfik, bocoran cahaya.
+    let (ca, eb, dif, stk, lk) = (p.f("chroma") / 100., p.f("edge") / 100., p.f("diffusion") / 100., p.f("streak") / 100., p.f("leak") / 100.);
+    let b = if ca > 0. { let (cx, cy) = (b.w as f32 / 2., b.h as f32 / 2.); b.gen(|x, y| { let (dx, dy) = ((x - cx) * ca * 0.02, (y - cy) * ca * 0.02); let q = b.sample_clamp(x, y); [b.sample_clamp(x + dx, y + dy)[0], q[1], b.sample_clamp(x - dx, y - dy)[2], q[3]] }) } else { b };
+    let soft = (eb > 0.).then(|| gauss(&b, 9. * s * eb + 0.3, 9. * s * eb + 0.3, true));
+    let mist = (dif > 0.).then(|| { let r = 26. * s; let mut m = b.clone(); m.map(|_, _, q| mul(q, 0.25 + 0.75 * smooth(0.3, 0.95, luma(q)))); gauss(&m, r, r, true) });
+    let anam = (stk > 0.).then(|| { let mut m = b.clone(); m.map(|_, _, q| mul(q, smooth(0.8, 1., luma(q)))); gauss(&m, 170. * s, 1.6 * s, true) });
+    let (expo, cont, satu) = (2f32.powf(p.f("exposure")), 1. + p.f("contrast") / 100., 1. + p.f("saturation") / 100.);
+    let lc = [[1., 0.35, 0.08, 1.], [1., 0.65, 0.2, 1.], [0.9, 0.12, 0.3, 1.]];
+    let lkm = (lk > 0.).then(|| crate::fx4::leak_map(lt as f32, 3, &lc));
     let (gr, gs, vg) = (p.f("grain") / 100. * 0.14, (p.f("grain_size") * s).max(0.5), p.f("vignette") / 100.);
     let f = tick(lt, 24.) as f32 * 13.37;
     let (cw, ch, w) = (b.w as f32 / 2., b.h as f32 / 2., b.w);
@@ -460,6 +503,14 @@ fn film(b: Buf, p: &Params, lt: f64) -> Buf {
         if q[3] <= 0. { return q }
         let u = unmul(q);
         let mut c = [u[0], u[1], u[2]];
+        let i = y * w + x;
+        let (nx, ny) = ((x as f32 + 0.5 - cw) / cw, (y as f32 + 0.5 - ch) / ch);
+        if let Some(h) = &soft { let g = unmul(h.px[i]); let k = smooth(0.45, 1.3, nx.hypot(ny)); for j in 0..3 { c[j] = lerp(c[j], g[j], k) } }
+        for j in 0..3 { c[j] = (((c[j] * expo).max(0.) / 0.435).powf(cont)) * 0.435 }
+        if satu != 1. { let l = luma([c[0], c[1], c[2], 1.]); for j in 0..3 { c[j] = (l + (c[j] - l) * satu).max(0.) } }
+        if let Some(h) = &mist { let g = h.px[i]; for j in 0..3 { let v = g[j] * dif * 0.75; c[j] = c[j] + v - c[j].min(1.) * v } }
+        if let Some(h) = &anam { let g = h.px[i]; let m = (g[0] + g[1] + g[2]) * stk * 1.4; for (c, t) in c.iter_mut().zip([0.35, 0.6, 1.]) { let v = 1. - (-m * t).exp(); *c = *c + v - c.min(1.) * v } }
+        if lk > 0. { let g = lkm.as_ref().unwrap().at(nx * 0.5 + 0.5, ny * 0.5 + 0.5); for j in 0..3 { let v = 1. - (-g[j] * lk * 1.4).exp(); c[j] = c[j] + v - c[j].min(1.) * v } }
         if let Some(h) = &halo { let g = h.px[y * w + x]; for (c, m) in c.iter_mut().zip([1., 0.28, 0.08]) { let v = g[0].max(g[1]) * hal * m; *c = *c + v - *c * v } }
         let c0 = c;
         // Kurva S film: kaki lembut, bahu landai.
@@ -641,15 +692,17 @@ fn vmblur(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     if sh <= 0. || b.w < 16 || b.h < 16 { return b }
     let f = 1. / cx.comp.fps.max(1.);
     let me = Arc::new(b);
-    let same = |t: f64| cx.layer.active(t).then(|| at_time(cx, t, me.scale)).flatten().filter(|e| (e.w, e.h) == (me.w, me.h));
     // Arah gerak dari frame sebelum dan sesudah; di tepi potongan dipakai yang ada.
-    let fl = |t: f64| same(t).map(|e| cx.r.cache.flow(&me, &Arc::new(e)));
-    let (nx, pv) = rayon::join(|| fl(cx.t + f), || fl(cx.t - f));
+    // Isi layer diambil dari cache, jadi aliran frame ini ke berikutnya dipakai lagi saat frame berikutnya digambar.
+    let raw = |t: f64| cx.layer.active(t).then(|| cx.r.layer_content(cx.comp, cx.layer, t, me.scale, cx.depth + 1, Some(cx.index))).flatten().filter(|e| (e.w, e.h) == (me.w, me.h));
+    let mid = raw(cx.t);
+    let nx = mid.as_ref().and_then(|m| raw(cx.t + f).map(|e| cx.r.cache.flow(m, &e)));
+    let pv = mid.as_ref().and_then(|m| raw(cx.t - f).map(|e| cx.r.cache.flow(&e, m)));
     if nx.is_none() && pv.is_none() { return Arc::unwrap_or_clone(me) }
     let max = p.f("limit") * me.scale;
     let vel = |x: f32, y: f32| -> [f32; 2] {
-        let g = |f: &Option<Arc<(bm_vision::dense::Flow, bm_vision::dense::Flow)>>| f.as_ref().map(|f| { let (kx, ky) = (me.w as f32 / f.0.w as f32, me.h as f32 / f.0.h as f32); let v = f.0.sample(x / kx - 0.5, y / ky - 0.5); [v[0] * kx, v[1] * ky] });
-        let v = match (g(&nx), g(&pv)) { (Some(a), Some(b)) => [(a[0] - b[0]) / 2., (a[1] - b[1]) / 2.], (Some(a), None) => a, (None, Some(b)) => [-b[0], -b[1]], _ => [0.; 2] };
+        let g = |f: &Option<Arc<(bm_vision::dense::Flow, bm_vision::dense::Flow)>>, back: bool| f.as_ref().map(|f| { let f = if back { &f.1 } else { &f.0 }; let (kx, ky) = (me.w as f32 / f.w as f32, me.h as f32 / f.h as f32); let v = f.sample(x / kx - 0.5, y / ky - 0.5); [v[0] * kx, v[1] * ky] });
+        let v = match (g(&nx, false), g(&pv, true)) { (Some(a), Some(b)) => [(a[0] - b[0]) / 2., (a[1] - b[1]) / 2.], (Some(a), None) => a, (None, Some(b)) => [-b[0], -b[1]], _ => [0.; 2] };
         let l = v[0].hypot(v[1]);
         if l > max { v.map(|k| k * max / l) } else { v }
     };
@@ -887,14 +940,14 @@ fn motiontrans(b: Buf, p: &Params, cx: &Ctx) -> Buf {
 fn back(b: Buf, p: &Params) -> Buf {
     if p.b("over") { b } else { b.like() }
 }
-fn canvas(b: Buf, cx: &Ctx) -> Buf {
+pub(crate) fn canvas(b: Buf, cx: &Ctx) -> Buf {
     // Teks dan gambar kecil diberi kanvas seukuran layer supaya pembangkit tidak terpotong.
     let (w, h) = ((cx.size[0] as f32 * b.scale).round() as i32, (cx.size[1] as f32 * b.scale).round() as i32);
     let (x0, y0, x1, y1) = (b.ox.min(0), b.oy.min(0), (b.ox + b.w as i32).max(w), (b.oy + b.h as i32).max(h));
     if (x0, y0, x1, y1) == (b.ox, b.oy, b.ox + b.w as i32, b.oy + b.h as i32) { b } else { b.window(x0, y0, (x1 - x0) as usize, (y1 - y0) as usize) }
 }
 /// Garis antialias dengan ujung bulat, dijumlahkan ke kanvas.
-fn lines(b: &mut Buf, v: &[([f32; 2], [f32; 2], f32, Px)], glow: bool) {
+pub(crate) fn lines(b: &mut Buf, v: &[([f32; 2], [f32; 2], f32, Px)], glow: bool) {
     let w = b.w.max(1);
     const BAND: usize = 24;
     let mut bands: Vec<Vec<u32>> = vec![vec![]; b.h.div_ceil(BAND)];

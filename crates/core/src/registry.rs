@@ -132,9 +132,11 @@ const TIM: &str = "Time";
 const TRA: &str = "Transition";
 const CTL: &str = "Expression Controls";
 const SIM: &str = "Simulation";
+/// Efek yang mengubah benda 3D itu sendiri, bukan gambarnya.
+pub const D3: &str = "3D Objects";
 pub const AUD: &str = "Audio";
 /// Urutan kategori di panel Effects.
-pub const CATEGORIES: &[&str] = &[AUD, BLUR, CHA, COL, DIS, CTL, GEN, KEY, MAT, NOI, PER, SIM, STY, TIM, TRA];
+pub const CATEGORIES: &[&str] = &[D3, AUD, BLUR, CHA, COL, DIS, CTL, GEN, KEY, MAT, NOI, PER, SIM, STY, TIM, TRA];
 
 const SG_TR: &[PSpec] = &[
     xy("anchor", "Anchor Point", 0., 0.),
@@ -554,8 +556,8 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.quadmosaic", "Recursive Mosaic", STY, &[n("max", "Largest Block", 160., 4., 2000.), n("min", "Smallest Block", 8., 2., 500.), pc("detail", "Detail", 60., 0., 100.), n("gap", "Gap", 1., 0., 50.), co("gap_color", "Gap Color", 0.05, 0.05, 0.07), ck("round", "Round Blocks", false)]),
     g("fx.contour", "Contour Lines", STY, &[n("count", "Levels", 10., 1., 100.), n("width", "Line Width", 1.5, 0.2, 50.), n("smooth", "Smoothing", 4., 0., 100.), an("phase", "Phase", 0.), ch("mode", "Style", 0, &["Lines on Color", "Lines over Original", "Original Color Lines"]), co("color", "Line Color", 0.4, 0.95, 0.8), co("back", "Background Color", 0.04, 0.05, 0.09)]),
     g("fx.blockglitch", "Block Glitch", STY, &[pc("amount", "Amount", 50., 0., 100.), n("w", "Block Width", 120., 4., 2000.), n("h", "Block Height", 28., 2., 2000.), n("offset", "Displacement", 90., 0., 2000.), pc("smear", "Smear", 35., 0., 100.), n("split", "RGB Split", 14., 0., 300.), n("speed", "Changes per Second", 12., 0., 60.), n("seed", "Random Seed", 0., 0., 1000.)]),
-    g("fx.twitch", "Twitch", STY, &[pc("amount", "Amount", 100., 0., 200.), n("speed", "Twitches per Second", 6., 0.1, 60.), pc("chance", "Probability", 70., 0., 100.), n("decay", "Decay", 0.8, 0.05, 1.), n("slide", "Slide", 60., 0., 2000.), pc("zoom", "Scale", 20., 0., 400.), an("rotate", "Rotation", 4.), n("blur", "Blur", 12., 0., 300.), pc("light", "Light", 60., 0., 200.), n("split", "RGB Split", 14., 0., 300.), n("seed", "Random Seed", 0., 0., 1000.)]),
-    g("fx.film", "Film Look", COL, &[ch("look", "Look", 1, &["Warm Print", "Teal & Orange", "Faded Memory", "Bleach Bypass", "Cool Night", "Neon Street", "Silver Mono"]), pc("strength", "Strength", 80., 0., 100.), pc("halation", "Halation", 30., 0., 100.), pc("grain", "Grain", 25., 0., 100.), n("grain_size", "Grain Size", 1.6, 0.5, 20.), pc("vignette", "Vignette", 25., 0., 100.)]),
+    g("fx.twitch", "Twitch", STY, &[pc("amount", "Amount", 100., 0., 200.), n("speed", "Twitches per Second", 6., 0.1, 60.), pc("chance", "Probability", 70., 0., 100.), n("decay", "Decay", 0.8, 0.05, 1.), n("slide", "Slide", 60., 0., 2000.), pc("zoom", "Scale", 20., 0., 400.), an("rotate", "Rotation", 4.), n("blur", "Blur", 12., 0., 300.), pc("light", "Light", 60., 0., 200.), n("split", "RGB Split", 14., 0., 300.), pc("tint", "Color", 0., 0., 100.), n("slip", "Time Slip (sec)", 0., 0., 10.), ch("axis", "Slide Direction", 0, &["Any", "Horizontal", "Vertical"]), ch("trigger", "Trigger", 0, &["Automatic", "Composition Markers"]), n("seed", "Random Seed", 0., 0., 1000.)]),
+    g("fx.film", "Film Look", COL, &[ch("look", "Look", 1, &["Warm Print", "Teal & Orange", "Faded Memory", "Bleach Bypass", "Cool Night", "Neon Street", "Silver Mono", "Blockbuster", "Thriller", "Desert", "Arctic", "Romance", "Horror", "Sixties", "Eighties", "Battlefield", "Sunrise", "Green Terminal", "Autumn", "Deep Ocean", "Cross Process", "Clean Commercial", "Sepia Print", "Hard Mono"]), pc("strength", "Strength", 80., 0., 100.), n("exposure", "Exposure (stops)", 0., -5., 5.), pc("contrast", "Contrast", 0., -100., 200.), pc("saturation", "Saturation", 0., -100., 200.), pc("diffusion", "Diffusion", 0., 0., 100.), pc("streak", "Anamorphic Streak", 0., 0., 100.), pc("leak", "Light Leak", 0., 0., 100.), pc("edge", "Edge Softness", 0., 0., 100.), pc("chroma", "Chromatic Aberration", 0., 0., 100.), pc("halation", "Halation", 30., 0., 100.), pc("grain", "Grain", 25., 0., 100.), n("grain_size", "Grain Size", 1.6, 0.5, 20.), pc("vignette", "Vignette", 25., 0., 100.)]),
     g("fx.clarity", "Clarity & Dehaze", COL, &[pc("clarity", "Clarity", 40., -100., 200.), pc("texture", "Texture", 20., -100., 200.), pc("dehaze", "Dehaze", 0., -100., 100.), n("radius", "Radius", 30., 1., 500.)]),
     g("fx.lumacolor", "Luminance Color", COL, &[co("color", "Color", 1., 0.35, 0.1), pc("vibrance", "Vibrance", 60., 0., 100.), n("gamma", "Gamma", 1., 0.1, 5.), pc("amount", "Amount", 100., 0., 100.)]),
     g("fx.match", "Color Match", COL, &[ly("layer", "Reference Layer"), pc("amount", "Amount", 100., 0., 100.), pc("luma", "Match Brightness", 70., 0., 100.)]),
@@ -580,6 +582,65 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.chart", "Line Chart", GEN, &[tx("data", "Data", "12, 19, 15, 27, 24, 38, 33, 46", false), ch("type", "Chart", 0, &["Line", "Bars"]), pc("done", "Progress", 100., 0., 100.), co("color", "Color", 1., 0.55, 0.3), n("width", "Line Width", 8., 0.2, 200.), n("dot", "Point Size", 20., 0., 300.), co("fill", "Fill Color", 1., 0.55, 0.3), pc("fill_opacity", "Fill Opacity", 35., 0., 100.), ck("smooth", "Smooth Line", true), ck("zero", "Start at Zero", true), ck("grid", "Grid", true), co("grid_color", "Grid Color", 0.5, 0.5, 0.55), pc("margin", "Margin", 12., 0., 45.), ck("over", "Composite On Original", false)]),
     g("fx.motiontrans", "Motion Transition", TRA, &[pc("done", "Transition Completion", 0., 0., 100.), ch("type", "Type", 0, &["Zoom In", "Zoom Out", "Whip Left", "Whip Right", "Whip Up", "Whip Down", "Spin"]), pc("strength", "Strength", 100., 0., 300.)]),
     g("fx.softshadow", "Soft Shadow", PER, &[an("angle", "Direction", 135.), n("length", "Length", 180., 0., 3000.), pc("soft", "Softness", 60., 0., 100.), pc("opacity", "Opacity", 75., 0., 100.), co("color", "Color", 0., 0., 0.02)]),
+    // --- Efek unggulan ---
+    g("fx.emitter", "Particle Studio", SIM, &[
+        ch("emitter", "Emitter Type", 0, &["Point", "Box", "Sphere", "Ring", "Layer"]), ly("layer", "Emitter Layer"),
+        pt("pos", "Position", 0.5, 0.5), n("z", "Position Z", 0., -20000., 20000.), p3("area", "Emitter Size", 400., 400., 400.),
+        n("rate", "Particles per Second", 400., 0., 20000.), n("life", "Life (sec)", 2.5, 0.03, 60.), pc("life_r", "Life Random", 30., 0., 100.), n("warm", "Pre Run (sec)", 0., 0., 60.),
+        ch("dir", "Direction", 1, &["Uniform", "Directional", "Outwards"]), an("yaw", "Direction X", 0.), an("pitch", "Direction Z", 0.), n("spread", "Spread Angle", 60., 0., 360.),
+        n("speed", "Velocity", 520., 0., 20000.), pc("speed_r", "Velocity Random", 40., 0., 100.), pc("inherit", "Velocity from Motion", 0., -200., 200.),
+        n("gravity", "Gravity", 200., -10000., 10000.), n("drag", "Air Resistance", 0.4, 0., 20.), p3("wind", "Wind", 0., 0., 0.),
+        n("turb", "Turbulence", 140., 0., 10000.), n("turb_size", "Turbulence Scale", 260., 1., 10000.), n("turb_speed", "Turbulence Evolution", 0.4, 0., 20.),
+        ck("floor", "Bounce on Floor", false), n("floor_y", "Floor Position", 900., -10000., 10000.), pc("bounce", "Bounciness", 50., 0., 100.),
+        ch("shape", "Particle Type", 0, &["Glow Sphere", "Sphere", "Square", "Star", "Streaklet", "Cloudlet", "Sprite Layer"]), ly("sprite", "Sprite Layer"), ck("tint", "Tint Sprite", false),
+        n("size", "Size", 14., 0.1, 2000.), pc("size_r", "Size Random", 60., 0., 100.), ch("size_life", "Size over Life", 0, &["Constant", "Shrink", "Grow", "Bell", "Pop In and Out", "Fast Shrink"]),
+        pc("opacity", "Opacity", 100., 0., 100.), ch("op_life", "Opacity over Life", 4, &["Constant", "Fade Out", "Fade In", "Bell", "Fade In and Out", "Fast Fade"]), n("spin", "Rotation Speed", 0., -3600., 3600.),
+        ch("color_mode", "Set Color", 0, &["Over Life", "Random", "From Emitter", "By Speed"]), co("c1", "Birth Color", 1., 0.93, 0.7), co("c2", "Middle Color", 1., 0.5, 0.2), co("c3", "Death Color", 0.7, 0.1, 0.35),
+        n("trail", "Trail Length (sec)", 0., 0., 10.), pc("trail_w", "Trail Thickness", 40., 1., 200.), n("shutter", "Motion Blur Angle", 180., 0., 720.),
+        ck("camera", "Use Composition Camera", true), n("fog", "Distance Fade (0 = off)", 0., 0., 100000.),
+        ch("blend", "Transfer Mode", 0, &["Add", "Normal"]), n("seed", "Random Seed", 0., 0., 1000.), ck("over", "Composite On Original", true),
+    ]),
+    g("fx.flares", "Flare Studio", GEN, &[
+        ch("style", "Flare Preset", 0, &["Warm Sun", "Blue Anamorphic", "Cinema Star", "Cool Cross", "Golden Haze", "White Cross", "Prism", "Soft Glow", "Green Vertical", "Rose Star"]),
+        ch("source", "Source", 0, &["2D Point", "3D Lights"]), pt("center", "Position", 0.3, 0.32), pc("bright", "Brightness", 100., 0., 500.), pc("scale", "Scale", 100., 5., 500.), an("angle", "Rotation", 0.), co("color", "Tint", 1., 1., 1.),
+        pc("glow", "Glow", 100., 0., 300.), pc("streak", "Streaks", 100., 0., 300.), pc("rays", "Rays", 100., 0., 300.), pc("ring", "Halo Ring", 100., 0., 300.), pc("ghosts", "Ghosts", 100., 0., 300.), n("blades", "Iris Sides (0 = preset)", 0., 0., 12.),
+        pc("chroma", "Chromatic Spread", 100., 0., 300.), pc("dirt", "Lens Dirt", 0., 0., 200.), pc("flicker", "Flicker", 0., 0., 100.), n("speed", "Flicker Speed", 1., 0., 20.), pc("edge", "Edge Boost", 20., 0., 200.),
+        ly("mask", "Obscuration Layer"), ck("only", "Flare Only", false), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.retimer", "Motion Retime", TIM, &[
+        ch("mode", "Time Remap Mode", 0, &["Speed", "Frame Number"]), pc("speed", "Speed", 50., 0., 1000.), n("frame", "Frame Number", 0., 0., 1000000.), n("source", "Input Frame Rate (0 = composition)", 0., 0., 240.),
+        ch("interp", "Frame Interpolation", 2, &["Nearest", "Blend", "Motion Weighted Warp"]), pc("blur", "Motion Blur", 0., 0., 400.),
+    ]),
+    g("fx.starglow", "Star Glow", STY, &[
+        n("points", "Points", 8., 2., 16.), n("length", "Streak Length", 160., 1., 2000.), n("intensity", "Intensity", 1., 0., 20.), pc("threshold", "Threshold", 88., 0., 100.), an("angle", "Rotation", 0.),
+        pc("colorize", "Colorize", 60., 0., 100.), co("color1", "Inner Color", 1., 0.95, 0.8), co("color2", "Outer Color", 0.95, 0.35, 0.7), ck("only", "Glow Only", false),
+    ]),
+    g("fx.edgerays", "Edge Rays", STY, &[
+        pt("center", "Source Point", 0.5, 0.35), ch("from", "Rays From", 0, &["Edges", "Bright Areas", "Alpha"]), pc("length", "Ray Length", 60., 0., 100.), n("intensity", "Intensity", 1.2, 0., 20.), pc("threshold", "Threshold", 40., 0., 100.),
+        pc("shimmer", "Shimmer", 40., 0., 200.), n("speed", "Shimmer Speed", 0.6, 0., 20.), ck("tint", "Use Ray Color", false), co("color", "Ray Color", 1., 0.75, 0.35),
+    ]),
+    g("fx.spectral", "Spectral Warp", DIS, &[
+        ch("type", "Warp", 0, &["Lens", "Zoom", "Direction", "Twist"]), pc("amount", "Color Separation", 40., -400., 400.), pt("center", "Center", 0.5, 0.5), an("angle", "Direction", 90.), n("samples", "Spectrum Steps", 16., 3., 48.),
+    ]),
+    g("fx.leak", "Light Leak", GEN, &[
+        pc("intensity", "Intensity", 100., 0., 400.), n("speed", "Speed", 1., 0., 20.), co("color1", "Color 1", 1., 0.35, 0.1), co("color2", "Color 2", 1., 0.7, 0.25), co("color3", "Color 3", 0.9, 0.15, 0.35), ck("over", "Composite On Original", true), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.lighttrans", "Light Transition", TRA, &[
+        pc("done", "Transition Completion", 0., 0., 100.), ch("type", "Type", 0, &["Flash", "Glow Dissolve", "Film Burn", "Light Wipe"]), pc("intensity", "Intensity", 100., 0., 400.), co("color", "Light Color", 1., 0.75, 0.45), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.skin", "Skin Retouch", COL, &[
+        pc("amount", "Smoothing", 70., 0., 100.), n("radius", "Smoothing Radius", 9., 1., 100.), pc("texture", "Keep Texture", 25., 0., 100.), pc("shine", "Reduce Shine", 0., 0., 100.), co("tone", "Skin Color", 0.85, 0.62, 0.5), pc("range", "Skin Range", 35., 1., 100.), ck("matte", "View Skin Matte", false),
+    ]),
+    g("fx.replicate", "3D Replicator", D3, &[
+        ch("mode", "Arrangement", 0, &["Grid", "Ring", "Sphere", "Spiral", "Scatter"]), n("nx", "Columns", 5., 1., 200.), n("ny", "Rows", 5., 1., 200.), n("nz", "Layers", 1., 1., 200.), p3("spacing", "Spacing", 500., 500., 500.),
+        n("count", "Copies", 24., 1., 5000.), n("radius", "Radius", 900., 0., 50000.), ck("face", "Face Outward", true), p3("turn", "Rotation per Copy", 0., 0., 0.), pc("step", "Scale Change", 0., -100., 500.), pc("scale", "Copy Scale", 100., 0., 1000.),
+        p3("rand_pos", "Random Position", 0., 0., 0.), pc("rand_rot", "Random Rotation", 0., 0., 100.), pc("rand_scale", "Random Scale", 0., 0., 100.), pc("done", "Reveal", 100., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.deform", "3D Deform", D3, &[
+        an("twist", "Twist", 0.), pc("taper", "Taper", 0., -300., 100.), an("bend", "Bend", 0.), n("noise", "Noise Amount", 0., 0., 5000.), n("noise_size", "Noise Size", 200., 1., 10000.), an("evolution", "Noise Evolution", 0.),
+        pc("explode", "Explode", 0., 0., 1000.), pc("fall", "Explode Gravity", 0., -500., 500.), n("seed", "Random Seed", 0., 0., 1000.),
+    ]),
+    g("fx.environ", "3D Environment", D3, &[ly("layer", "Panorama Layer"), pc("intensity", "Intensity", 100., 0., 1000.), an("rotate", "Rotation", 0.), pc("blur", "Blur", 0., 0., 100.)]),
     // --- Audio ---
     g("fx.a_eq", "Parametric EQ", AUD, &[
         n("lowcut", "Low Cut (Hz)", 10., 10., 2000.),
@@ -748,6 +809,18 @@ pub fn aliases(kind: &str) -> &'static str {
         "fx.a_reverb" => "gema ruang echo",
         "fx.a_delay" => "gema echo",
         "fx.a_eq" => "equalizer bass treble ekualiser",
+        "fx.emitter" => "particular partikel api asap salju percik particle emitter kembang api",
+        "fx.flares" => "optical lens flare kilau matahari anamorphic lensa",
+        "fx.retimer" => "twixtor slow motion lambat cepat optical flow speed ramp",
+        "fx.starglow" => "starglow kilau bintang cahaya",
+        "fx.edgerays" => "shine sinar rays volumetric god rays",
+        "fx.spectral" => "chromatic aberration pelangi prisma warp",
+        "fx.leak" => "bocoran cahaya film",
+        "fx.lighttrans" => "flash burn kilat transisi dissolve",
+        "fx.skin" => "beauty kulit wajah haluskan retouch",
+        "fx.replicate" => "element 3d array duplikat susun salin cloner",
+        "fx.deform" => "element 3d puntir pecah ledak twist bend",
+        "fx.environ" => "element 3d hdri pantulan refleksi environment map",
         "fx.deepglow" => "cahaya pendar bloom",
         "fx.energy" => "saber lightsaber neon pedang laser listrik",
         "fx.pixelsort" => "urut piksel",

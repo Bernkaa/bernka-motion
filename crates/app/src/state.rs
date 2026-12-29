@@ -433,6 +433,10 @@ impl App {
     pub fn is_model(&self, l: &Layer) -> bool {
         l.kind == LayerKind::Mesh || matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(|f| f.kind == FootageKind::Model))
     }
+    /// Benda 3D sungguhan: model, 3D Shape, atau teks dan shape yang ditebalkan.
+    pub fn is_solid(&self, l: &Layer) -> bool {
+        self.is_model(l) || l.three_d && l.root.child("geometry").and_then(|g| g.prop("depth")).is_some_and(|p| p.animated() || p.value.num() > 0.05)
+    }
     /// Model 3D tidak punya bentuk 2D, jadi sakelar 3D-nya selalu menyala.
     pub fn keep_3d(&mut self, ids: &[u64]) -> bool {
         let m = ids.iter().filter_map(|i| self.layer(*i)).any(|l| self.is_model(l));

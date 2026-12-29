@@ -6,6 +6,7 @@ pub mod buf;
 pub mod fx;
 pub mod fx2;
 pub mod fx3;
+mod fx4;
 pub mod sync;
 pub mod geo;
 #[cfg(feature = "gpu")]
@@ -64,12 +65,14 @@ pub struct ContentCache {
     poses: Mutex<Vec<(usize, u64, Arc<mesh::Posed>, std::sync::Weak<mesh::Model>)>>,
     #[allow(clippy::type_complexity)]
     made: Mutex<Vec<(u64, Option<Arc<Buf>>, Option<Arc<mesh::Model>>)>>,
+    /// Pose yang sudah digandakan atau dilengkungkan: (nilai efek, pose asal, hasil).
+    copies: Mutex<Vec<(u64, Arc<mesh::Posed>, Arc<mesh::Posed>)>>,
     pads: Mutex<HashMap<(usize, usize), (std::sync::Weak<Buf>, Arc<Buf>)>>,
     pub limit: usize,
 }
 impl Default for ContentCache {
     fn default() -> Self {
-        ContentCache { m: Mutex::default(), mips: Mutex::default(), flows: Default::default(), poses: Mutex::default(), pads: Mutex::default(), made: Mutex::default(), limit: 768 << 20 }
+        ContentCache { m: Mutex::default(), mips: Mutex::default(), flows: Default::default(), poses: Mutex::default(), pads: Mutex::default(), made: Mutex::default(), copies: Mutex::default(), limit: 768 << 20 }
     }
 }
 impl ContentCache {

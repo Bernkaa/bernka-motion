@@ -84,6 +84,46 @@ pub const MORE: &[(&str, &str, bool, &str)] = &[
     ("look_cctv", "Look: Security Camera", false, "fx grade sat=-85 contrast=22; fx noise amount=10; fx scan strength=22; fx postime fps=8"),
     ("look_paper", "Look: Newspaper", false, "fx halftone mode=0 size=6; fx roughen border=5 scale=8"),
     ("look_clean", "Look: Clean and Sharp", false, "fx degrain amount=70; fx grade contrast=12 vibrance=14 sharpen=35"),
+    // Rangkaian film: warna, lensa, dan bahan film sekaligus
+    ("look_f7", "Look: Blockbuster", false, "fx film look=7 strength=100 halation=30 streak=25"),
+    ("look_f8", "Look: Thriller", false, "fx film look=8 strength=100 vignette=55 grain=30"),
+    ("look_f9", "Look: Desert", false, "fx film look=9 strength=100 leak=20 edge=15"),
+    ("look_f10", "Look: Arctic", false, "fx film look=10 strength=100 diffusion=12"),
+    ("look_f11", "Look: Romance", false, "fx film look=11 strength=100 diffusion=60 halation=45 vignette=15"),
+    ("look_f12", "Look: Horror", false, "fx film look=12 strength=100 vignette=70 grain=45 chroma=20"),
+    ("look_f13", "Look: Sixties", false, "fx film look=13 strength=100 grain=45 grain_size=2.4 halation=40 leak=25"),
+    ("look_f14", "Look: Eighties", false, "fx film look=14 strength=100 halation=55 diffusion=25 chroma=15"),
+    ("look_f15", "Look: Battlefield", false, "fx film look=15 strength=100 grain=50 vignette=40 contrast=10"),
+    ("look_f16", "Look: Sunrise", false, "fx film look=16 strength=100 leak=55 diffusion=25"),
+    ("look_f17", "Look: Green Terminal", false, "fx film look=17 strength=100 diffusion=20 grain=20 chroma=10"),
+    ("look_f18", "Look: Autumn", false, "fx film look=18 strength=100 leak=15 halation=25"),
+    ("look_f19", "Look: Deep Ocean", false, "fx film look=19 strength=100 vignette=45 diffusion=30"),
+    ("look_f20", "Look: Cross Process", false, "fx film look=20 strength=100 contrast=8 grain=25"),
+    ("look_f21", "Look: Clean Commercial", false, "fx film look=21 strength=100 grain=0 vignette=0 halation=0"),
+    ("look_f22", "Look: Sepia Print", false, "fx film look=22 strength=100 grain=35 grain_size=2.2 vignette=50"),
+    ("look_f23", "Look: Hard Mono", false, "fx film look=23 strength=100 grain=35 vignette=35"),
+    ("look_leak", "Look: Super 8", false, "fx film look=13 strength=100 leak=70 grain=60 grain_size=3 edge=60 vignette=55; fx postime fps=16"),
+    // Partikel 3D
+    ("pt_sparks", "Particles: Sparks", false, "fx emitter rate=260 life=1.4 dir=1 spread=70 speed=1300 gravity=1500 drag=0.6 turb=80 size=7 trail=0.12 c1=fff6d8 c2=ffab3d c3=c22a08"),
+    ("pt_smoke", "Particles: Smoke", false, "fx emitter shape=5 blend=1 rate=45 life=4 warm=4 spread=30 speed=260 gravity=-60 turb=260 size=420 size_life=2 op_life=4 opacity=55 c1=e8e6e4 c2=a5a3a6 c3=5b5a60"),
+    ("pt_fire", "Particles: Fire", false, "fx emitter shape=5 emitter=1 area=260,10,60 rate=130 life=1.3 warm=2 spread=20 speed=520 gravity=-500 turb=420 size=240 size_life=1 op_life=3 opacity=70 c1=ffe08a c2=ff7a1f c3=8e1206"),
+    ("pt_works", "Particles: Firework Fountain", false, "fx emitter dir=0 rate=110 life=2 speed=1000 gravity=900 drag=0.9 turb=60 size=9 trail=0.5 color_mode=1 c1=ffd76a c2=ff5f8a c3=62c6ff"),
+    ("pt_dust", "Particles: Magic Dust", false, "fx emitter emitter=1 area=1900,1000,900 dir=0 rate=220 life=5 warm=5 speed=30 gravity=-10 turb=70 size=9 op_life=3 c1=fff2c4 c2=ffd27a c3=ffb0d8"),
+    ("pt_snow", "Particles: Snowfall 3D", false, "fx emitter emitter=1 pos=50%,-10% area=2600,40,1800 dir=1 pitch=0 yaw=180 spread=20 rate=260 life=9 warm=9 speed=190 drag=0 gravity=6 turb=25 size=16 blend=1 c1=ffffff c2=ffffff c3=dfe9ff"),
+    ("pt_rain", "Particles: Rain 3D", false, "fx emitter emitter=1 pos=50%,-20% area=2600,40,1600 yaw=174 spread=2 rate=900 life=1.4 warm=1.5 speed=1900 speed_r=20 gravity=600 drag=0 turb=0 shape=4 size=5 op_life=0 opacity=45 c1=cfe2ff c2=cfe2ff c3=cfe2ff"),
+    ("pt_burst", "Particles: Confetti Bounce", false, "fx emitter shape=2 blend=1 rate=130 life=5 spread=70 speed=1700 gravity=1500 drag=0.7 floor=1 floor_y=1020 bounce=45 size=26 spin=300 color_mode=1 op_life=0 c1=ff5a6e c2=ffc83d c3=34c3b0"),
+    // Flare
+    ("fl_sun", "Flare: Sunrise", false, "fx flares style=0 dirt=35"),
+    ("fl_anam", "Flare: Blue Anamorphic", false, "fx flares style=1 streak=150"),
+    ("fl_star", "Flare: Cinema Star", false, "fx flares style=2"),
+    ("fl_prism", "Flare: Prism", false, "fx flares style=6 dirt=25"),
+    ("fl_pass", "Flare: Passing Light", false, "fx flares style=1 center==[width*(-0.1+(time-inPoint)*0.6),height*0.35] edge=80"),
+    // Objek 3D
+    ("d3_grid", "3D: Grid of Copies", false, "3d; fx replicate mode=0 nx=5 ny=4 spacing=520,520,520 done:0>100@2"),
+    ("d3_ring", "3D: Ring of Copies", false, "3d; fx replicate mode=1 count=14 radius=1100"),
+    ("d3_scatter", "3D: Scattered Field", false, "3d; fx replicate mode=4 count=60 rand_pos=3600,2000,3600 rand_rot=100 rand_scale=70"),
+    ("d3_boom", "3D: Explode", false, "3d; fx deform explode:0>250@1.4 fall=40"),
+    ("d3_twist", "3D: Twist In", false, "3d; fx deform twist:540>0@1.4"),
     // Latar untuk Solid
     ("bg_plasma", "Background: Plasma", false, "fx fractal size=420 complexity=3 contrast=150 evolution==time*60; fx colorama palette=3"),
     ("bg_clouds", "Background: Clouds", false, "fx fractal size=520 complexity=8 contrast=130 offset==[time*60,0] evolution==time*14; fx tint black=3f7fc4 white=ffffff"),
@@ -145,6 +185,7 @@ fn literal(kind: &str, key: &str, s: &str, size: [f64; 2]) -> Option<Value> {
     match prop_spec(kind, key)?.kind {
         PKind::Color => hex(s),
         PKind::Point | PKind::Size | PKind::Scale => { let (x, y) = s.split_once(',')?; Some(Value::V2([n(x, size[0])?, n(y, size[1])?])) }
+        PKind::Point3 => { let mut q = s.split(',').map(|v| n(v, 100.)); Some(Value::V3([q.next()??, q.next()??, q.next()??])) }
         _ => n(s, 100.).map(Value::Num),
     }
 }
@@ -297,6 +338,11 @@ pub fn all() -> impl Iterator<Item = (&'static str, &'static str, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn every_effect_is_listed_in_a_category() {
+        let c = crate::registry::categories();
+        for e in crate::registry::effects() { assert!(c.contains(&e.cat), "{} di {}", e.kind, e.cat) }
+    }
     #[test]
     fn every_step_is_understood() {
         let s = [1920., 1080.];
