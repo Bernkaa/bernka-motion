@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## 0.5.0 (29 Desember 2026)
+- **Green Screen Pro ditulis ulang** untuk rambut, bulu, tepi buram, dan kain tembus pandang
+  - Warna layar dihitung per wilayah, jadi pencahayaan tidak rata tidak perlu dikoreksi dulu
+  - Warna rambut yang tercampur layar dipulihkan, bukan sekadar dikurangi hijaunya
+  - Helai halus pada video 4:2:0 diambil dari terang-gelap gambar
+  - Hijau atau biru dikenali otomatis; tampilan baru Status dan Clean Plate
+  - Setelan baru: Hair Detail, Noise Cleanup, Fill Interior, Despill Bias
+- Warna video dibaca lebih halus (mengurangi tepi bergerigi pada objek berwarna)
+- Pencarian efek mengenali sebutan lain, misalnya "keylight" dan "green screen"
+- Proyek lama tetap memakai nilai setelan lamanya; Reset efek ini untuk hasil terbaik
+
 ## 0.4.1 (29 Desember 2026)
 - Nama menu, submenu, tool, panel, kolom timeline, dan perintah mengikuti istilah After Effects
 - Menu baru: Effect (seluruh efek per kategori) dan Window; Cut, Copy, Paste kini juga ada di menu Edit

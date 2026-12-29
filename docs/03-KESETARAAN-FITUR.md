@@ -16,7 +16,7 @@ Status per 0.4. **Ada** berarti berfungsi, bukan berarti identik.
 | Motion blur, time remap, stretch, mundur | Ada | Tanpa frame blending dan optical flow |
 | Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
 | Efek | Sebagian | 89 efek dan 6 kontrol; After Effects punya ratusan |
-| Keying | Sebagian | Green Screen Pro, chroma key, luma key; belum diuji pada banyak rekaman nyata |
+| Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
 | Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, koreksi lensa, dan penghapusan objek |
 | Pelacak kamera 3D | Sebagian | Fokus otomatis atau manual, kamera tripod; tanpa zoom berubah, distorsi lensa kuat, dan bidang tanah |

@@ -82,3 +82,14 @@ Tepi diatur di Effect Controls: *Refine Edge* untuk rambut dan bulu, *Shift Edge
 3. Pilih Text, Solid, Null, atau Attach Layer untuk layer yang sudah ada.
 
 Paling baik untuk video yang kameranya berpindah, tajam, dan tanpa zoom. Orang atau kendaraan besar yang bergerak sebaiknya ditutup mask Subtract dulu.
+
+## Green screen dan blue screen
+Pasang **Effect > Keying > Green Screen Pro**. Biasanya setelan awalnya sudah cukup. Bila belum:
+
+1. Ganti **View** ke *Status*: hitam berarti layar, putih berarti objek, abu-abu berarti tembus. Badan harus putih dan layar harus hitam.
+2. Layar masih berbintik: naikkan *Screen Gain* sedikit atau *Noise Cleanup*.
+3. Badan berlubang: turunkan *Clip White*, bukan menaikkan Gain, supaya rambut tetap utuh.
+4. Rambut pirang tampak oranye: naikkan *Despill Bias*. Masih ada pantulan hijau: turunkan.
+5. Rambut terlalu tebal atau tipis: ubah *Hair Detail*. *Screen Shrink/Grow* dipakai paling akhir.
+
+Beri mask kasar di sekeliling orangnya bila lampu, tripod, atau ujung kain terlihat. Rekaman yang tajam, layar yang terang merata, dan codec 4:2:2 ke atas memberi rambut terbaik.

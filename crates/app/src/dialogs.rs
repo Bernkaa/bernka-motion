@@ -232,7 +232,7 @@ impl App {
                     if r.changed() { *sel = 0 }
                     let s = q.to_lowercase();
                     let mut v: Vec<(String, String, Result<cmds::Cmd, &str>)> = cmds::ALL.iter().filter(|c| self.enabled(c.0) && format!("{} {}", c.1, c.2).to_lowercase().contains(&s)).map(|c| (format!("{}: {}", c.1.replace('>', " > "), c.2), cmds::shortcut(c.0, ctx), Ok(c.0))).collect();
-                    if !s.is_empty() { v.extend(bm_core::registry::effects().filter(|e| e.label.to_lowercase().contains(&s)).map(|e| (format!("Effect: {}", e.label), e.cat.into(), Err(e.kind)))) }
+                    if !s.is_empty() { v.extend(bm_core::registry::effects().filter(|e| bm_core::registry::matches(e, &s)).map(|e| (format!("Effect: {}", e.label), e.cat.into(), Err(e.kind)))) }
                     ui.input(|i| { if i.key_pressed(Key::ArrowDown) { *sel += 1 } if i.key_pressed(Key::ArrowUp) { *sel = sel.saturating_sub(1) } });
                     *sel = (*sel).min(v.len().saturating_sub(1));
                     egui::ScrollArea::vertical().max_height(320.).show(ui, |ui| for (i, (n, k, c)) in v.iter().enumerate() {

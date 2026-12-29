@@ -396,15 +396,19 @@ pub static GROUPS: &[GSpec] = &[
     // --- Keying ---
     g("fx.chroma", "Chroma Key", KEY, &[co("color", "Screen Color", 0.1, 0.8, 0.2), pc("tol", "Tolerance", 18., 0., 100.), pc("soft", "Softness", 12., 0., 100.), pc("spill", "Spill Suppression", 60., 0., 100.), ch("view", "View", 0, &["Final Result", "Matte"])]),
     g("fx.screen", "Green Screen Pro", KEY, &[
-        ch("color", "Screen", 0, &["Green", "Blue"]),
+        ch("view", "View", 0, &["Final Result", "Screen Matte", "Status", "Clean Plate"]),
+        ch("color", "Screen Colour", 2, &["Green", "Blue", "Auto"]),
+        pc("gain", "Screen Gain", 100., 10., 300.),
         pc("balance", "Screen Balance", 50., 0., 100.),
-        pc("gain", "Screen Strength", 110., 10., 300.),
-        pc("black", "Clip Black", 8., 0., 100.),
-        pc("white", "Clip White", 90., 0., 100.),
-        n("shrink", "Shrink/Grow", 0., -20., 20.),
-        n("soften", "Soften Edge", 0.6, 0., 50.),
-        pc("spill", "Spill Suppression", 100., 0., 100.),
-        ch("view", "View", 0, &["Final Result", "Matte"]),
+        pc("detail", "Hair Detail", 85., 0., 100.),
+        pc("clean", "Noise Cleanup", 100., 0., 300.),
+        pc("core", "Fill Interior", 100., 0., 100.),
+        pc("black", "Clip Black", 0., 0., 100.),
+        pc("white", "Clip White", 100., 0., 100.),
+        n("shrink", "Screen Shrink/Grow", 0., -20., 20.),
+        n("soften", "Screen Softness", 0., 0., 50.),
+        pc("spill", "Despill", 100., 0., 100.),
+        pc("bias", "Despill Bias", 50., 0., 100.),
     ]),
     g("fx.roto", "Roto Brush & Refine Edge", MAT, &[
         dt("data", "Roto Brush"),
@@ -530,6 +534,22 @@ pub fn effects() -> impl Iterator<Item = &'static GSpec> {
     GROUPS.iter().filter(|g| g.kind.starts_with("fx."))
 }
 
+/// Kata lain yang biasa dipakai orang untuk mencari efek ini.
+pub fn aliases(kind: &str) -> &'static str {
+    match kind {
+        "fx.screen" => "keylight chroma green screen blue screen keyer hair rambut layar hijau",
+        "fx.chroma" => "green screen layar hijau",
+        "fx.planar" => "mocha planar corner pin stabilizer",
+        "fx.roto" => "rotobrush seleksi kuas rotoscope",
+        "fx.puppet" => "boneka pin tool",
+        "fx.camtrack" => "lacak kamera matchmove",
+        _ => "",
+    }
+}
+/// Apakah efek cocok dengan kata cari (huruf kecil).
+pub fn matches(e: &GSpec, q: &str) -> bool {
+    e.label.to_lowercase().contains(q) || e.cat.to_lowercase().contains(q) || (q.len() > 2 && aliases(e.kind).contains(q))
+}
 fn def_value(s: &PSpec, size: [f64; 2]) -> Value {
     match s.def {
         Def::N(v) => Value::Num(v),

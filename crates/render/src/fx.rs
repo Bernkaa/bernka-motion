@@ -715,29 +715,25 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             b
         }
         "fx.screen" => {
-            let (g, bal, gain) = (p.i("color") == 0, p.f("balance") / 100., p.f("gain") / 100.);
-            let (k0, k1, sh, so, sp, mat) = (p.f("black") / 100., p.f("white") / 100., p.f("shrink") * s, p.f("soften") * s, p.f("spill") / 100., p.i("view") == 1);
-            let (m, o) = if g { (1, 2) } else { (2, 1) };
-            // Selisih kanal layar terhadap dua kanal lain: rambut dan gerak kabur mendapat alpha sebagian.
-            let lim = |c: &Px| { let (hi, lo) = (c[0].max(c[o]), c[0].min(c[o])); lerp(lo, hi, bal) };
-            // Kekuatan layar diukur dari gambar itu sendiri (persentil 98), jadi pencahayaan redup tetap terpotong.
-            let mut d: Vec<f32> = b.px.iter().step_by((b.px.len() / 20_000).max(1)).filter(|q| q[3] > 0.9).map(|q| (q[m] - lim(q)).max(0.)).collect();
-            if d.is_empty() { return b }
-            let i = d.len() * 98 / 100;
-            d.select_nth_unstable_by(i, f32::total_cmp);
-            let full = d[i].max(0.06);
-            let mut a = b.clone();
-            a.map(|_, _, q| { if q[3] <= 0. { return [0.; 4] } let u = unmul(q); let v = 1. - (u[m] - lim(&u)).max(0.) / full * gain; let v = ((v - k0) / (k1 - k0).max(0.01)).clamp(0., 1.); [v; 4] });
+            let q = |k: &str| p.f(k) / 100.;
+            let o = crate::key::Opt { screen: p.i("color"), balance: q("balance"), gain: q("gain"), black: q("black"), white: q("white"), detail: q("detail"), clean: q("clean"), core: q("core"), spill: q("spill"), bias: q("bias") };
+            let (sh, so, view) = (p.f("shrink") * s, p.f("soften") * s, p.i("view"));
+            let Some(k) = crate::key::key(&b, &o) else { return b };
+            let mut a = b.like();
+            a.px.par_iter_mut().zip(&k.alpha).for_each(|(p, a)| *p = [*a; 4]);
             if sh.abs() > 0.05 { a = spread(&a, sh) }
             if so > 0.05 { a = gauss(&a, so / 2., so / 2., true) }
+            let w = b.w;
             b.map(|x, y, q| {
-                let k = a.px[y * a.w + x][3];
-                if mat { return [k, k, k, 1.] }
-                let mut u = unmul(q);
-                let l = (u[0] + u[o]) / 2.;
-                if u[m] > l { u[m] = lerp(u[m], l, sp) }
-                let k = q[3] * k;
-                [u[0] * k, u[1] * k, u[2] * k, k]
+                let i = y * w + x;
+                let v = a.px[i][3];
+                match view {
+                    1 => [v, v, v, 1.],
+                    // Hitam = layar, putih = objek, abu-abu = campuran.
+                    2 => { let c = if v <= 0. { 0. } else if v >= 1. { 1. } else { 0.5 }; [c, c, c, 1.] }
+                    3 => { let c = k.plate[i]; [c[0], c[1], c[2], 1.] }
+                    _ => { let (c, v) = (k.color[i], v * q[3]); [c[0] * v, c[1] * v, c[2] * v, v] }
+                }
             });
             b
         }

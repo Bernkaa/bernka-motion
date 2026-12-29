@@ -449,7 +449,7 @@ impl App {
                 });
             }
             for cat in CATEGORIES {
-                let v: Vec<_> = effects().filter(|e| e.cat == *cat && (e.label.to_lowercase().contains(&q) || cat.to_lowercase().contains(&q))).collect();
+                let v: Vec<_> = effects().filter(|e| e.cat == *cat && bm_core::registry::matches(e, &q)).collect();
                 if v.is_empty() { continue }
                 egui::CollapsingHeader::new(*cat).open(force).show(ui, |ui| for e in v {
                     if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label) { self.add_effect(e.kind, ui.ctx()) }

@@ -4,6 +4,7 @@ pub mod beat;
 pub mod blend;
 pub mod buf;
 pub mod fx;
+pub mod key;
 pub mod puppet;
 pub mod text;
 pub mod track;

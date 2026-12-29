@@ -152,7 +152,7 @@ impl Reader {
             // Seperempat frame lebih awal supaya pembulatan tidak melewati frame tujuan.
             c.args(["-ss", &format!("{:.6}", (i as f64 - 0.25) / self.fps)]);
         }
-        let vf = format!("fps={:.6}:round=near,scale={}:{}", self.fps, self.w, self.h);
+        let vf = format!("fps={:.6}:round=near,scale={}:{}:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp", self.fps, self.w, self.h);
         let mut p = c.arg("-i").arg(&self.path).args(["-an", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| MISSING.to_string())?;
         let o = p.stdout.take().ok_or("Tidak ada keluaran FFmpeg")?;
         self.proc = Some((p, o));

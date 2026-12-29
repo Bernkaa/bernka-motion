@@ -31,3 +31,17 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | TUM fr1/xyz, 200 frame lain | pose sebenarnya | lintasan meleset 1,40% |
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
+
+## Green Screen Pro
+Rata-rata galat pada lima adegan dengan alpha asli (foto lemur dari pymatting, serta rambut sintetis hitam, cokelat, pirang di layar hijau dan cokelat di layar biru; layar tidak rata, berbising, ada pantulan). Angka dalam persen, makin kecil makin baik. Perintah: `cargo run --release -p bm-media --example terapkan_efek -- <masuk> <keluar.png> fx.screen`.
+
+| Rata-rata | Tepi | Inti | Warna | Kain tembus |
+|---|---|---|---|---|
+| 0.4.1, gambar asli | 8,20 | 3,60 | 5,71 | 5,87 |
+| 0.5.0, gambar asli | 4,62 | 0,52 | 2,24 | 2,84 |
+| 0.4.1, video H.264 4:2:0 | 19,54 | 4,57 | 9,00 | 6,72 |
+| 0.5.0, video H.264 4:2:0 | 12,12 | 2,22 | 4,78 | 4,88 |
+
+Ketepatan tepi pada foto lemur setara versi lama (6,46 dibanding 6,34); yang membaik di sana adalah warnanya (6,07 menjadi 2,61). Belum diuji pada rekaman studio.
+
+![Sebelum, sesudah, dan gambar sebenarnya pada video terkompresi](gambar/green-screen.png)
