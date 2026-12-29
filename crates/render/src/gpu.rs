@@ -8,7 +8,6 @@ use bm_core::{Blend, Comp, ItemKind, Layer, LayerKind, MatteMode, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use wgpu::util::DeviceExt;
 
 const LIB: &str = include_str!("gpu.wgsl");
 
@@ -21,7 +20,7 @@ struct Mem {
 impl Drop for Mem {
     fn drop(&mut self) {
         if let (Some(b), Some(h)) = (self.b.take(), self.home.as_ref().and_then(|h| h.upgrade())) {
-            let mut f = h.lock().unwrap();
+            let mut f = h.lock().unwrap_or_else(|e| e.into_inner());
             let v = f.entry(b.size()).or_default();
             if v.len() < 6 {
                 v.push(b);
@@ -68,6 +67,8 @@ pub struct Gpu {
     limit: usize,
     pub name: String,
     dead: Arc<AtomicBool>,
+    /// Diagnosa: `BERNKA_GPU_JEJAK=1`.
+    trace: bool,
 }
 
 /// 0 = otomatis, 1 = mati, 2 = paksa (termasuk adaptor perangkat lunak, untuk pengujian).
@@ -166,7 +167,7 @@ fn bytes<T: Copy>(v: &[T]) -> &[u8] {
 impl Gpu {
     fn open(soft: bool) -> Result<Gpu, String> {
         let backends = if cfg!(windows) { wgpu::Backends::DX12 } else { wgpu::Backends::PRIMARY };
-        let inst = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..Default::default() });
+        let inst = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags: wgpu::InstanceFlags::from_build_config().with_env(), ..Default::default() });
         let score = |a: &wgpu::Adapter| match a.get_info().device_type {
             wgpu::DeviceType::DiscreteGpu => 3,
             wgpu::DeviceType::IntegratedGpu => 2,
@@ -189,18 +190,27 @@ impl Gpu {
             }
         }));
         let d = dead.clone();
-        dev.set_device_lost_callback(move |_, _| d.store(true, Relaxed));
+        dev.set_device_lost_callback(move |r, m| {
+            if r != wgpu::DeviceLostReason::Dropped && !d.swap(true, Relaxed) {
+                eprintln!("GPU hilang: {r:?} {m}");
+            }
+        });
         let st = |b: u32, ro: bool| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: ro }, has_dynamic_offset: false, min_binding_size: None }, count: None };
         let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[st(0, true), st(1, true), st(2, false), st(3, true), wgpu::BindGroupLayoutEntry { ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, ..st(4, true) }] });
         let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&layout], push_constant_ranges: &[] });
         let zero = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: 256, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
-        Ok(Gpu { dev, queue, layout, pl, pipes: Mutex::default(), enc: Mutex::default(), free: Arc::default(), up: Mutex::default(), cache: Mutex::default(), zero, limit: 1 << 30, name: format!("{} ({:?})", info.name, info.backend), dead })
+        Ok(Gpu { dev, queue, layout, pl, pipes: Mutex::default(), enc: Mutex::default(), free: Arc::default(), up: Mutex::default(), cache: Mutex::default(), zero, limit: 1 << 30, name: format!("{} ({:?})", info.name, info.backend), dead, trace: std::env::var_os("BERNKA_GPU_JEJAK").is_some() })
+    }
+    /// Matikan perangkat secara paksa, untuk menguji jalur cadangan.
+    #[doc(hidden)]
+    pub fn lose(&self) {
+        self.dev.destroy();
     }
     /// Kosongkan semua cache GPU.
     pub fn forget(&self) {
-        self.up.lock().unwrap().clear();
-        *self.cache.lock().unwrap() = Default::default();
-        self.free.lock().unwrap().clear();
+        self.up.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
+        self.free.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
     fn fits(&self, w: usize, h: usize) -> bool {
         (w * h * 16) as u64 <= self.dev.limits().max_storage_buffer_binding_size as u64 && w.div_ceil(8) < 65_535 && h.div_ceil(8) < 65_535
@@ -208,17 +218,26 @@ impl Gpu {
     fn alloc(&self, d: Dim) -> GImg {
         // Dibulatkan ke 256 KB supaya buffer yang hampir sama besar bisa dipakai bergantian.
         let sz = ((d.w * d.h * 16).max(16) as u64).next_multiple_of(1 << 18).min(self.dev.limits().max_storage_buffer_binding_size as u64 & !15);
-        let b = self.free.lock().unwrap().get_mut(&sz).and_then(|v| v.pop()).unwrap_or_else(|| self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: sz, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
+        let b = self.free.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&sz).and_then(|v| v.pop()).unwrap_or_else(|| self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: sz, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
         GImg { w: d.w, h: d.h, ox: d.ox, oy: d.oy, scale: d.scale, mem: Arc::new(Mem { b: Some(b), home: Some(Arc::downgrade(&self.free)) }) }
     }
+    /// Buffer baru berisi `v`. Lewat antrean, bukan pemetaan: pemetaan panik bila perangkat hilang.
+    fn filled(&self, v: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        let v = if v.is_empty() { &[0; 16] } else { v };
+        let b = self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: v.len() as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        if !self.dead.load(Relaxed) {
+            self.queue.write_buffer(&b, 0, v);
+        }
+        b
+    }
     fn data(&self, d: Dim, v: &[u8]) -> GImg {
-        let b = self.dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: if v.is_empty() { &[0; 16] } else { v }, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC });
+        let b = self.filled(v, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         GImg { w: d.w, h: d.h, ox: d.ox, oy: d.oy, scale: d.scale, mem: Arc::new(Mem { b: Some(b), home: None }) }
     }
     /// Unggah sekali; dipakai lagi selama `b` masih hidup di cache CPU.
     fn upload(&self, b: &Arc<Buf>) -> GImg {
         let k = Arc::as_ptr(b) as usize;
-        let mut m = self.up.lock().unwrap();
+        let mut m = self.up.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((w, g, _)) = m.get(&k) {
             if w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, b)) {
                 return GImg { ox: b.ox, oy: b.oy, ..g.clone() };
@@ -235,13 +254,13 @@ impl Gpu {
         g
     }
     fn pipe(&self, name: &'static str, body: &str) -> Arc<wgpu::ComputePipeline> {
-        if let Some(p) = self.pipes.lock().unwrap().get(name) {
+        if let Some(p) = self.pipes.lock().unwrap_or_else(|e| e.into_inner()).get(name) {
             return p.clone();
         }
         let src = LIB.replace("DTYPE", if name == "pack" { "u32" } else { "vec4<f32>" }) + body;
         let m = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(name), source: wgpu::ShaderSource::Wgsl(src.into()) });
         let p = Arc::new(self.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(name), layout: Some(&self.pl), module: &m, entry_point: "main", compilation_options: Default::default(), cache: None }));
-        self.pipes.lock().unwrap().insert(name, p.clone());
+        self.pipes.lock().unwrap_or_else(|e| e.into_inner()).insert(name, p.clone());
         p
     }
     #[allow(clippy::too_many_arguments)]
@@ -252,8 +271,8 @@ impl Gpu {
         let pipe = self.pipe(name, body);
         let none = Dim { w: 0, h: 0, ox: 0, oy: 0, scale: 1. };
         let h = head(d.dim(), s.map_or(none, |s| s.dim()), a.map_or(none, |a| a.dim()), e);
-        let hb = self.dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytes(&h), usage: wgpu::BufferUsages::UNIFORM });
-        let pb = self.dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: if p.is_empty() { &[0; 16] } else { bytes(p) }, usage: wgpu::BufferUsages::STORAGE });
+        let hb = self.filled(bytes(&h), wgpu::BufferUsages::UNIFORM);
+        let pb = self.filled(bytes(p), wgpu::BufferUsages::STORAGE);
         fn buf<'a>(g: Option<&'a GImg>, z: &'a wgpu::Buffer) -> &'a wgpu::Buffer {
             g.and_then(|g| g.mem.b.as_ref()).unwrap_or(z)
         }
@@ -268,7 +287,7 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 4, resource: hb.as_entire_binding() },
             ],
         });
-        let mut g = self.enc.lock().unwrap();
+        let mut g = self.enc.lock().unwrap_or_else(|e| e.into_inner());
         let enc = g.0.get_or_insert_with(|| self.dev.create_command_encoder(&Default::default()));
         {
             let mut ps = enc.begin_compute_pass(&Default::default());
@@ -277,6 +296,16 @@ impl Gpu {
             ps.dispatch_workgroups(area.0.div_ceil(8) as u32, area.1.div_ceil(8) as u32, 1);
         }
         g.1 += 1;
+        if self.trace {
+            // Satu kernel per kiriman, supaya yang mematikan perangkat ketahuan namanya.
+            if let Some(e) = g.0.take() {
+                self.queue.submit([e.finish()]);
+            }
+            g.1 = 0;
+            self.dev.poll(wgpu::Maintain::Wait);
+            self.filled(&[1; 16], wgpu::BufferUsages::STORAGE);
+            eprintln!("jejak {name} {area:?} sumber {:?} hidup {}", s.map(|s| (s.w, s.h)), !self.dead.load(Relaxed));
+        }
         // Dikirim bertahap supaya satu kiriman tidak melewati batas waktu driver.
         if g.1 >= 12 {
             if let Some(e) = g.0.take() {
@@ -289,7 +318,7 @@ impl Gpu {
     fn map(&self, name: &'static str, f: &str, s: &GImg, a: Option<&GImg>, d: Dim, p: &[f32]) -> GImg {
         let o = self.alloc(d);
         // q = piksel sumber di indeks yang sama (0 bila di luar).
-        let body = if self.pipes.lock().unwrap().contains_key(name) { String::new() } else { format!("fn px(x: f32, y: f32, q: vec4<f32>) -> vec4<f32> {{ {f} }}\n@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3<u32>) {{ let x = i32(g.x); let y = i32(g.y); if (x >= H.d.x || y >= H.d.y) {{ return; }} D[y * H.d.x + x] = px(f32(x) + 0.5, f32(y) + 0.5, at(x, y)); }}") };
+        let body = if self.pipes.lock().unwrap_or_else(|e| e.into_inner()).contains_key(name) { String::new() } else { format!("fn px(x: f32, y: f32, q: vec4<f32>) -> vec4<f32> {{ {f} }}\n@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3<u32>) {{ let x = i32(g.x); let y = i32(g.y); if (x >= H.d.x || y >= H.d.y) {{ return; }} D[y * H.d.x + x] = px(f32(x) + 0.5, f32(y) + 0.5, at(x, y)); }}") };
         self.dispatch(name, &body, Some(s), a, &o, p, [0; 4], (d.w, d.h));
         o
     }
@@ -335,7 +364,7 @@ impl Gpu {
             for (var i = -r; i <= r; i++) { let g = exp(-f32(i * i) * k); let u = select(ix + i, ix, v); let t = select(iy, iy + i, v); if (e) { a += cl(u, t) * g; } else { a += at(u, t) * g; } w += g; } return a / w;", s, None, s.dim(), &[r, 0.5 / (sg * sg), axis as f32, edge as u32 as f32])
     }
     fn get(&self, k: u64) -> Option<GImg> {
-        let mut c = self.cache.lock().unwrap();
+        let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         c.1 += 1;
         let n = c.1;
         c.0.get_mut(&k).map(|e| {
@@ -345,7 +374,7 @@ impl Gpu {
     }
     fn put(&self, k: u64, g: GImg) {
         let sz = |g: &GImg| g.w * g.h * 16;
-        let mut c = self.cache.lock().unwrap();
+        let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         c.1 += 1;
         let n = c.1;
         c.2 += sz(&g);
@@ -363,7 +392,7 @@ impl Gpu {
     fn read(&self, b: &wgpu::Buffer, n: usize) -> Option<Vec<u8>> {
         let st = self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: n as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let mut enc = {
-            let mut g = self.enc.lock().unwrap();
+            let mut g = self.enc.lock().unwrap_or_else(|e| e.into_inner());
             g.1 = 0;
             g.0.take().unwrap_or_else(|| self.dev.create_command_encoder(&Default::default()))
         };
@@ -450,7 +479,19 @@ fn shade(q: vec4<f32>, w: vec3<f32>, n0: vec3<f32>) -> vec4<f32> {
 
 impl<'r> Renderer<'r> {
     /// Frame RGBA8 dari GPU; `None` bila ada bagian yang gagal sehingga harus diulang di CPU.
+    ///
+    /// Pustaka GPU panik bila perangkat hilang di tengah kerja (driver diperbarui, dimuat ulang, atau rusak).
+    /// Panik itu ditangkap di sini dan GPU tidak dipakai lagi sampai aplikasi dibuka ulang.
     pub(crate) fn gpu_frame(&self, g: &'r Gpu, cid: u64, t: f64, scale: f32, bg: bool, premul: bool) -> Option<(usize, usize, Vec<u8>)> {
+        if g.dead.load(Relaxed) {
+            return None;
+        }
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.gpu_frame_raw(g, cid, t, scale, bg, premul))).unwrap_or_else(|_| {
+            g.dead.store(true, Relaxed);
+            None
+        })
+    }
+    fn gpu_frame_raw(&self, g: &'r Gpu, cid: u64, t: f64, scale: f32, bg: bool, premul: bool) -> Option<(usize, usize, Vec<u8>)> {
         let c = self.proj.comp(cid)?;
         let b = self.gcomp(g, c, t, scale, 0)?;
         let k = [c.bg[0] as f32, c.bg[1] as f32, c.bg[2] as f32, bg as u32 as f32, premul as u32 as f32];

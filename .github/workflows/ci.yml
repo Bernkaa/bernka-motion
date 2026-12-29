@@ -9,6 +9,9 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # Uji video tidak boleh terlewati diam-diam di sini.
+  BERNKA_WAJIB_FFMPEG: 1
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -41,7 +44,7 @@ jobs:
           key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: python installer/ambil-ffmpeg.py
       - shell: bash
-        run: echo "$PWD/installer/ffmpeg" >> "$GITHUB_PATH"
+        run: cygpath -w "$PWD/installer/ffmpeg" >> "$GITHUB_PATH"
       - run: cargo test --workspace --release --locked
       - run: cargo build --release --locked -p bm-app -p bm-cli
       - run: choco install nsis -y --no-progress

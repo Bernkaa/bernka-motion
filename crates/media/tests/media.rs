@@ -42,6 +42,7 @@ fn png_sequence_roundtrip() {
 #[test]
 fn video_with_audio_roundtrip_is_frame_accurate() {
     if !ffmpeg::available() {
+        assert!(std::env::var_os("BERNKA_WAJIB_FFMPEG").is_none(), "FFmpeg tidak ditemukan");
         eprintln!("FFmpeg tidak ada, dilewati");
         return;
     }
