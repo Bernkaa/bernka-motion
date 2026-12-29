@@ -174,5 +174,17 @@ mod tests {
         let c = b.effects().next().unwrap().prop("center").unwrap().value.v2();
         assert_eq!(c, [540., 480.]);
         assert!(Preset::from_json("{}").is_err());
+        // Efek di dalam Effect Stack diperlakukan sama: rujukan layer dilepas, titik ikut ukuran baru.
+        let mut st = new_group("fx.stack", s);
+        st.items.push(Node::Group(new_group("fx.setmatte", s).with("layer", Value::Num(77.))));
+        st.items.push(Node::Group(new_group("fx.radial", s).with("center", Value::V2([960., 270.]))));
+        let mut a = Layer::new("A", LayerKind::Solid, 5., s);
+        a.root.child_mut("effects").unwrap().items.push(Node::Group(st));
+        let p = Preset::capture(&a, "Tumpuk", 0., s, Preset::available(&a));
+        let mut b = Layer::new("B", LayerKind::Solid, 5., [1080., 1920.]);
+        assert!(p.apply(&mut b, 0., [1080., 1920.]));
+        let g = b.effects().next().unwrap();
+        assert_eq!(g.child("fx.setmatte").unwrap().prop("layer").unwrap().value.num(), 0.);
+        assert_eq!(g.child("fx.radial").unwrap().prop("center").unwrap().value.v2(), [540., 480.]);
     }
 }

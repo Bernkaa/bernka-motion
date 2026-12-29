@@ -81,7 +81,9 @@ fn build(id: &str) -> Option<(Project, u64, f64)> {
             let n = p.add("b", ItemKind::Comp(b), None);
             let mut l = Layer::new("L", LayerKind::Item(n), 4., s);
             l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
-            if let Some(g) = l.root.child_mut("effects") { g.items.push(Node::Group(new_group(id, s))) }
+            let mut e = new_group(id, s);
+            if id == "fx.stack" { e.items.extend(studio::recipe(0, s)) }
+            if let Some(g) = l.root.child_mut("effects") { g.items.push(Node::Group(e)) }
             c.layers.push(l);
             1.
         }

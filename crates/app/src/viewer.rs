@@ -19,7 +19,7 @@ pub struct View {
     pub channel: usize,
     pub checker: bool,
     tex: Option<egui::TextureHandle>,
-    shown: Option<(crate::engine::FrameKey, usize)>,
+    shown: Option<(crate::engine::FrameKey, usize, Option<[u8; 3]>)>,
     drag: Option<Drag>,
     /// Path yang sedang digambar: (layer, prop).
     pub pen: Option<(u64, u64)>,
@@ -208,12 +208,15 @@ impl App {
         }
         // Ambil frame yang siap; sambil menunggu, frame lama tetap tampil.
         if let Some(k) = self.frame_key() {
-            if self.view.shown != Some((k, self.view.channel)) {
+            // Kecuali di atas papan catur, latar disatukan sebelum gambar dikecilkan: menyaring gambar
+            // tembus pandang memberi garis terang di tepi objek.
+            let want = (k, self.view.channel, (!self.view.checker).then_some(bg));
+            if self.view.shown != Some(want) {
                 if let Some(i) = self.engine.get(&k) {
-                    let i = channel(&i, self.view.channel);
+                    let i = channel(&i, self.view.channel, want.2);
                     let o = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..Default::default() };
                     match &mut self.view.tex { Some(t) => t.set(i, o), None => self.view.tex = Some(ui.ctx().load_texture("frame", i, o)) }
-                    self.view.shown = Some((k, self.view.channel));
+                    self.view.shown = Some(want);
                 }
             }
         }
@@ -977,8 +980,15 @@ impl App {
 fn fx_origin(p: &Project, c: &Comp, l: &Layer) -> [f64; 2] {
     if matches!(l.kind, LayerKind::Shape | LayerKind::Text) { p.layer_size(c, l).map(|v| v / 2.) } else { [0.; 2] }
 }
-fn channel(i: &egui::ColorImage, c: usize) -> egui::ColorImage {
+fn channel(i: &egui::ColorImage, c: usize, bg: Option<[u8; 3]>) -> egui::ColorImage {
     let mut o = i.clone();
+    if let (Some(b), 0) = (bg, c) {
+        o.pixels.iter_mut().filter(|p| p.a() < 255).for_each(|p| {
+            let k = 255 - p.a() as u32;
+            let m = |v: u8, b: u8| (v as u32 + (b as u32 * k + 127) / 255).min(255) as u8;
+            *p = Color32::from_rgb(m(p.r(), b[0]), m(p.g(), b[1]), m(p.b(), b[2]));
+        });
+    }
     if c > 0 {
         o.pixels.iter_mut().for_each(|p| { let v = p.to_array()[c - 1]; *p = Color32::from_gray(v) });
     }

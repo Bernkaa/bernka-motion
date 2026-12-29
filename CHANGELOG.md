@@ -1,5 +1,15 @@
 # Catatan perubahan
 
+## 0.15.0 (30 Desember 2026)
+Fokus: menyusun efek sendiri, objek 3D, dan GPU.
+- **Flare Designer**: susun flare dari 9 jenis elemen (cahaya inti, goresan, sinar, duri, cincin, busur pelangi, rantai iris, iris tunggal, gambar sendiri). Tiap elemen punya pengaturan sendiri, urutannya bisa diseret, cahayanya bisa digeser langsung di pratinjau, dan hasilnya bisa disimpan sebagai preset. Mulai dari 10 gaya bawaan
+- **Effect Stack**: gabungkan banyak efek menjadi satu dengan satu pengatur kekuatan. Ada 8 resep awal dan perancang yang sama
+- **Impor OBJ dan STL**, termasuk warna dan tekstur dari MTL
+- **3D Ambient Occlusion** menggelapkan celah dan sudut benda 3D. **3D Part Transform** memindah, memutar, atau menyembunyikan satu bagian model
+- **Motion Retime dengan matte**: gerakan objek depan dan latar dihitung terpisah, jadi tepi objek cepat tidak ikut menyeret latar
+- **GPU** kini juga mengerjakan Particle Studio, Flare Studio, Star Glow, Edge Rays, Light Leak, Film Look, Deep Glow, Twitch, dan benda 3D termasuk bayangannya. Aplikasi memilih GPU atau CPU menurut yang lebih cepat
+- Perbaikan: tepi objek di viewer tidak lagi bergaris terang saat gambar diperkecil, dan klik ganda pada item pertama di panel Project tidak lagi mengenai tombol lain
+
 ## 0.14.0 (29 Desember 2026)
 Fokus: efek kelas studio. 46 efek baru dan 37 preset baru, semuanya bawaan. Jumlah efek menjadi 147, preset menjadi 207.
 

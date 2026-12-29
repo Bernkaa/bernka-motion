@@ -30,7 +30,7 @@ fn element(k: &str) -> bool {
 }
 /// Efek yang boleh masuk Effect Stack.
 fn stackable(k: &str, cat: &str) -> bool {
-    cat != D3 && cat != AUD && !k.ends_with("ctl") && !matches!(k, "fx.stack" | "fx.roto" | "fx.planar" | "fx.camtrack" | "fx.puppet" | "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point")
+    cat != D3 && cat != AUD && !k.starts_with("fx.ctl") && !bm_render::fx::inert(k) && !matches!(k, "fx.stack" | "fx.roto" | "fx.planar" | "fx.puppet")
 }
 fn small(ui: &mut Ui, on: bool, icon: &str, tip: &str) -> bool {
     ui.add_enabled(on, egui::Button::new(RichText::new(icon).size(15.)).min_size(vec2(26., 24.))).on_hover_text(tip).clicked()
@@ -42,7 +42,7 @@ impl App {
         self.designer = Some(Designer { layer, group, sel: None, bg: true, name: String::new(), tex: None, asked: None, rx: None, drag: None });
         // Gaya bawaan diuraikan dulu supaya langsung bisa disunting.
         let p = self.proj.clone();
-        let Some(g) = self.comp.and_then(|i| p.comp(i)).and_then(|c| c.layer(layer)).and_then(|l| l.effects().find(|g| g.uid == group)) else { return };
+        let Some(g) = self.comp.and_then(|i| p.comp(i)).and_then(|c| c.layer(layer)).and_then(|l| l.root.find_group(group)) else { return };
         if g.kind == "fx.flares" && !g.groups().any(|g| element(&g.kind)) {
             let style = g.prop("style").map_or(0., |p| p.value.num()).max(0.) as usize;
             self.group_edit(layer, group, "Customize Flare", |g| g.items.extend(studio::flare(style)));
@@ -51,7 +51,7 @@ impl App {
     pub fn designer(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.designer.take() else { return };
         let p = self.proj.clone();
-        let Some((c, l, g)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| { let l = c.layer(d.layer)?; Some((c, l, l.effects().find(|g| g.uid == d.group)?)) }) else { return };
+        let Some((c, l, g)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| { let l = c.layer(d.layer)?; Some((c, l, l.root.find_group(d.group)?)) }) else { return };
         self.preview(ctx, &mut d, c, l, g);
         let flare = g.kind == "fx.flares";
         let mut open = true;
@@ -180,7 +180,7 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut d.name).hint_text("Nama preset").desired_width(170.));
             if ui.add_enabled(!d.name.trim().is_empty(), egui::Button::new("Save Preset")).clicked() {
                 let mut x = l.clone();
-                if let Some(e) = x.root.child_mut("effects") { e.items.retain(|n| matches!(n, Node::Group(y) if y.uid == g.uid)) }
+                if let Some(e) = x.root.child_mut("effects") { e.items = vec![Node::Group(g.clone())] }
                 self.store_preset(&x, d.name.trim(), z, Parts { effects: true, animators: false, transform: false });
                 d.name.clear();
             }

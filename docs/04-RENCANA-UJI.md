@@ -41,6 +41,15 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
 
+## Studio 0.15
+| Yang diuji | Hasil |
+|---|---|
+| Gaya flare yang diuraikan menjadi elemen dibanding gaya bawaan, 10 gaya | sama persis per piksel |
+| Effect Stack dibanding efek yang sama dipasang satu per satu | sama persis per piksel |
+| Motion Retime, benda cepat di depan latar bergerak | 26,5 dB tanpa matte, 34,6 dB dengan matte |
+| Ambient occlusion pada kubus tunggal dan kubus berdempetan | tunggal tidak berubah, berdempetan 4,5% lebih gelap rata-rata |
+| Efek dan benda 3D di GPU dibanding CPU | dalam toleransi di Vulkan perangkat lunak dan DX12 WARP; kecepatan di kartu grafis sungguhan belum diukur |
+
 ## Impor dan frame antara
 | Yang diuji | Hasil |
 |---|---|

@@ -76,13 +76,19 @@ impl App {
     }
     fn project_panel(&mut self, ui: &mut Ui) {
         let p = self.proj.clone();
-        if let Some(it) = self.items.first().and_then(|i| p.item(*i)) {
+        // Kepala panel selalu dua baris: daftar yang bergeser membuat klik kedua mengenai tombol lain.
+        let it = self.items.first().and_then(|i| p.item(*i));
+        if it.is_none() {
+            ui.label(RichText::new("Project").strong());
+            ui.label(RichText::new(format!("{} item", p.items.len())).small().color(MUTED));
+        }
+        if let Some(it) = it {
             let d = match &it.kind {
                 ItemKind::Comp(c) => format!("{}x{}, {} fps, {:.2} dtk", c.w, c.h, c.fps, c.dur),
                 ItemKind::Footage(f) => match f.kind { FootageKind::Audio => format!("Audio, {:.2} dtk", f.dur), FootageKind::Image | FootageKind::Psd { .. } => format!("{}x{}", f.w, f.h), FootageKind::Model => "Model 3D".into(), _ => format!("{}x{}, {:.3} fps, {:.2} dtk", f.w, f.h, f.fps, f.dur) },
                 ItemKind::Folder => format!("{} item", p.items.iter().filter(|x| x.folder == Some(it.id)).count()),
             };
-            ui.label(RichText::new(&it.name).strong());
+            ui.add(egui::Label::new(RichText::new(&it.name).strong()).truncate());
             ui.label(RichText::new(d).small().color(MUTED));
         }
         ui.horizontal(|ui| {
