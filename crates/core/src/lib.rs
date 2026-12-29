@@ -6,6 +6,8 @@ pub mod caption;
 pub mod data;
 pub mod eval;
 pub mod expr;
+pub mod extra;
+pub mod gallery;
 pub mod history;
 pub mod model;
 pub mod noise;

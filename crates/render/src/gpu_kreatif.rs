@@ -1,7 +1,6 @@
 //! Versi GPU efek unggulan. Rumusnya sama dengan `fx3.rs`, `fx4.rs`, dan `flare.rs`.
 use super::*;
 use crate::{flare, fx3, fx4};
-use bm_core::noise::{hash, rnd};
 
 /// Badan kernel yang menghitung cahaya `l` lalu menambahkannya ke sumber.
 fn lit(s: &str) -> String {
@@ -145,21 +144,15 @@ pub(super) fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
             Some(g.map("fx.deepglow2", &lit("var l = aat(i32(x), i32(y)).xyz * P[0]; if (P[1] >= 0.0) { l = vec3<f32>(P[1], P[2], P[3]) * lum3(l); } l = pow(max(1.0 - exp(-l), vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));"), &b, Some(&acc), b.dim(), &[k * 3. / w, c[0], c[1], c[2]]))
         }
         "fx.twitch" => {
-            let (sp, sd) = (p.n("speed").max(0.01), p.n("seed") as u64);
-            let (i, u) = if p.i("trigger") == 1 { let Some((i, d)) = fx4::beat(cx) else { return same() }; (i as i64, (d * sp) as f32) } else { let i = (lt * sp).floor() as i64; (i, (lt * sp - i as f64) as f32) };
-            let id = hash(sd ^ (i as u64).wrapping_mul(0x1234_5677));
-            let e = if (rnd(id, 0) as f32) < pc("chance") { (1. - u / p.f("decay").clamp(0.05, 1.)).max(0.).powi(2) * pc("amount") } else { 0. };
-            if e <= 1e-3 { return same() }
-            if p.n("slip") > 0. && e > 0.05 { return None }
-            let r = |k: u64| rnd(id, k) as f32 * 2. - 1.;
-            let (ax, tint) = (p.i("axis"), pc("tint") * e);
-            let tc: [f32; 3] = std::array::from_fn(|k| 1. + tint * (rnd(id, 9 + k as u64) as f32 * 1.6 - 0.8));
-            let (dx, dy, z, a) = (if ax == 2 { 0. } else { r(1) * p.f("slide") * s * e }, if ax == 1 { 0. } else { r(2) * p.f("slide") * s * e }, 1. + rnd(id, 3) as f32 * pc("zoom") * e, r(4) * p.f("rotate").to_radians() * e);
-            let (bl, li, ca) = (p.f("blur") * s * e * rnd(id, 5) as f32, 1. + r(6) * pc("light") * e, r(7) * p.f("split") * s * e);
-            let m = pad_for(dx.abs().max(dy.abs()) + ca.abs() + (z - 1.) * b.w.max(b.h) as f32 * 0.5 + bl);
+            let j = fx3::jolt(p, cx, lt, s);
+            if j.calm() { return same() }
+            if !j.plain(p) { return None }
+            let ([dx, dy], z, a, li, ca, tc) = (j.d, j.zoom, j.rot, j.light, j.split, j.tint);
+            let bl = j.blur[0].max(j.blur[1]);
+            let m = pad_for(dx.abs().max(dy.abs()) + ca.abs() + (z - 1.).max(0.) * b.w.max(b.h) as f32 * 0.5 + bl);
             let c = [b.w as f32 / 2. + m as f32, b.h as f32 / 2. + m as f32];
             let mut b = g.pad(b, m);
-            if bl > 0.3 { b = g.gauss(&b, bl, bl * 0.3, false) }
+            if bl > 0. { b = g.gauss(&b, j.blur[0], j.blur[1], false) }
             Some(g.map("fx.twitch", "let w = rot2(x - P[0] - P[2], y - P[1] - P[3], -P[5]) / P[4]; let r = smp(P[0] + w.x + P[6], P[1] + w.y); let c = smp(P[0] + w.x, P[1] + w.y); let l = smp(P[0] + w.x - P[6], P[1] + w.y); let a = max(r.w, max(c.w, l.w));
                 return vec4<f32>(clamp(vec3<f32>(r.x, c.y, l.z) * P[7] * vec3<f32>(P[8], P[9], P[10]), vec3<f32>(0.0), vec3<f32>(a)), a);", &b, None, b.dim(), &[c[0], c[1], dx, dy, z, a, ca, li, tc[0], tc[1], tc[2]]))
         }

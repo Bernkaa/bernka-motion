@@ -413,34 +413,114 @@ fn blockglitch(b: Buf, p: &Params, lt: f64) -> Buf {
         [r[0], g[1], l[2], g[3].max(r[3]).max(l[3])]
     })
 }
-fn twitch(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
+/// Keadaan keenam operator Twitch pada satu saat; dipakai CPU dan GPU.
+pub(crate) struct Jolt {
+    pub d: [f32; 2],
+    pub zoom: f32,
+    pub rot: f32,
+    pub blur: [f32; 2],
+    pub light: f32,
+    pub split: f32,
+    pub tint: [f32; 3],
+    pub slip: f64,
+    /// Titik jangkar skala sebagai pecahan ukuran layer dari tengah.
+    pub anchor: [f32; 2],
+    pub mb: [f32; 2],
+}
+impl Jolt {
+    pub fn calm(&self) -> bool {
+        self.d == [0.; 2] && self.zoom == 1. && self.rot == 0. && self.blur == [0.; 2] && self.light == 1. && self.split == 0. && self.tint == [1.; 3] && self.slip == 0.
+    }
+    /// Bisa digambar kernel GPU sederhana.
+    #[cfg(feature = "gpu")]
+    pub fn plain(&self, p: &Params) -> bool {
+        self.slip == 0. && self.mb == [0.; 2] && self.anchor == [0.; 2] && p.i("border") == 0 && p.i("blur_mode") == 0 && p.f("blur_op") >= 100.
+    }
+}
+pub(crate) fn jolt(p: &Params, cx: &Ctx, lt: f64, s: f32) -> Jolt {
     let (am, sp, sd) = (p.f("amount") / 100., p.n("speed").max(0.01), p.n("seed") as u64);
-    // Hentakan mengikuti waktu, atau tepat di marker komposisi (misalnya dari Mark Music Beats).
-    let (i, u) = if p.i("trigger") == 1 { let Some((i, d)) = crate::fx4::beat(cx) else { return b }; (i as i64, (d * sp) as f32) } else { let i = (lt * sp).floor() as i64; (i, (lt * sp - i as f64) as f32) };
-    // Tiap hentakan mulai mendadak lalu mereda sebelum yang berikutnya.
-    let id = hash(sd ^ (i as u64).wrapping_mul(0x1234_5677));
-    let on = (rnd(id, 0) as f32) < p.f("chance") / 100.;
-    let e = if on { (1. - u / p.f("decay").clamp(0.05, 1.)).max(0.).powi(2) * am } else { 0. };
-    if e <= 1e-3 { return b }
-    let r = |k: u64| rnd(id, k) as f32 * 2. - 1.;
+    let beat = if p.i("trigger") == 1 { Some(crate::fx4::beat(cx)) } else { None };
+    let (att, dec) = (p.f("attack").clamp(0., 0.95), p.f("decay").clamp(0.05, 1.));
+    // Tiap operator punya jam dan undian sendiri; bila kecepatan dan benihnya sama, semuanya serempak.
+    let op = |k: &str| -> Option<(u64, f32)> {
+        if !p.b(&format!("on_{k}")) { return None }
+        let v = p.n(&format!("speed_{k}")).max(1.) / 100. * sp;
+        // Hentakan mengikuti waktu, atau tepat di marker komposisi (misalnya dari Mark Music Beats).
+        let (i, u) = match beat { Some(None) => return None, Some(Some((i, d))) => (i as i64, (d * v) as f32), None => { let i = (lt * v).floor() as i64; (i, (lt * v - i as f64) as f32) } };
+        let sd = sd ^ (p.n(&format!("seed_{k}")) as u64).wrapping_mul(0x9E37_79B9);
+        let id = hash(sd ^ (i as u64).wrapping_mul(0x1234_5677));
+        if (rnd(id, 0) as f32) >= p.f("chance") / 100. { return None }
+        // Tiap hentakan naik lalu mereda sebelum yang berikutnya.
+        let e = if u < att { smooth(0., 1., u / att) } else { (1. - (u - att) / dec).max(0.).powi(2) } * am;
+        (e > 1e-3).then_some((id, e))
+    };
+    let mut j = Jolt { d: [0.; 2], zoom: 1., rot: 0., blur: [0.; 2], light: 1., split: 0., tint: [1.; 3], slip: 0., anchor: [0.; 2], mb: [0.; 2] };
+    let r = |id: u64, k: u64| rnd(id, k) as f32 * 2. - 1.;
+    if let Some((id, e)) = op("slide") {
+        let (ax, z) = (p.i("axis"), p.f("slide") * s * e);
+        // Kecenderungan menarik undian ke satu sisi tanpa menghilangkan acaknya.
+        let t = |v: f32, k: &str| { let t = p.f(k) / 100.; v * (1. - t.abs()) + v.abs() * t };
+        j.d = [if ax == 2 { 0. } else { t(r(id, 1), "tend_x") * z }, if ax == 1 { 0. } else { t(r(id, 2), "tend_y") * z }];
+        j.split = r(id, 7) * p.f("split") * s * e;
+        j.mb[0] = p.f("mb_slide") / 100.;
+    }
+    if let Some((id, e)) = op("scale") {
+        let k = rnd(id, 3) as f32 * p.f("zoom") / 100. * e;
+        j.zoom = match p.i("zoom_dir") { 0 => 1. + k, 1 => 1. / (1. + k), _ => if r(id, 11) > 0. { 1. + k } else { 1. / (1. + k) } };
+        j.rot = r(id, 4) * p.f("rotate").to_radians() * e;
+        let a = p.f("anchor") / 100.;
+        j.anchor = [r(id, 12) * a * 0.5, r(id, 13) * a * 0.5];
+        j.mb[1] = p.f("mb_scale") / 100.;
+    }
+    if let Some((id, e)) = op("blur") {
+        let v = p.f("blur") * s * e * rnd(id, 5) as f32;
+        j.blur = match p.i("blur_dir") { 0 => [v, v * 0.3], 1 => [v * 0.3, v], _ => [v, v] };
+        if v <= 0.3 { j.blur = [0.; 2] }
+    }
+    if let Some((id, e)) = op("light") { let v = r(id, 6); let v = match p.i("light_dir") { 1 => v.abs(), 2 => -v.abs(), _ => v }; j.light = (1. + v * p.f("light") / 100. * e).max(0.) }
+    if let Some((id, e)) = op("color") {
+        let t = p.f("tint") / 100. * e;
+        if t > 0. { let c = p.c("tint_color"); j.tint = std::array::from_fn(|k| if p.i("color_mode") == 1 { lerp(1., c[k] * 1.4, t.min(1.)) } else { 1. + t * (rnd(id, 9 + k as u64) as f32 * 1.6 - 0.8) }) }
+    }
+    if let Some((id, e)) = op("time") { let v = p.n("slip"); if v > 0. && e > 0.05 { let q = rnd(id, 8) * 2. - 1.; j.slip = match p.i("time_dir") { 1 => q.abs(), 2 => -q.abs(), _ => q } * v } }
+    j
+}
+fn twitch(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
     let s = b.scale;
-    let ax = p.i("axis");
-    let slip = p.n("slip");
-    let b = if slip > 0. && e > 0.05 { crate::fx::at_time(cx, cx.t + (rnd(id, 8) * 2. - 1.) * slip, b.scale).unwrap_or(b) } else { b };
-    let tint = p.f("tint") / 100. * e;
-    let tc: [f32; 3] = std::array::from_fn(|k| 1. + tint * (rnd(id, 9 + k as u64) as f32 * 1.6 - 0.8));
-    let (dx, dy, z, a) = (if ax == 2 { 0. } else { r(1) * p.f("slide") * s * e }, if ax == 1 { 0. } else { r(2) * p.f("slide") * s * e }, 1. + rnd(id, 3) as f32 * p.f("zoom") / 100. * e, r(4) * p.f("rotate").to_radians() * e);
-    let (bl, li, ca) = (p.f("blur") * s * e * rnd(id, 5) as f32, 1. + r(6) * p.f("light") / 100. * e, r(7) * p.f("split") * s * e);
-    let m = pad_for(dx.abs().max(dy.abs()) + ca.abs() + (z - 1.) * b.w.max(b.h) as f32 * 0.5 + bl);
+    let j = jolt(p, cx, lt, s);
+    if j.calm() { return b }
+    let b = if j.slip != 0. { crate::fx::at_time(cx, cx.t + j.slip, s).unwrap_or(b) } else { b };
+    let [dx, dy] = j.d;
+    let (z, a, ca, edge) = (j.zoom, j.rot, j.split, p.i("border"));
+    let bl = j.blur[0].max(j.blur[1]);
+    let m = if edge == 0 { pad_for(dx.abs().max(dy.abs()) * (1. + j.mb[0]) + ca.abs() + (z - 1.).max(0.) * b.w.max(b.h) as f32 * 0.5 * (1. + j.mb[1] + j.anchor[0].abs() + j.anchor[1].abs()) + bl) } else { 0 };
     let c = [b.w as f32 / 2. + m as f32, b.h as f32 / 2. + m as f32];
+    let an = [c[0] + j.anchor[0] * b.w as f32, c[1] + j.anchor[1] * b.h as f32];
     let mut b = b.pad(m);
-    if bl > 0.3 { b = gauss(&b, bl, bl * 0.3, false) }
+    if bl > 0. {
+        let g = gauss(&b, j.blur[0], j.blur[1], edge > 0);
+        let (k, md) = (p.f("blur_op") / 100., p.i("blur_mode"));
+        if md == 0 && k >= 1. { b = g } else {
+            let w = b.w;
+            b.map(|x, y, q| { let v = g.px[y * w + x]; let t = match md { 0 => v, 1 => std::array::from_fn(|i| (q[i] + v[i]).min(1.)), 2 => std::array::from_fn(|i| q[i] + v[i] - q[i] * v[i]), _ => std::array::from_fn(|i| q[i].max(v[i])) }; mix(q, t, k) });
+        }
+    }
+    let (w, h) = (b.w as f32, b.h as f32);
+    let fold = |v: f32, n: f32| match edge { 1 => v.clamp(0.5, n - 0.5), 2 => { let q = v.rem_euclid(2. * n); (if q > n { 2. * n - q } else { q }).clamp(0.5, n - 0.5) } 3 => v.rem_euclid(n).clamp(0.5, n - 0.5), _ => v };
+    let n = if j.mb[0] > 0. || j.mb[1] > 0. { 14 } else { 1 };
     b.gen(|x, y| {
-        let (u, v) = rot2(x - c[0] - dx, y - c[1] - dy, -a);
-        let q = |o: f32| b.sample(c[0] + u / z + o, c[1] + v / z);
-        let (r, g, l) = (q(ca), q(0.), q(-ca));
-        let a = r[3].max(g[3]).max(l[3]);
-        [(r[0] * li * tc[0]).clamp(0., a), (g[1] * li * tc[1]).clamp(0., a), (l[2] * li * tc[2]).clamp(0., a), a]
+        let mut o = [0f32; 4];
+        for i in 0..n {
+            let f = if n > 1 { i as f32 / (n - 1) as f32 - 0.5 } else { 0. };
+            let (mx, z) = (1. + f * j.mb[0], 1. + (z - 1.) * (1. + f * j.mb[1]));
+            let (u, v) = rot2(x - an[0] - dx * mx, y - an[1] - dy * mx, -a);
+            let q = |o: f32| b.sample(fold(an[0] + u / z + o, w), fold(an[1] + v / z, h));
+            let (r, g, l) = (q(ca), q(0.), q(-ca));
+            let a = r[3].max(g[3]).max(l[3]);
+            let v = [(r[0] * j.light * j.tint[0]).clamp(0., a), (g[1] * j.light * j.tint[1]).clamp(0., a), (l[2] * j.light * j.tint[2]).clamp(0., a), a];
+            for k in 0..4 { o[k] += v[k] / n as f32 }
+        }
+        o
     })
 }
 

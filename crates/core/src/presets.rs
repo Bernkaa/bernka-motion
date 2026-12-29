@@ -180,10 +180,14 @@ fn anim(p: &mut Prop, k: &[(f64, Value)], e: EaseKind) {
     apply_ease(p, &ix, e);
 }
 /// Nilai literal sesuai jenis properti.
-fn literal(kind: &str, key: &str, s: &str, size: [f64; 2]) -> Option<Value> {
+pub(crate) fn literal(kind: &str, key: &str, s: &str, size: [f64; 2]) -> Option<Value> {
     let n = |s: &str, d: f64| s.strip_suffix('%').map_or(s.parse().ok(), |p| p.parse::<f64>().ok().map(|v| v / 100. * d));
     match prop_spec(kind, key)?.kind {
-        PKind::Color => hex(s),
+        PKind::Color | PKind::Wheel => hex(s),
+        // Gradasi dan kurva ditulis `pos:hex_pos:hex` dan `x:y_x:y`.
+        PKind::File(_) | PKind::Text => Some(Value::Text(s.into())),
+        PKind::Gradient => Some(Value::Text(s.replace('_', " "))),
+        PKind::Curve => Some(Value::Curve(s.split('_').filter_map(|p| { let (x, y) = p.split_once(':')?; Some([x.parse().ok()?, y.parse().ok()?]) }).collect())),
         PKind::Point | PKind::Size | PKind::Scale => { let (x, y) = s.split_once(',')?; Some(Value::V2([n(x, size[0])?, n(y, size[1])?])) }
         PKind::Point3 => { let mut q = s.split(',').map(|v| n(v, 100.)); Some(Value::V3([q.next()??, q.next()??, q.next()??])) }
         _ => n(s, 100.).map(Value::Num),

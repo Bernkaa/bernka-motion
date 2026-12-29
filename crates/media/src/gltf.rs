@@ -72,7 +72,7 @@ pub fn load(path: &Path) -> Result<Model, String> {
             Texture::new(i.width() as usize, i.height() as usize, i.pixels().map(|p| p.0).collect())
         });
         // Tekstur yang hilang tidak menggagalkan seluruh model.
-        m.texs.push(t.unwrap_or_else(|_| Texture::new(1, 1, vec![[255; 4]])));
+        m.texs.push(t.unwrap_or_else(|_| Texture::new(1, 1, vec![[255; 4]])).into());
     }
     for x in g.materials() {
         let p = x.pbr_metallic_roughness();

@@ -91,7 +91,7 @@ pub struct Channel {
 pub struct Model {
     pub prims: Vec<Prim>,
     pub mats: Vec<Mat>,
-    pub texs: Vec<Texture>,
+    pub texs: Vec<std::sync::Arc<Texture>>,
     pub nodes: Vec<NodeT>,
     pub skins: Vec<Skin>,
     pub chans: Vec<Channel>,

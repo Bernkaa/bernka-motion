@@ -2,8 +2,8 @@
 use crate::buf::{self, mix, mul, over, Buf, Px};
 use crate::mesh::{self, Model, Posed, Surf, Texture};
 use crate::{blend, Light, Plan, Renderer, Scene, Step};
-use bm_core::eval::{camera_view, layer_matrix, CameraView};
-use bm_core::{Blend, Comp, Footage, FootageKind, Layer, LayerKind};
+use bm_core::eval::{camera_view, layer_matrix, CameraView, Params};
+use bm_core::{Blend, Comp, Footage, FootageKind, Group, Layer, LayerKind};
 use glam::{DMat4, DVec3, Mat3, Vec2, Vec3};
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -151,6 +151,7 @@ impl<'r> Renderer<'r> {
             LayerKind::Item(i) => self.media.model(self.proj.footage(i)?),
             LayerKind::Mesh => {
                 let g = l.root.child("mesh")?;
+                if g.groups().any(|g| g.kind == "obj.model") { return self.scene_model(c, l, g, t, s, depth) }
                 let p = self.params(c, l, g, t);
                 let tex = c.layer(p.n("texture") as u64).filter(|x| x.id != l.id).and_then(|x| self.layer_content(c, x, t, s.clamp(0.25, 1.), depth + 1, None));
                 self.made(c, l, &["mesh"], t, tex.clone(), || crate::geo::shape(&p, tex.as_deref()))
@@ -164,6 +165,97 @@ impl<'r> Renderer<'r> {
                 })
             }
         }
+    }
+    /// Adegan 3D: banyak objek dalam lima grup, tiap grup bisa digandakan dan digerakkan sendiri.
+    fn scene_model(&self, c: &Comp, l: &Layer, g: &Group, t: f64, s: f32, depth: u32) -> Option<Arc<Model>> {
+        let refer = |p: &Params, k: &str| c.layer(p.n(k) as u64).filter(|x| x.id != l.id);
+        let objs: Vec<Params> = g.groups().filter(|o| o.enabled && o.kind == "obj.model").map(|o| self.params(c, l, o, t)).collect();
+        // Kunci memuat isi layer yang dirujuk, jadi teks atau tekstur yang berubah ikut membangun ulang.
+        let mut h = crate::Hasher(l.id);
+        let mut known = self.hash_group(c, l, g, t, &mut h).is_some();
+        for p in &objs {
+            for k in ["layer", "texture", "bump"] { if let Some(x) = refer(p, k) { match self.fingerprint(c, x, t, 1., x.effects().count()) { Some(v) => h.u(v), None => known = false } } }
+        }
+        if known { if let Some(m) = self.cache.made.lock().unwrap().iter().find(|m| m.0 == h.0 && m.1.is_none()) { return m.2.clone() } }
+        let m = self.build_scene(c, l, g, &objs, t, s, depth).map(Arc::new);
+        if known {
+            let mut v = self.cache.made.lock().unwrap();
+            if v.len() >= 16 { v.remove(0); }
+            v.push((h.0, None, m.clone()));
+        }
+        m
+    }
+    fn build_scene(&self, c: &Comp, l: &Layer, g: &Group, objs: &[Params], t: f64, s: f32, depth: u32) -> Option<Model> {
+        use glam::{EulerRot, Mat3, Quat, Vec3};
+        let look = |id: f64| c.layer(id as u64).filter(|x| x.id != l.id).and_then(|x| self.layer_content(c, x, t, s.clamp(0.25, 1.), depth + 1, None));
+        let v3 = |p: &Params, k: &str| Vec3::from(p.get(k).v3().map(|v| v as f32));
+        let turn = |p: &Params| Quat::from_mat3(&Mat3::from_euler(EulerRot::ZYX, p.f("rotation_z").to_radians(), p.f("rotation_y").to_radians(), p.f("rotation_x").to_radians()));
+        let mid = { let p = self.params(c, l, g, t); let z = v3(&p, "size"); Vec3::new(z.x / 2., z.y / 2., 0.) };
+        // Letak semua salinan tiap grup.
+        let mut place: Vec<Vec<glam::Affine3A>> = vec![vec![glam::Affine3A::from_translation(mid)]; 5];
+        for q in g.groups().filter(|o| o.enabled && o.kind == "obj.group") {
+            let p = self.params(c, l, q, t);
+            let k = (p.f("size") / 100.).max(1e-4);
+            let w = glam::Affine3A::from_scale_rotation_translation(Vec3::splat(k), turn(&p), mid + v3(&p, "position"));
+            let v = if p.b("array") { crate::geo::places(&p, Vec3::ZERO) } else { vec![glam::Affine3A::IDENTITY] };
+            place[p.i("group").min(4)] = v.into_iter().map(|a| w * a).collect();
+        }
+        let mut out = Model { raw: true, ..Default::default() };
+        let mut tris = 0;
+        for p in objs {
+            let tex = look(p.n("texture"));
+            let (m, own) = match p.i("source") {
+                1 => { let f = p.get("file"); if f.text().is_empty() { continue } let f = Footage { path: f.text().into(), kind: FootageKind::Model, w: 1, h: 1, fps: 0., dur: 0., has_audio: false }; let Some(m) = self.media.model(&f) else { continue }; (m, p.b("own")) }
+                2 => {
+                    let Some(x) = c.layer(p.n("layer") as u64).filter(|x| x.id != l.id && matches!(x.kind, LayerKind::Text | LayerKind::Shape)) else { continue };
+                    let mut q = bm_core::new_group("geometry", [1.; 2]);
+                    for k in ["depth", "bevel", "bevel_size", "metal", "rough"] { if let Some(o) = q.prop_mut(k) { o.value = p.get(k) } }
+                    let Some(front) = self.layer_content(c, x, t, s.clamp(0.25, 2.), depth + 1, None) else { continue };
+                    let gr = |k: &str| x.root.child(k).map(|g| self.params(c, x, g, t));
+                    let d = if x.kind == LayerKind::Text { gr("text").and_then(|g| crate::text::draws(&g, x.root.child("animators"))) } else { gr("contents").map(|g| crate::vector::shape_draws(&g)) };
+                    let Some(m) = d.and_then(|d| crate::geo::extrude(&d, &Params { group: &q, ..*p }, &front)) else { continue };
+                    (Arc::new(m), p.b("own"))
+                }
+                _ => { let Some(m) = crate::geo::shape(p, None) else { continue }; (Arc::new(m), true) }
+            };
+            let pose = m.pose(self.source_time(c, l, t));
+            if pose.tris.is_empty() { continue }
+            let (a, b) = pose.bounds();
+            let k = (p.f("scale") / 100.).max(1e-4);
+            let at = glam::Affine3A::from_scale_rotation_translation(Vec3::splat(k), turn(p), v3(p, "position")) * glam::Affine3A::from_translation(-(a + b) / 2.);
+            let nm = Mat3::from_quat(turn(p));
+            // Bahan: milik model itu sendiri, atau satu bahan dari panel.
+            let (m0, t0) = (out.mats.len(), out.texs.len());
+            let uv = 100. / p.f("uv").max(1.);
+            if own {
+                let mut q = crate::geo::material(p);
+                if let Some(x) = &tex { q.tex[0] = Some(out.texs.len()); q.color = glam::Vec4::new(1., 1., 1., q.color.w); out.texs.push(Arc::new(crate::geo::texture(x, true))); if q.alpha == 0 && x.px.iter().any(|q| q[3] < 0.99) { q.alpha = 1 } }
+                if let Some(x) = look(p.n("bump")) { q.tex[2] = Some(out.texs.len()); out.texs.push(Arc::new(crate::geo::bumps(&x, p.f("bump_amt") / 100.))) }
+                out.mats.push(q);
+            } else {
+                out.mats.extend(m.mats.iter().map(|q| { let mut q = q.clone(); q.tex = q.tex.map(|i| i.map(|i| i + t0)); q }));
+                out.texs.extend(m.texs.iter().cloned());
+            }
+            let copies = &place[p.i("group").min(4)];
+            tris += pose.tris.len() * copies.len();
+            if tris > 4_000_000 { break }
+            let mut prims: Vec<(u32, mesh::Prim)> = vec![];
+            for q in &pose.tris {
+                let i = if own { 0 } else { q.mat };
+                let j = prims.iter().position(|x| x.0 == i).unwrap_or_else(|| { prims.push((i, mesh::Prim { verts: vec![], tris: vec![], mat: m0 + i as usize })); prims.len() - 1 });
+                let r = &mut prims[j].1;
+                let o = r.verts.len() as u32;
+                for e in 0..3 { r.verts.push(mesh::Vert { p: at.transform_point3(q.p[e]), n: nm * q.n[e], uv: q.uv[e] * uv, joints: [0; 4], weights: [0.; 4] }) }
+                r.tris.push([o, o + 1, o + 2]);
+            }
+            let first = out.prims.len();
+            out.prims.extend(prims.into_iter().map(|p| p.1));
+            for w in copies {
+                let (sc, r, tr) = w.to_scale_rotation_translation();
+                out.nodes.push(mesh::NodeT { parent: None, t: tr, r, s: sc, prims: (first..out.prims.len()).collect(), skin: None });
+            }
+        }
+        out.finish().ok()
     }
     /// Geometri buatan disimpan selama parameter dan gambarnya tidak berubah.
     fn made(&self, c: &Comp, l: &Layer, groups: &[&str], t: f64, tex: Option<Arc<Buf>>, f: impl FnOnce() -> Option<Model>) -> Option<Arc<Model>> {

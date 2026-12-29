@@ -12,8 +12,8 @@ use std::sync::OnceLock;
 
 /// Satu elemen: jenis, terang, enam angka, dua warna, cadangan.
 type El = [f32; 16];
-/// Satu sumber cahaya: x, y, terang, warna.
-type Hot = [f32; 6];
+/// Satu sumber cahaya: x, y, terang, warna, kedekatan ke tepi dan ke tengah layar, skala.
+type Hot = [f32; 9];
 pub(crate) struct Plan {
     pub els: Vec<El>,
     pub hot: Vec<Hot>,
@@ -29,7 +29,23 @@ fn builtin(style: usize) -> &'static [Node] {
     let v = S.get_or_init(|| (0..10).map(bm_core::studio::flare).collect());
     &v[style.min(v.len() - 1)]
 }
-fn plan<'a>(p: &Params<'a>, cx: &Ctx, lt: f64, s: f32) -> (Plan, Vec<Pic<'a>>) {
+/// Titik-titik paling terang di gambar, dipilih berjauhan supaya tidak menumpuk.
+fn spots(b: &Buf, th: f32, n: usize) -> Vec<([f32; 2], f32)> {
+    let k = (b.w.max(b.h) as f32 / 96.).max(1.);
+    let (w, h) = (((b.w as f32 / k) as usize).max(1), ((b.h as f32 / k) as usize).max(1));
+    let g = gauss(b, k * 0.6, k * 0.6, true);
+    let mut v: Vec<(f32, usize)> = (0..w * h).map(|i| (luma(g.clamped(((i % w) as f32 * k + k / 2.) as i32, ((i / w) as f32 * k + k / 2.) as i32)), i)).filter(|q| q.0 >= th).collect();
+    v.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut o: Vec<([f32; 2], f32)> = vec![];
+    for (l, i) in v {
+        let q = [((i % w) as f32 + 0.5) * k, ((i / w) as f32 + 0.5) * k];
+        if o.iter().any(|e| (e.0[0] - q[0]).hypot(e.0[1] - q[1]) < k * 9.) { continue }
+        o.push((q, 0.35 + 0.65 * ((l - th) / (1.02 - th).max(0.02)).min(1.)));
+        if o.len() >= n { break }
+    }
+    o.into_iter().map(|(q, a)| ([(q[0] + b.ox as f32) / b.scale, (q[1] + b.oy as f32) / b.scale], a)).collect()
+}
+fn plan<'a>(p: &Params<'a>, cx: &Ctx, lt: f64, s: f32, img: Option<&Buf>) -> (Plan, Vec<Pic<'a>>) {
     let z = cx.size.map(|v| v as f32);
     let k = |n: &str| p.f(n) / 100.;
     // Sumber: titik di layar, atau setiap cahaya di komposisi.
@@ -46,7 +62,16 @@ fn plan<'a>(p: &Params<'a>, cx: &Ctx, lt: f64, s: f32) -> (Plan, Vec<Pic<'a>>) {
             let d = (cam.zoom / cam.view.transform_point3(w).z.max(1.)) as f32;
             src.push(([q[0] as f32, q[1] as f32], q2.f("intensity").max(0.) / 100. * d.clamp(0.1, 3.), [c[0], c[1], c[2]]));
         }
-    } else { let q = p.v2("center"); src.push(([q[0] as f32, q[1] as f32], 1., [1.; 3])) }
+    } else if p.i("source") == 2 {
+        if let Some(b) = img { src.extend(spots(b, p.f("spot_level") / 100., p.i("spots").clamp(1, 24)).into_iter().map(|(q, a)| (q, a, [1.; 3]))) }
+    } else if p.i("source") == 3 {
+        // Satu cahaya di tengah tiap mask, jadi bisa mengikuti mask yang dilacak.
+        for (v, _) in crate::fx7::mask_points(p, cx, 8.) { let n = v.len() as f32; let q = v.iter().fold([0f32; 2], |a, q| [a[0] + q[0] / n, a[1] + q[1] / n]); src.push((q, 1., [1.; 3])) }
+    } else {
+        let q = p.v2("center");
+        src.push(([q[0] as f32, q[1] as f32], 1., [1.; 3]));
+        for i in 2..2 + p.i("extra").min(4) { let q = p.v2(&format!("p{i}")); src.push(([q[0] as f32, q[1] as f32], p.f(&format!("b{i}")) / 100., [1.; 3])) }
+    }
     let fl = 1. - k("flicker") * (0.5 + 0.5 * noise1(lt * p.n("speed") * 6., p.n("seed") as u64 ^ 5) as f32).clamp(0., 1.);
     // Penghalang: alpha layer lain di sekitar titik cahaya meredupkannya bertahap.
     let mask = other(cx, p, "mask", s);
@@ -55,7 +80,8 @@ fn plan<'a>(p: &Params<'a>, cx: &Ctx, lt: f64, s: f32) -> (Plan, Vec<Pic<'a>>) {
     let hot: Vec<Hot> = src.iter().map(|(q, a, c)| {
         // Di dekat tepi layar cahaya boleh menguat, seperti kaca yang tersorot miring.
         let e = ((q[0] / z[0] - 0.5).abs().max((q[1] / z[1] - 0.5).abs()) * 2.).clamp(0., 2.);
-        [q[0], q[1], a * k("bright") * fl * seen(*q) * (1. + k("edge") * smooth(0.6, 1., e)) * (1. - smooth(1.2, 1.7, e)), c[0] * col[0], c[1] * col[1], c[2] * col[2]]
+        let (ed, mi) = (smooth(0.6, 1., e), 1. - smooth(0., 0.5, e));
+        [q[0], q[1], a * k("bright") * fl * seen(*q) * (1. + k("edge") * ed).max(0.) * (1. + k("mid") * mi).max(0.) * (1. - smooth(1.2, 1.7, e)), c[0] * col[0], c[1] * col[1], c[2] * col[2], ed, mi, ((1. + k("edge_scale") * ed) * (1. + k("mid_scale") * mi)).max(0.02)]
     }).filter(|q| q[2] > 1e-3).collect();
     let mut els = vec![];
     let mut pics = vec![];
@@ -66,7 +92,7 @@ fn plan<'a>(p: &Params<'a>, cx: &Ctx, lt: f64, s: f32) -> (Plan, Vec<Pic<'a>>) {
         let q = Params { group: g, ..*p };
         let f = |n: &str| q.f(n) / 100.;
         let c = |n: &str| { let c = q.c(n); [c[0], c[1], c[2]] };
-        let el = |ty: f32, a: f32, v: [f32; 6], c1: [f32; 3], c2: [f32; 3]| [ty, a, v[0], v[1], v[2], v[3], v[4], v[5], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], 0., 0.];
+        let el = |ty: f32, a: f32, v: [f32; 6], c1: [f32; 3], c2: [f32; 3]| [ty, a, v[0], v[1], v[2], v[3], v[4], v[5], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], q.f("when"), q.f("boost") / 100.];
         let b = f("bright");
         match g.kind.as_str() {
             "flare.glow" => els.push(el(0., b * k("glow"), [f("scale").max(0.01), 0., 0., 0., 0., 0.], c("c1"), c("c2"))),
@@ -94,25 +120,51 @@ fn plan<'a>(p: &Params<'a>, cx: &Ctx, lt: f64, s: f32) -> (Plan, Vec<Pic<'a>>) {
                     els.push(el(4., (0.05 + 0.13 * r(3)) * b * k("ghosts"), [at, lerp(0.008, 0.075, r(1).powf(1.8)) * (1. + 0.5 * r(2)) * (1. + 0.4 * at) * f("scale"), if bl >= 3. { bl } else { q.f("blades") }, r(6), 0.3 + r(2) * 0.2, ch * f("chroma")], col, [0.; 3]));
                 }
             }
+            "flare.glint" => {
+                let (n, r) = (q.i("count").clamp(2, 60), f("random"));
+                let id = q.n("seed") as u64 ^ sd ^ 0x611;
+                for i in 0..n as u64 {
+                    // Tiap ujung berdenyut sendiri supaya kilau tampak hidup.
+                    let m = 1. - f("pulse") * (0.5 + 0.5 * noise1(lt * p.n("speed") * 2.5 + i as f64 * 9.1, id) as f32);
+                    els.push(el(5., b * k("streak"), [i as f32 / n as f32 * TAU + q.f("angle").to_radians(), f("length").max(0.01) * (1. - r * rnd(id, i) as f32) * m, q.f("width").max(0.1) / 1920., 0., 0., 0.], c("c1"), [0.; 3]));
+                }
+            }
+            "flare.spikes" => els.push(el(7., b * k("rays"), [q.f("count"), f("length").max(0.01), 1. + f("sharp") * 5., q.f("seed") * 3.1 + els.len() as f32, 0., 0.], c("c1"), c("c2"))),
+            "flare.shimmer" => els.push(el(7., b * k("rays") * 0.7, [q.f("count"), f("length").max(0.01), 1.6, q.f("seed") * 3.1 + 40., f("speed"), 0.], c("c1"), c("c1"))),
+            "flare.caustic" => els.push(el(8., 0.5 * b * k("ghosts"), [f("distance"), 0.09 * f("scale"), f("arc").clamp(0.02, 1.), ch * f("chroma"), 0., 0.], c("c1"), [0.; 3])),
+            "flare.orbs" => {
+                let (c1, c2, rd) = (c("c1"), c("c2"), f("random"));
+                for i in 0..q.i("count").clamp(1, 200) as u64 {
+                    let r = |k: u64| rnd(sd ^ q.n("seed") as u64 ^ 0x0B5, i * 7 + k) as f32;
+                    let h = r(3);
+                    els.push(el(9., 0.4 * b * k("ghosts") * (0.4 + 0.6 * r(4)), [r(0) * z[0], r(1) * z[1], 0.018 * f("scale") * (1. - rd * r(2)), f("reach").max(0.01) * 0.3, q.f("blades"), r(5)], std::array::from_fn(|k| lerp(c1[k], c2[k], h)), [0.; 3]));
+                }
+            }
             "flare.image" => pics.push(Pic { p: q }),
             _ => {}
         }
     }
     els.retain(|e| e[1] > 0.);
     let u = z[0].max(z[1]);
-    (Plan { els, hot, k: [u, p.f("scale") / 100., p.f("angle").to_radians(), lt as f32 * p.f("speed") * 0.3, z[0] / 2., z[1] / 2.] }, pics)
+    (Plan { els, hot, k: { let m = p.v2("cpos"); [u, p.f("scale") / 100., p.f("angle").to_radians(), lt as f32 * p.f("speed") * 0.3, m[0] as f32, m[1] as f32] } }, pics)
+}
+/// Pemicu dinamis: elemen menguat atau baru muncul di tepi atau tengah layar.
+fn trigger(q: &El, h: &Hot) -> f32 {
+    match q[14] as u32 { 1 => 1. + q[15] * h[6], 2 => 1. + q[15] * h[7], 3 => q[15] * h[6], 4 => q[15] * h[7], _ => 1. }
 }
 /// Cahaya seluruh elemen di titik layer (px, py). Rumusnya sama dengan `FIELD` di bawah.
 fn field(pl: &Plan, px: f32, py: f32) -> [f32; 3] {
-    let [u, sz, ang, tm, mx, my] = pl.k;
+    let [u, sz0, ang, tm, mx, my] = pl.k;
     let mut l = [0f32; 3];
     for (i, h) in pl.hot.iter().enumerate() {
+        let sz = sz0 * h[8];
         let (dx, dy) = ((px - h[0]) / u / sz, (py - h[1]) / u / sz);
         let d = dx.hypot(dy);
         let t = dy.atan2(dx) + ang;
         let mut e = [0f32; 3];
         for q in &pl.els {
-            let (a, c1, c2) = (q[1], &q[8..11], &q[11..14]);
+            let (a, c1, c2) = (q[1] * trigger(q, h), &q[8..11], &q[11..14]);
+            if a <= 0. { continue }
             match q[0] as u32 {
                 0 => {
                     // Inti dan lingkar cahaya: tiga peluruhan berbeda, dari putih ke warna tepi.
@@ -149,6 +201,34 @@ fn field(pl: &Plan, px: f32, py: f32) -> [f32; 3] {
                         let r = a * (-(v / (q[4] * f).max(1e-5)).powi(2)).exp() * f;
                         for c in 0..3 { e[c] += r * lerp(1., c1[c], smooth(0., 0.1, m)) }
                     }
+                }
+                7 => {
+                    let n = q[2] * 0.16;
+                    let v = noise3(t.cos() * n, t.sin() * n, tm * q[6] + q[5], 24) * 0.5 + 0.5;
+                    let l = q[3] * 0.4 * (0.3 + 0.7 * v);
+                    let r = a * v.max(0.).powf(q[4]) * 1.6 * (-d / l * 3.).exp() * smooth(0., 0.01, d);
+                    for j in 0..3 { e[j] += r * lerp(c1[j], c2[j], (d / l).min(1.)) }
+                }
+                9 => {
+                    let (gx, gy) = ((px - q[2]) / u, (py - q[3]) / u);
+                    let d = gx.hypot(gy);
+                    if d > q[4] { continue }
+                    let d = if q[6] >= 3. { let w = TAU / q[6]; let t = gy.atan2(gx).rem_euclid(w) - w / 2.; d * t.cos() / (w / 2.).cos() } else { d };
+                    let v = d / q[4];
+                    // Bintik di kaca hanya menyala bila cahayanya dekat.
+                    let m = ((q[2] - h[0]) / u).hypot((q[3] - h[1]) / u) / q[5];
+                    let r = a * (1. - smooth(0.82, 1., v)) * (0.35 + 0.65 * v.powi(4)) * (-m * m).exp();
+                    for j in 0..3 { e[j] += r * c1[j] }
+                }
+                8 => {
+                    let (ex, ey) = (mx - h[0], my - h[1]);
+                    let (gx, gy) = ((px - h[0] - ex * q[2]) / u, (py - h[1] - ey * q[2]) / u);
+                    let r = q[3] * sz;
+                    if gx.hypot(gy) > r * 1.3 { continue }
+                    let l = ex.hypot(ey).max(1e-3);
+                    let (ox, oy) = (ex / l * r * q[4], ey / l * r * q[4]);
+                    // Bulan sabit: lingkaran dikurangi lingkaran yang digeser, terang di tepi luar.
+                    for j in 0..3 { let k = r * (1. + (j as f32 - 1.) * 0.05 * q[5]); let v = gx.hypot(gy) / k; let w = (gx - ox).hypot(gy - oy) / k; e[j] += a * c1[j] * (1. - smooth(0.9, 1., v)) * smooth(0.72, 1.1, w) * (0.35 + 0.65 * v * v) }
                 }
                 k => {
                     let (ex, ey) = (mx - h[0], my - h[1]);
@@ -192,7 +272,7 @@ fn specks(u: f32, v: f32, sd: f32) -> f32 {
 }
 pub(crate) fn draw(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
     let b = canvas(b, cx);
-    let (pl, pics) = plan(p, cx, lt, b.scale);
+    let (pl, pics) = plan(p, cx, lt, b.scale, Some(&b));
     if pl.hot.is_empty() { return if p.b("only") { b.like() } else { b } }
     // Dihitung pada paling banyak 960 piksel lalu dibesarkan; isinya halus sehingga tidak terlihat bedanya.
     let lo = (960. / b.w.max(1) as f32).min(1.);
@@ -236,7 +316,8 @@ fn images(mut o: Buf, pl: &Plan, v: &[Pic], cx: &Ctx) -> Buf {
 /// Versi GPU; `None` bila ada elemen gambar.
 #[cfg(feature = "gpu")]
 pub(crate) fn kernel(p: &Params, cx: &Ctx, lt: f64, s: f32) -> Option<(Vec<f32>, f32)> {
-    let (pl, pics) = plan(p, cx, lt, s);
+    if p.i("source") == 2 { return None }
+    let (pl, pics) = plan(p, cx, lt, s, None);
     if !pics.is_empty() { return None }
     let mut v = vec![pl.hot.len() as f32, pl.els.len() as f32];
     v.extend(pl.k);
@@ -247,14 +328,17 @@ pub(crate) fn kernel(p: &Params, cx: &Ctx, lt: f64, s: f32) -> Option<(Vec<f32>,
 /// `P` = catatan dari `kernel`, didahului skala dan sudut kiri atas buffer.
 #[cfg(feature = "gpu")]
 pub(crate) const FIELD: &str = "
-let px = (x + P[1]) / P[0]; let py = (y + P[2]) / P[0]; let nh = i32(P[3]); let ne = i32(P[4]); let u = P[5]; let sz = P[6]; let ang = P[7]; let tm = P[8];
+let px = (x + P[1]) / P[0]; let py = (y + P[2]) / P[0]; let nh = i32(P[3]); let ne = i32(P[4]); let u = P[5]; let sz0 = P[6]; let ang = P[7]; let tm = P[8];
 var l = vec3<f32>(0.0);
 for (var i = 0; i < nh; i++) {
-  let hb = 11 + i * 6; let hx = P[hb]; let hy = P[hb + 1];
+  let hb = 11 + i * 9; let sz = sz0 * P[hb + 8]; let hx = P[hb]; let hy = P[hb + 1];
   let dx = (px - hx) / u / sz; let dy = (py - hy) / u / sz; let d = hyp(dx, dy); let t = at2(dy, dx) + ang;
   let ct = cos(t); let st = sin(t); var e = vec3<f32>(0.0);
   for (var k = 0; k < ne; k++) {
-    let b = 11 + nh * 6 + k * 16; let ty = i32(P[b]); let a = P[b + 1]; let c1 = vec3<f32>(P[b + 8], P[b + 9], P[b + 10]); let c2 = vec3<f32>(P[b + 11], P[b + 12], P[b + 13]);
+    let b = 11 + nh * 9 + k * 16; let ty = i32(P[b]); let tr = i32(P[b + 14]); var a = P[b + 1];
+    if (tr == 1) { a *= 1.0 + P[b + 15] * P[hb + 6]; } else if (tr == 2) { a *= 1.0 + P[b + 15] * P[hb + 7]; } else if (tr == 3) { a *= P[b + 15] * P[hb + 6]; } else if (tr == 4) { a *= P[b + 15] * P[hb + 7]; }
+    if (a <= 0.0) { continue; }
+    let c1 = vec3<f32>(P[b + 8], P[b + 9], P[b + 10]); let c2 = vec3<f32>(P[b + 11], P[b + 12], P[b + 13]);
     let w1 = vec3<f32>(1.0); let sp = vec3<f32>(-1.0, 0.0, 1.0);
     if (ty == 0) {
       let g = d / P[b + 2];
@@ -275,6 +359,23 @@ for (var i = 0; i < nh; i++) {
     } else if (ty == 5) {
       let q = P[b + 2] + ang; let cs = cos(q); let sn = sin(q); let m = dx * cs + dy * sn; let v = abs(dy * cs - dx * sn);
       if (m > 0.0) { let f = max(1.0 - m / (P[b + 3] * 0.4), 0.0); let r = min(v / max(P[b + 4] * f, 1e-5), 30.0); e += a * exp(-r * r) * f * mix(w1, c1, sm(0.0, 0.1, m)); }
+    } else if (ty == 7) {
+      let n = P[b + 2] * 0.16; let v = max(noise3(ct * n, st * n, tm * P[b + 6] + P[b + 5], 24u) * 0.5 + 0.5, 0.0); let l0 = P[b + 3] * 0.4 * (0.3 + 0.7 * v);
+      e += a * pow(max(v, 1e-6), P[b + 4]) * 1.6 * exp(-d / l0 * 3.0) * sm(0.0, 0.01, d) * mix(c1, c2, min(d / l0, 1.0));
+    } else if (ty == 9) {
+      let gx = (px - P[b + 2]) / u; let gy = (py - P[b + 3]) / u; var g = hyp(gx, gy);
+      if (g <= P[b + 4]) {
+        if (P[b + 6] >= 3.0) { let w = TAU / P[b + 6]; let q = emod(at2(gy, gx), w) - w / 2.0; g = g * cos(q) / cos(w / 2.0); }
+        let v = g / P[b + 4]; let m = hyp((P[b + 2] - hx) / u, (P[b + 3] - hy) / u) / P[b + 5];
+        e += a * (1.0 - sm(0.82, 1.0, v)) * (0.35 + 0.65 * v * v * v * v) * exp(-m * m) * c1;
+      }
+    } else if (ty == 8) {
+      let ex = P[9] - hx; let ey = P[10] - hy; let gx = (px - hx - ex * P[b + 2]) / u; let gy = (py - hy - ey * P[b + 2]) / u; let r = P[b + 3] * sz; let g = hyp(gx, gy);
+      if (g <= r * 1.3) {
+        let l0 = max(hyp(ex, ey), 1e-3); let w = hyp(gx - ex / l0 * r * P[b + 4], gy - ey / l0 * r * P[b + 4]); let kk = r * (1.0 + sp * 0.05 * P[b + 5]); let v = g / kk; let ww = w / kk;
+        let s1 = clamp((v - 0.9) / 0.1, vec3<f32>(0.0), vec3<f32>(1.0)); let s2 = clamp((ww - 0.72) / 0.38, vec3<f32>(0.0), vec3<f32>(1.0));
+        e += a * c1 * (1.0 - s1 * s1 * (3.0 - 2.0 * s1)) * s2 * s2 * (3.0 - 2.0 * s2) * (0.35 + 0.65 * v * v);
+      }
     } else {
       let ex = P[9] - hx; let ey = P[10] - hy; let gx = (px - hx - ex * P[b + 2]) / u; let gy = (py - hy - ey * P[b + 2]) / u; var g = hyp(gx, gy);
       if (ty == 4) {

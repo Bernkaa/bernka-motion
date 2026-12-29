@@ -4,7 +4,7 @@ use crate::registry::new_group;
 use crate::value::Value;
 
 /// Elemen flare yang bisa ditambahkan.
-pub const FLARE: &[&str] = &["flare.glow", "flare.streak", "flare.rays", "flare.spark", "flare.ring", "flare.hoop", "flare.ghosts", "flare.iris", "flare.image"];
+pub const FLARE: &[&str] = &["flare.glow", "flare.streak", "flare.rays", "flare.spark", "flare.ring", "flare.hoop", "flare.ghosts", "flare.iris", "flare.glint", "flare.spikes", "flare.shimmer", "flare.caustic", "flare.orbs", "flare.image"];
 
 /// Cahaya, pita (jumlah, panjang, tebal, sudut), sinar, cincin, hantu, sisi iris, pelangi, warna.
 struct Rig {

@@ -177,3 +177,26 @@ impl Value {
         self.comps().iter().zip(o.comps()).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt()
     }
 }
+
+/// Gradasi `posisi:rrggbb` menjadi daftar berurutan; teks rusak dilewati.
+pub fn gradient(s: &str) -> Vec<(f32, [f32; 3])> {
+    let mut v: Vec<(f32, [f32; 3])> = s.split_whitespace().filter_map(|q| {
+        let (p, h) = q.split_once(':')?;
+        let h = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?;
+        Some((p.parse::<f32>().ok()?.clamp(0., 1.), [16, 8, 0].map(|k| (h >> k & 255) as f32 / 255.)))
+    }).collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if v.is_empty() { v.push((0., [1.; 3])) }
+    v
+}
+pub fn gradient_text(v: &[(f32, [f32; 3])]) -> String {
+    v.iter().map(|(p, c)| format!("{:.3}:{}", p, c.map(|c| format!("{:02x}", (c.clamp(0., 1.) * 255.).round() as u8)).concat())).collect::<Vec<_>>().join(" ")
+}
+pub fn gradient_at(v: &[(f32, [f32; 3])], t: f32) -> [f32; 3] {
+    let i = v.partition_point(|q| q.0 <= t);
+    if i == 0 { return v[0].1 }
+    if i >= v.len() { return v[v.len() - 1].1 }
+    let ((a, x), (b, y)) = (v[i - 1], v[i]);
+    let f = (t - a) / (b - a).max(1e-6);
+    std::array::from_fn(|k| x[k] + (y[k] - x[k]) * f)
+}

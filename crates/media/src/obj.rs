@@ -47,7 +47,7 @@ impl Mats {
         // Peta yang hilang tidak menggagalkan model.
         let r = near(dir, n).and_then(|d| image::load_from_memory(&d).ok()).map(|i| {
             let i = i.into_rgba8();
-            self.m.texs.push(Texture::new(i.width() as usize, i.height() as usize, i.pixels().map(|p| p.0).collect()));
+            self.m.texs.push(Texture::new(i.width() as usize, i.height() as usize, i.pixels().map(|p| p.0).collect()).into());
             self.m.texs.len() - 1
         });
         self.tex.insert(n.into(), r);

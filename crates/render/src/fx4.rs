@@ -12,7 +12,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 pub fn time_dependent(k: &str) -> bool {
-    matches!(k, "fx.emitter" | "fx.flares" | "fx.retimer" | "fx.leak" | "fx.edgerays" | "fx.lighttrans")
+    matches!(k, "fx.emitter" | "fx.flares" | "fx.retimer" | "fx.leak" | "fx.edgerays" | "fx.lighttrans") || crate::fx5::time_dependent(k)
 }
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let lt = cx.layer.local(cx.t);
@@ -27,22 +27,26 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.leak" => leak(b, p, cx, lt),
         "fx.skin" => skin(b, p),
         "fx.lighttrans" => lighttrans(b, p, lt),
-        _ => b,
+        _ => crate::fx5::apply(b, p, cx),
     }
 }
 
 // ---------- Partikel 3D ----------
 /// Titik dunia ke piksel buffer, beserta skala perspektif dan kedalamannya.
-struct Eye {
-    cam: Option<CameraView>,
-    mid: [f32; 2],
+pub(crate) struct Eye {
+    pub cam: Option<CameraView>,
+    pub mid: [f32; 2],
     /// Letak kiri atas buffer dan skalanya.
     o: [f32; 2],
     s: f32,
-    f: f32,
+    pub f: f32,
 }
 impl Eye {
-    fn see(&self, q: Vec3) -> Option<([f32; 2], f32, f32)> {
+    pub fn new(cx: &Ctx, camera: bool, s: f32, org: [i32; 2]) -> Eye {
+        let z = cx.size.map(|v| v as f32);
+        Eye { cam: camera.then(|| camera_view(cx.r.proj, cx.comp, cx.t)), mid: [z[0] / 2., z[1] / 2.], o: [-org[0] as f32, -org[1] as f32], s, f: z[0] * 50. / 36. }
+    }
+    pub fn see(&self, q: Vec3) -> Option<([f32; 2], f32, f32)> {
         match &self.cam {
             Some(c) => {
                 let v = c.view.transform_point3(q.as_dvec3());
@@ -99,121 +103,307 @@ fn emitter(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     for (t, q) in &d.tex { sprites(&mut b, t, q, d.add) }
     b
 }
-pub(crate) fn emit(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
-    let mut out = Draws { add: p.i("blend") == 0, ..Default::default() };
-    let src = other(cx, p, "layer", s);
-    let sprite = other(cx, p, "sprite", s.max(0.25));
-    let lt = cx.layer.local(cx.t);
-    let (rate, life, lr) = (p.n("rate").max(0.), p.n("life").max(0.03), p.f("life_r") / 100.);
-    let (kind, size3, sd) = (p.i("emitter"), p.get("area").v3().map(|v| v as f32), p.n("seed") as u64);
-    let (sp, spr, dirm) = (p.f("speed"), p.f("speed_r") / 100., p.i("dir"));
-    let (yaw, pitch, cone) = (p.f("yaw").to_radians(), p.f("pitch").to_radians(), p.f("spread").to_radians() * 0.5);
-    let force = { let w = p.get("wind").v3(); Vec3::new(w[0] as f32, w[1] as f32 + p.f("gravity"), w[2] as f32) };
-    let (drag, turb, tsz, tev) = (p.f("drag").max(0.) , p.f("turb"), p.f("turb_size").max(1.), p.f("turb_speed"));
-    let (floor, fy, bounce) = (p.b("floor"), p.f("floor_y"), p.f("bounce") / 100.);
-    let warm = p.n("warm").max(0.);
-    // Titik layer dipakai sebagai sumber: partikel lahir dari isinya dan mewarisi warnanya.
-    let grain: Vec<([f32; 2], [f32; 3])> = src.as_ref().map_or_else(Vec::new, |q| {
-        let st = ((q.w * q.h / 60_000) as f32).sqrt().ceil().max(1.) as usize;
-        (0..q.h).step_by(st).flat_map(|y| (0..q.w).step_by(st).map(move |x| (x, y))).filter_map(|(x, y)| { let c = q.px[y * q.w + x]; (c[3] > 0.4).then(|| { let u = unmul(c); ([(x as f32 + q.ox as f32) / q.scale, (y as f32 + q.oy as f32) / q.scale], [u[0], u[1], u[2]]) }) }).collect()
-    });
-    // Teks dan shape berpusat di nol; samakan dengan bidang efek.
-    let shift = { let l = cx.comp.layer(p.n("layer") as u64); if l.is_some_and(|l| matches!(l.kind, LayerKind::Shape | LayerKind::Text)) { let q = cx.r.proj.layer_size(cx.comp, l.unwrap()); [q[0] as f32 / 2., q[1] as f32 / 2.] } else { [0.; 2] } };
-    if kind == 4 && grain.is_empty() { return out }
-    let c = [p.c("c1"), p.c("c2"), p.c("c3")];
-    let cm = p.i("color_mode");
-    let (first, last) = (((lt - life * (1. + lr as f64)) * rate).floor().max((-warm * rate).floor()) as i64, (lt * rate).floor() as i64);
-    if last < first { return out }
-    let first = first.max(last - 60_000);
-    // Posisi pemancar berubah saat dianimasikan; dihitung per 1/60 detik lalu dipakai bersama.
-    let base = p.group.prop("pos").is_some_and(|q| q.animated() || q.expr.is_some());
-    let at = |t: f64| { let q = Params { t: cx.t - lt + t, ..*p }; let a = q.v2("pos"); Vec3::new(a[0] as f32, a[1] as f32, q.f("z")) };
-    let now = at(lt);
-    let t0 = first as f64 / rate.max(1e-6);
-    let track: Vec<Vec3> = if base { (0..=((lt - t0) * 60.).ceil() as usize + 1).map(|i| at((t0 + i as f64 / 60.).max(0.))).collect() } else { vec![] };
-    let place = |t: f64| if track.is_empty() { now } else { let f = ((t - t0) * 60.).max(0.) as f32; let i = (f as usize).min(track.len() - 2); track[i].lerp(track[i + 1], f - i as f32) };
-    let inherit = p.f("inherit") / 100.;
-    const DT: f32 = 1. / 30.;
-    // `back` = berapa detik sebelum sekarang; dipakai juga untuk jejak.
-    let sim = |i: i64, back: f32| -> Option<Part> {
-        let id = hash(sd ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+/// Kelahiran satu partikel anak.
+#[derive(Clone, Copy)]
+struct Birth {
+    id: u64,
+    t: f64,
+    q: Vec3,
+    v: Vec3,
+    col: [f32; 3],
+}
+/// Keadaan partikel di suatu umur.
+type State = (f32, Vec3, Vec3);
+const DT: f32 = 1. / 30.;
+/// Satu sistem partikel dengan semua parameternya sudah dibaca.
+struct System {
+    lt: f64,
+    rate: f64,
+    life: f64,
+    lr: f32,
+    kind: usize,
+    size3: Vec3,
+    sd: u64,
+    sp: f32,
+    spr: f32,
+    dirm: usize,
+    yaw: f32,
+    pitch: f32,
+    cone: f32,
+    force: Vec3,
+    drag: f32,
+    turb: [f32; 3],
+    floor: Option<(f32, f32)>,
+    field: Option<(Vec3, f32, f32, f32, bool)>,
+    grain: Vec<([f32; 2], [f32; 3])>,
+    shift: [f32; 2],
+    warm: f64,
+    /// Letak pemancar tiap 1/60 detik sejak `t0`; beberapa pemancar bila sumbernya cahaya.
+    track: Vec<(Vec<Vec3>, [f32; 3])>,
+    t0: f64,
+    inherit: f32,
+    c: [Px; 3],
+    cm: usize,
+    grad: Vec<(f32, [f32; 3])>,
+    first: i64,
+    last: i64,
+    births: Option<Vec<Birth>>,
+    /// Bagian warna anak yang diambil dari induknya.
+    c_mix: f32,
+}
+impl System {
+    fn new(p: &Params, cx: &Ctx, s: f32) -> Option<System> {
+        let src = other(cx, p, "layer", s);
+        let lt = cx.layer.local(cx.t);
+        let (rate, life, lr) = (p.n("rate").max(0.), p.n("life").max(0.03), p.f("life_r") / 100.);
+        let kind = p.i("emitter");
+        let warm = p.n("warm").max(0.);
+        // Titik layer dipakai sebagai sumber: partikel lahir dari isinya dan mewarisi warnanya.
+        let mut grain: Vec<([f32; 2], [f32; 3])> = src.as_ref().map_or_else(Vec::new, |q| {
+            let st = ((q.w * q.h / if kind == 7 { 6_000 } else { 60_000 }) as f32).sqrt().ceil().max(1.) as usize;
+            (0..q.h).step_by(st).flat_map(|y| (0..q.w).step_by(st).map(move |x| (x, y))).filter_map(|(x, y)| { let c = q.px[y * q.w + x]; (c[3] > 0.4).then(|| { let u = unmul(c); ([(x as f32 + q.ox as f32) / q.scale, (y as f32 + q.oy as f32) / q.scale], [u[0], u[1], u[2]]) }) }).collect()
+        });
+        // Teks dan shape berpusat di nol; samakan dengan bidang efek.
+        let mut shift = { let l = cx.comp.layer(p.n("layer") as u64); if l.is_some_and(|l| matches!(l.kind, LayerKind::Shape | LayerKind::Text)) { let q = cx.r.proj.layer_size(cx.comp, l.unwrap()); [q[0] as f32 / 2., q[1] as f32 / 2.] } else { [0.; 2] } };
+        let c = [p.c("c1"), p.c("c2"), p.c("c3")];
+        if kind == 6 { shift = [0.; 2]; grain = crate::fx7::mask_points(p, cx, 4.).into_iter().flat_map(|m| m.0).map(|q| (q, [c[0][0], c[0][1], c[0][2]])).collect() }
+        if matches!(kind, 4 | 6 | 7) && grain.is_empty() { return None }
+        let (first, last) = (((lt - life * (1. + lr as f64)) * rate).floor().max((-warm * rate).floor()) as i64, (lt * rate).floor() as i64);
+        let first = first.max(last - 60_000);
+        let t0 = first as f64 / rate.max(1e-6);
+        let steps = ((lt - t0).max(0.) * 60.).ceil() as usize + 1;
+        // Posisi pemancar berubah saat dianimasikan; dihitung per 1/60 detik lalu dipakai bersama.
+        let track = if kind == 5 {
+            cx.comp.layers.iter().filter(|l| l.kind == LayerKind::Light && l.visible).filter_map(|l| {
+                let g = l.root.child("light")?;
+                let q = cx.r.params(cx.comp, l, g, cx.t);
+                if q.i("type") == 0 { return None }
+                let c = q.c("color");
+                let still = !l.root.child("transform").is_some_and(|g| { let mut a = false; g.visit(&mut |_, p| a |= p.animated() || p.expr.is_some()); a }) && l.parent.is_none();
+                let at = |t: f64| bm_core::eval::layer_matrix(cx.r.proj, cx.comp, l, t).transform_point3(glam::DVec3::ZERO).as_vec3();
+                Some((if still { vec![at(cx.t)] } else { (0..=steps).map(|i| at(cx.t - lt + (t0 + i as f64 / 60.).max(0.))).collect() }, [c[0], c[1], c[2]]))
+            }).collect()
+        } else {
+            let moving = p.group.prop("pos").is_some_and(|q| q.animated() || q.expr.is_some());
+            let at = |t: f64| { let q = Params { t: cx.t - lt + t, ..*p }; let a = q.v2("pos"); Vec3::new(a[0] as f32, a[1] as f32, q.f("z")) };
+            vec![(if moving { (0..=steps).map(|i| at((t0 + i as f64 / 60.).max(0.))).collect() } else { vec![at(lt)] }, [c[0][0], c[0][1], c[0][2]])]
+        };
+        if track.is_empty() { return None }
+        let w = p.get("wind").v3();
+        let v3 = |k: &str| Vec3::from(p.get(k).v3().map(|v| v as f32));
+        Some(System {
+            lt, rate, life, lr, kind, size3: v3("area"), sd: p.n("seed") as u64, sp: p.f("speed"), spr: p.f("speed_r") / 100., dirm: p.i("dir"),
+            yaw: p.f("yaw").to_radians(), pitch: p.f("pitch").to_radians(), cone: p.f("spread").to_radians() * 0.5,
+            force: Vec3::new(w[0] as f32, w[1] as f32 + p.f("gravity"), w[2] as f32), drag: p.f("drag").max(0.), turb: [p.f("turb"), p.f("turb_size").max(1.), p.f("turb_speed")],
+            floor: p.b("floor").then(|| (p.f("floor_y"), p.f("bounce") / 100.)),
+            field: p.b("field").then(|| (v3("f_pos"), p.f("f_radius").max(1.), p.f("f_force"), p.f("f_swirl"), p.b("f_hard"))),
+            grain, shift, warm, track, t0, inherit: p.f("inherit") / 100., c, cm: p.i("color_mode"), grad: bm_core::value::gradient(p.get("grad").text()), first, last, births: None, c_mix: 0.,
+        })
+    }
+    fn place(&self, k: usize, t: f64) -> Vec3 {
+        let v = &self.track[k].0;
+        if v.len() < 2 { return v[0] }
+        let f = ((t - self.t0) * 60.).max(0.) as f32;
+        let i = (f as usize).min(v.len() - 2);
+        v[i].lerp(v[i + 1], f - i as f32)
+    }
+    fn count(&self) -> (i64, i64) {
+        self.births.as_ref().map_or((self.first, self.last), |b| (0, b.len() as i64 - 1))
+    }
+    fn id(&self, i: i64) -> u64 {
+        self.births.as_ref().map_or_else(|| hash(self.sd ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)), |b| b[i as usize].id)
+    }
+    fn span(&self, id: u64) -> f32 {
+        (self.life as f32 * (1. - self.lr * rnd(id, 0) as f32)).max(0.03)
+    }
+    fn born(&self, i: i64) -> f64 {
+        self.births.as_ref().map_or_else(|| i as f64 / self.rate, |b| b[i as usize].t)
+    }
+    /// Letak, laju, dan warna saat lahir.
+    fn start(&self, i: i64, id: u64) -> (Vec3, Vec3, [f32; 3]) {
         let r = |k: u64| rnd(id, k) as f32;
         let r2 = |k: u64| r(k) * 2. - 1.;
-        let born = i as f64 / rate;
-        let life = (life as f32 * (1. - lr * r(0))).max(0.03);
-        let age = (lt - born) as f32 - back;
-        if age < 0. || (lt - born) as f32 > life { return None }
-        let o = place(born);
+        let born = self.born(i);
+        let kid = self.births.as_ref().map(|b| b[i as usize]);
+        let tr = if self.track.len() > 1 { (id >> 9) as usize % self.track.len() } else { 0 };
+        let o = kid.map_or_else(|| self.place(tr, born), |k| k.q);
         let ball = || { let (z, a, m) = (r2(1), r(2) * TAU, r(3).cbrt()); let k = (1. - z * z).max(0.).sqrt(); Vec3::new(k * a.cos(), k * a.sin(), z) * m };
+        let (size3, shift, grain) = (self.size3, self.shift, &self.grain);
         let mut col = [1.; 3];
-        let (mut q, out) = match kind {
+        let (q, out) = if let Some(k) = kid { col = k.col; (o, Vec3::ZERO) } else { match self.kind {
             1 => { let d = Vec3::new(r2(1) * size3[0], r2(2) * size3[1], r2(3) * size3[2]) * 0.5; (o + d, d) }
-            2 => { let d = ball(); (o + d * Vec3::from(size3) * 0.5, d) }
-            3 => { let a = r(1) * TAU; let d = Vec3::new(a.cos(), a.sin(), 0.); (o + d * Vec3::from(size3) * 0.5, d) }
-            4 => { let g = grain[(id >> 7) as usize % grain.len()]; col = g.1; (Vec3::new(g.0[0] + shift[0] + r2(1), g.0[1] + shift[1] + r2(2), o.z + r2(3) * size3[2] * 0.5), Vec3::new(r2(4), r2(5), r2(6))) }
+            2 => { let d = ball(); (o + d * size3 * 0.5, d) }
+            3 => { let a = r(1) * TAU; let d = Vec3::new(a.cos(), a.sin(), 0.); (o + d * size3 * 0.5, d) }
+            4 | 6 => { let g = grain[(id >> 7) as usize % grain.len()]; col = g.1; let j = if self.kind == 6 { 0.4 } else { 1. }; (Vec3::new(g.0[0] + shift[0] + r2(1) * j, g.0[1] + shift[1] + r2(2) * j, o.z + r2(3) * size3[2] * 0.5), Vec3::new(r2(4), r2(5), r2(6))) }
+            7 => { let g = grain[(i.unsigned_abs() as usize).wrapping_mul(7919) % grain.len()]; col = g.1; (Vec3::new(g.0[0] + shift[0], g.0[1] + shift[1], o.z), Vec3::new(r2(4), r2(5), r2(6))) }
+            5 => { col = self.track[tr].1; (o, Vec3::ZERO) }
             _ => (o, Vec3::ZERO),
-        };
-        let dir = match dirm {
+        } };
+        let dir = match self.dirm {
             0 => { let (z, a) = (r2(11), r(12) * TAU); let k = (1. - z * z).max(0.).sqrt(); Vec3::new(k * a.cos(), k * a.sin(), z) }
             2 => out.normalize_or(Vec3::new(r2(11), r2(12), r2(13)).normalize_or(Vec3::Y)),
             _ => {
                 // Kerucut di sekitar arah; sebaran merata di permukaan bola.
+                let (yaw, pitch) = (self.yaw, self.pitch);
                 let f = Vec3::new(yaw.sin() * pitch.cos(), -yaw.cos() * pitch.cos(), pitch.sin());
-                let (z, a) = (lerp(cone.cos(), 1., r(11)), r(12) * TAU);
+                let (z, a) = (lerp(self.cone.cos(), 1., r(11)), r(12) * TAU);
                 let u = f.any_orthonormal_vector();
                 let w = f.cross(u);
                 f * z + (u * a.cos() + w * a.sin()) * (1. - z * z).max(0.).sqrt()
             }
         };
-        let mut v = dir * sp * (1. - spr * r(14));
-        if inherit != 0. && !track.is_empty() { v += (place(born) - place(born - 1. / 60.)) * 60. * inherit }
-        let k = 1. - drag * 0.3 * r(15);
+        let mut v = dir * self.sp * (1. - self.spr * r(14));
+        if let Some(k) = kid { v += k.v }
+        else if self.inherit != 0. && self.track[tr].0.len() > 1 { v += (self.place(tr, born) - self.place(tr, born - 1. / 60.)) * 60. * self.inherit }
+        (q, v, col)
+    }
+    /// Gerakkan partikel sampai umur `age`; `log` menerima keadaan tiap langkah, `hit` tiap pantulan.
+    fn fly(&self, id: u64, born: f64, mut q: Vec3, mut v: Vec3, age: f32, mut log: Option<&mut Vec<State>>, mut hit: Option<&mut Vec<State>>) -> (Vec3, Vec3) {
+        let k = 1. - self.drag * 0.3 * rnd(id, 15) as f32;
+        let [turb, tsz, tev] = self.turb;
         let mut t = 0.;
         while t < age {
+            if let Some(l) = &mut log { l.push((t, q, v)) }
             let h = DT.min(age - t);
-            let mut a = force - v * drag * k;
+            let mut a = self.force - v * self.drag * k;
             if turb != 0. {
                 let g = q / tsz;
                 let e = (born as f32 + t) * tev;
                 // Tiga medan derau yang saling digeser; partikel berdekatan bergerak bersama seperti asap.
                 a += Vec3::new(noise3(g.x, g.y, g.z + e, 11), noise3(g.x + 37.2, g.y, g.z + e, 12), noise3(g.x, g.y + 71.9, g.z + e, 13)) * turb * smooth(0., 0.4, t);
             }
+            if let Some((c, r, f, sw, _)) = self.field {
+                let d = q - c;
+                let n = d.normalize_or_zero();
+                let w = 1. - smooth(0., 1., d.length() / r);
+                a += n * f * w + Vec3::Z.cross(n) * sw * w;
+            }
             // Rata-rata laju awal dan akhir: jatuh bebas tepat pada berapa pun fps.
             q += (v + a * h * 0.5) * h;
             v += a * h;
-            if floor && q.y > fy && v.y > 0. {
-                q.y = fy - (q.y - fy) * bounce;
-                v.y = -v.y * bounce;
-                v.x *= 0.85;
-                v.z *= 0.85;
-                if v.y.abs() < 12. { v.y = 0.; q.y = q.y.min(fy) }
+            if let Some((c, r, _, _, true)) = self.field {
+                let d = q - c;
+                if d.length() < r { let n = d.normalize_or(Vec3::NEG_Y); q = c + n * r; let i = v.dot(n); if i < 0. { v -= n * i * 1.3 } }
+            }
+            if let Some((fy, bounce)) = self.floor {
+                if q.y > fy && v.y > 0. {
+                    q.y = fy - (q.y - fy) * bounce;
+                    if v.y > 25. { if let Some(l) = &mut hit { l.push((t + h, Vec3::new(q.x, fy, q.z), v)) } }
+                    v.y = -v.y * bounce;
+                    v.x *= 0.85;
+                    v.z *= 0.85;
+                    if v.y.abs() < 12. { v.y = 0.; q.y = q.y.min(fy) }
+                }
             }
             t += h;
         }
-        let u = age / life;
-        let col = match cm {
+        if let Some(l) = &mut log { l.push((age, q, v)) }
+        (q, v)
+    }
+    fn color(&self, id: u64, u: f32, v: Vec3, col: [f32; 3]) -> [f32; 3] {
+        let c = &self.c;
+        match self.cm {
             0 => { let (a, z, f) = if u < 0.5 { (c[0], c[1], u * 2.) } else { (c[1], c[2], u * 2. - 1.) }; std::array::from_fn(|i| lerp(a[i], z[i], f)) }
-            1 => { let k = c[(r(20) * 2.999) as usize]; [k[0], k[1], k[2]] }
-            2 => if kind == 4 { col } else { [c[0][0], c[0][1], c[0][2]] },
+            1 => { let k = c[(rnd(id, 20) as f32 * 2.999) as usize]; [k[0], k[1], k[2]] }
+            2 => if matches!(self.kind, 4 | 5 | 7) || self.births.is_some() { col } else { [c[0][0], c[0][1], c[0][2]] },
+            4 => bm_core::value::gradient_at(&self.grad, u),
+            5 => bm_core::value::gradient_at(&self.grad, rnd(id, 20) as f32),
             // Cepat = panas.
-            _ => { let f = smooth(0., sp.max(1.) * 1.2, v.length()); std::array::from_fn(|i| lerp(c[2][i], c[0][i], f)) }
-        };
-        Some(Part { q, v, age, u, id, col })
-    };
-    let parts: Vec<Part> = (first..=last).into_par_iter().filter_map(|i| sim(i, 0.)).collect();
-    let z = cx.size.map(|v| v as f32);
-    let eye = Eye { cam: p.b("camera").then(|| camera_view(cx.r.proj, cx.comp, cx.t)), mid: [z[0] / 2., z[1] / 2.], o: [-org[0] as f32, -org[1] as f32], s, f: z[0] * 50. / 36. };
+            _ => { let f = smooth(0., self.sp.max(1.) * 1.2, v.length()); std::array::from_fn(|i| lerp(c[2][i], c[0][i], f)) }
+        }
+    }
+    /// Partikel ke-`i`, `back` detik sebelum sekarang; dipakai juga untuk jejak.
+    fn sim(&self, i: i64, back: f32) -> Option<Part> {
+        let id = self.id(i);
+        let life = self.span(id);
+        let born = self.born(i);
+        let age = (self.lt - born) as f32 - back;
+        if age < 0. || (self.lt - born) as f32 > life { return None }
+        let (q, v, col) = self.start(i, id);
+        let (q, v) = self.fly(id, born, q, v, age, None, None);
+        let u = age / life;
+        let c = self.color(id, u, v, col);
+        let c = if self.births.is_some() && self.cm != 2 { let k = self.c_mix; std::array::from_fn(|i| lerp(c[i], col[i], k)) } else { c };
+        Some(Part { q, v, age, u, id, col: c })
+    }
+    /// Kelahiran anak dari sistem ini. `how`: 1 sepanjang lintasan, 2 saat mati, 3 saat memantul.
+    fn children(&self, how: usize, per: usize, sd: u64, life: f64, vel: f32) -> Vec<Birth> {
+        if self.rate <= 0. { return vec![] }
+        let reach = life + self.life * (1. + self.lr as f64);
+        let first = (((self.lt - reach) * self.rate).floor().max((-self.warm * self.rate).floor()) as i64).max(self.last - 20_000);
+        let mut v: Vec<Birth> = (first..=self.last).into_par_iter().flat_map_iter(|i| {
+            let id = self.id(i);
+            let (span, born) = (self.span(id), self.born(i));
+            let age = ((self.lt - born) as f32).min(span);
+            let mut out = vec![];
+            if age <= 0. { return out }
+            let (q, v, col) = self.start(i, id);
+            let kid = |j: usize, t: f32, q: Vec3, v: Vec3, u: f32| Birth { id: hash(sd ^ id.wrapping_add((j as u64 + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93))), t: born + t as f64, q, v: v * vel, col: self.color(id, u, v, col) };
+            let now = self.lt - born;
+            match how {
+                1 => {
+                    let mut log = vec![];
+                    self.fly(id, born, q, v, age, Some(&mut log), None);
+                    for j in 0..per {
+                        let t = (j as f32 + rnd(id, 300 + j as u64) as f32) / per as f32 * span;
+                        if t > age || now - t as f64 > life { continue }
+                        let k = log.partition_point(|s| s.0 <= t).max(1) - 1;
+                        let (a, z) = (log[k], log[(k + 1).min(log.len() - 1)]);
+                        let f = ((t - a.0) / (z.0 - a.0).max(1e-6)).clamp(0., 1.);
+                        out.push(kid(j, t, a.1.lerp(z.1, f), a.2.lerp(z.2, f), t / span));
+                    }
+                }
+                2 => if now >= span as f64 && now - span as f64 <= life { let (q, v) = self.fly(id, born, q, v, span, None, None); for j in 0..per { out.push(kid(j, span, q, v, 1.)) } },
+                _ => { let mut hit = vec![]; self.fly(id, born, q, v, age, None, Some(&mut hit)); for (n, h) in hit.iter().take(4).enumerate() { if now - h.0 as f64 <= life { for j in 0..per { out.push(kid(n * 1000 + j, h.0, h.1, Vec3::new(h.2.x, -h.2.y.abs(), h.2.z), h.0 / span)) } } } }
+            }
+            out
+        }).collect();
+        v.truncate(60_000);
+        v
+    }
+}
+pub(crate) fn emit(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
+    let mut out = Draws { add: p.i("blend") == 0, ..Default::default() };
+    let mut deep = vec![];
+    let main = System::new(p, cx, s);
+    if let Some(m) = &main { show(m, p, cx, s, org, &mut out, &mut deep) }
+    for g in p.group.groups().filter(|g| g.enabled && g.kind == "part.system") {
+        let q = Params { group: g, ..*p };
+        let Some(mut k) = System::new(&q, cx, s) else { continue };
+        let how = q.i("parent");
+        if how > 0 {
+            let Some(m) = &main else { continue };
+            k.births = Some(m.children(how, q.i("per").clamp(1, 500), k.sd ^ g.uid.wrapping_mul(0x9E37) ^ 0xC41D, k.life, q.f("child_vel") / 100.));
+            k.c_mix = q.f("child_col") / 100.;
+            if k.births.as_ref().is_some_and(|b| b.is_empty()) { continue }
+        }
+        show(&k, &q, cx, s, org, &mut out, &mut deep);
+    }
+    // Titik dari semua sistem diurutkan bersama supaya saling menutupi dengan benar.
+    if p.group.groups().any(|g| g.kind == "part.system") { deep.par_sort_by(|a: &(f32, Sprite), b| b.0.total_cmp(&a.0)) }
+    out.dots = deep.into_iter().map(|d| d.1).collect();
+    out
+}
+fn show(sy: &System, p: &Params, cx: &Ctx, s: f32, org: [i32; 2], out: &mut Draws, deep: &mut Vec<(f32, Sprite)>) {
+    let (first, last) = sy.count();
+    if last < first || (sy.births.is_none() && sy.rate <= 0.) { return }
+    let sprite = other(cx, p, "sprite", s.max(0.25));
+    let parts: Vec<Part> = (first..=last).into_par_iter().filter_map(|i| sy.sim(i, 0.)).collect();
+    let eye = Eye::new(cx, p.b("camera"), s, org);
+    let lut = |k: &str, on: bool| on.then(|| if let bm_core::Value::Curve(c) = p.get(k) { crate::fx::curve_lut(&c) } else { vec![1.; 2] });
     let (size, szr, sc, oc, op) = (p.f("size"), p.f("size_r") / 100., p.i("size_life"), p.i("op_life"), p.f("opacity") / 100.);
-    let (shape, add_, spin) = (p.i("shape"), out.add, p.f("spin").to_radians());
+    let (sl, ol) = (lut("size_curve", sc == 6), lut("op_curve", oc == 6));
+    let over_life = |ty: usize, l: &Option<Vec<f32>>, u: f32| if let Some(l) = l { let q = u.clamp(0., 1.) * (l.len() - 1) as f32; let i = (q as usize).min(l.len() - 2); lerp(l[i], l[i + 1], q - i as f32).max(0.) } else { curve(ty, u) };
+    let (shape, add_, spin) = (p.i("shape"), p.i("blend") == 0, p.f("spin").to_radians());
     let (trail, tw, sh, fog) = (p.f("trail"), p.f("trail_w") / 100., p.f("shutter") / 360. / cx.comp.fps.max(1.) as f32, p.f("fog"));
     struct Drawn { z: f32, xy: [f32; 2], r: f32, a: f32, rot: f32, c: [f32; 3], tail: Option<[f32; 2]> }
     let mut v: Vec<Drawn> = parts.par_iter().filter_map(|q| {
         let (xy, k, z) = eye.see(q.q)?;
-        let r0 = size * (1. - szr * rnd(q.id, 30) as f32) * curve(sc, q.u) * k * s * 0.5;
+        let r0 = size * (1. - szr * rnd(q.id, 30) as f32) * over_life(sc, &sl, q.u) * k * s * 0.5;
         let blur = eye.blur(z) * 0.5;
         let r = r0 + blur;
         // Luas yang membesar karena kabur diimbangi terang yang berkurang.
-        let a = op * curve(oc, q.u) * (r0 / r.max(1e-3)).powi(2).max(0.002) * if fog > 0. { (-(z - eye.f).max(0.) / fog).exp() } else { 1. };
+        let a = op * over_life(oc, &ol, q.u) * (r0 / r.max(1e-3)).powi(2).max(0.002) * if fog > 0. { (-(z - eye.f).max(0.) / fog).exp() } else { 1. };
         if r < 0.03 || a < 0.002 { return None }
         let mut tail = if sh > 0. || shape == 4 { eye.see(q.q - q.v * sh.max(0.02)).map(|e| e.0) } else { None };
         // Goresan searah laju, bukan berputar sendiri.
@@ -225,27 +415,27 @@ pub(crate) fn emit(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
         // Jejak: lintasan yang benar-benar dilalui, makin tua makin tipis.
         let n = ((trail * 24.).ceil() as i64).clamp(2, 40);
         let ln: Vec<_> = (first..=last).into_par_iter().flat_map_iter(|i| {
-            let pts: Vec<Option<(Part, [f32; 2], f32)>> = (0..=n).map(|j| sim(i, trail * j as f32 / n as f32).and_then(|q| eye.see(q.q).map(|e| (q, e.0, e.1)))).collect();
-            (0..n as usize).filter_map(move |j| { let (a, z) = (pts[j]?, pts[j + 1]?); let f = 1. - j as f32 / n as f32; let w = size * tw * a.2 * s * 0.5 * f * curve(sc, a.0.u).max(0.15); (w > 0.02).then_some((a.1, z.1, w, premul([a.0.col[0], a.0.col[1], a.0.col[2], 1.], op * curve(oc, a.0.u) * f))) }).collect::<Vec<_>>()
+            let pts: Vec<Option<(Part, [f32; 2], f32)>> = (0..=n).map(|j| sy.sim(i, trail * j as f32 / n as f32).and_then(|q| eye.see(q.q).map(|e| (q, e.0, e.1)))).collect();
+            (0..n as usize).filter_map(|j| { let (a, z) = (pts[j]?, pts[j + 1]?); let f = 1. - j as f32 / n as f32; let w = size * tw * a.2 * s * 0.5 * f * over_life(sc, &sl, a.0.u).max(0.15); (w > 0.02).then_some((a.1, z.1, w, premul([a.0.col[0], a.0.col[1], a.0.col[2], 1.], op * over_life(oc, &ol, a.0.u) * f))) }).collect::<Vec<_>>()
         }).collect();
-        out.lines = ln;
+        out.lines.extend(ln);
     }
     if let (Some(t), 6) = (&sprite, shape) {
         let tint = p.b("tint");
         out.tex.push((t.clone(), v.iter().map(|d| (d.xy, d.r, d.rot, d.a, tint.then_some(d.c))).collect()));
-        return out;
+        return;
     }
+    let mut dots = vec![];
     for d in &v {
         match d.tail {
             Some(t) if (t[0] - d.xy[0]).hypot(t[1] - d.xy[1]) > d.r * 0.7 => {
                 let l = (t[0] - d.xy[0]).hypot(t[1] - d.xy[1]);
                 out.lines.push((d.xy, t, d.r * 0.8, premul([d.c[0], d.c[1], d.c[2], 1.], d.a * (2. * d.r / (l + 2. * d.r)).max(0.08))));
             }
-            _ => out.dots.push(Sprite { x: d.xy[0], y: d.xy[1], r: d.r, c: [d.c[0], d.c[1], d.c[2], 1.], a: d.a, rot: d.rot, shape: match shape { 1..=3 => shape as _, 4 => 5, _ => 0 }, add: add_ }),
+            _ => dots.push((d.z, Sprite { x: d.xy[0], y: d.xy[1], r: d.r, c: [d.c[0], d.c[1], d.c[2], 1.], a: d.a, rot: d.rot, shape: match shape { 1..=3 => shape as _, 4 => 5, _ => 0 }, add: add_ })),
         }
     }
-    if shape == 5 { out.tex = smoke(&out.dots, sd); out.dots.clear() }
-    out
+    if shape == 5 { out.tex.extend(smoke(&dots.into_iter().map(|d| d.1).collect::<Vec<_>>(), sy.sd)) } else { deep.extend(dots) }
 }
 /// Gumpalan asap: titik lembut yang tepinya digerogoti derau.
 fn smoke(v: &[Sprite], sd: u64) -> Vec<(Arc<Buf>, Vec<Quad>)> {
@@ -328,40 +518,53 @@ fn retimer(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let d = cx.t - tin;
         if !moving { d * sp(cx.t) } else { let n = (d * cf).round().max(0.) as usize; let h = if n > 0 { d / n as f64 } else { 0. }; (0..n.min(200_000)).map(|i| sp(tin + (i as f64 + 0.5) * h) * h).sum() }
     };
+    let at = |k: f64| tin + (k / fps).clamp(0., (cx.layer.tout - tin - 0.5 / cf).max(0.)) + 1e-6;
     let get = |k: f64| {
-        let t = tin + (k / fps).clamp(0., (cx.layer.tout - tin - 0.5 / cf).max(0.)) + 1e-6;
+        let t = at(k);
         if matches!(cx.layer.kind, LayerKind::Shape | LayerKind::Text) { at_time(cx, t, b.scale).map(Arc::new) } else { cx.r.layer_content(cx.comp, cx.layer, t, b.scale, cx.depth + 1, Some(cx.index)) }
     };
-    // Matte dibaca pada waktu sumber yang sama dengan gambarnya. Hanya untuk gambar tanpa bagian tembus.
-    let guide = cx.comp.layer(p.n("matte") as u64).filter(|l| l.id != cx.layer.id);
+    // Matte dan gambar pelacak dibaca pada waktu sumber yang sama dengan gambarnya.
     let (by_luma, inv) = (p.i("matte_from") == 1, p.b("invert"));
-    let mask = |k: f64, like: &Buf| -> Option<Arc<Buf>> {
-        let t = tin + (k / fps).clamp(0., (cx.layer.tout - tin - 0.5 / cf).max(0.)) + 1e-6;
-        let m = cx.r.layer_content(cx.comp, guide?, t, like.scale, cx.depth + 1, None)?;
-        if !by_luma && !inv && (m.w, m.h, m.ox, m.oy) == (like.w, like.h, like.ox, like.oy) { return Some(m) }
+    let guide: Vec<_> = ["matte", "matte2", "matte3"].into_iter().filter_map(|k| cx.comp.layer(p.n(k) as u64)).filter(|l| l.id != cx.layer.id).collect();
+    let fit = |l: &bm_core::Layer, k: f64, like: &Buf, mask: bool| -> Option<Arc<Buf>> {
+        let m = cx.r.layer_content(cx.comp, l, at(k), like.scale, cx.depth + 1, None)?;
+        let same = (m.w, m.h, m.ox, m.oy) == (like.w, like.h, like.ox, like.oy);
+        if same && (!mask || !by_luma && !inv) { return Some(m) }
         let mut o = like.like();
         let (dx, dy) = (like.ox - m.ox, like.oy - m.oy);
-        o.map(|x, y, _| { let q = m.get(x as i32 + dx, y as i32 + dy); let v = if by_luma { luma(q) } else { q[3] }; let v = v.clamp(0., 1.); [0., 0., 0., if inv { 1. - v } else { v }] });
+        o.map(|x, y, _| { let q = m.get(x as i32 + dx, y as i32 + dy); if !mask { return q } let v = if by_luma { luma(q) } else { q[3] }; let v = v.clamp(0., 1.); [0., 0., 0., if inv { 1. - v } else { v }] });
         Some(Arc::new(o))
     };
+    let track = cx.comp.layer(p.n("track") as u64).filter(|l| l.id != cx.layer.id);
+    let sens = p.f("sens") / 100.;
+    // Titik pemandu: letaknya dibaca pada kedua frame sumber, jadi keyframe-nya mengikuti gambar asli.
+    let marks = |k: f64, like: &Buf| -> Vec<([f32; 2], [f32; 2])> { (1..=p.i("guides").min(8)).map(|i| { let g = |k: f64| like.to_px(Params { t: at(k), ..*p }.v2(&format!("g{i}"))); (g(k), g(k + 1.)) }).collect() };
+    let show = p.i("display");
     let one = |u: f64| -> Option<Buf> {
         let f = u * fps;
         let (a, k) = (f.floor(), (f - f.floor()) as f32);
+        let still = !(0.002..=0.998).contains(&k);
+        if show == 4 { let x = get(f.round())?; let m = guide.iter().filter_map(|l| fit(l, f.round(), &x, true)).collect::<Vec<_>>(); let w = x.w; let mut o = x.like(); o.map(|x, y, _| { let c: [f32; 3] = std::array::from_fn(|i| m.get(i).map_or(0., |m| m.px[y * w + x][3])); if m.len() < 2 { [c[0], c[0], c[0], 1.] } else { [c[0], c[1], c[2], 1.] } }); return Some(o) }
+        if show < 2 && p.i("interp") != 1 && p.i("interp") != 0 && still { return get(f.round()).map(|a| (*a).clone()) }
         match p.i("interp") {
-            0 => get((f + 1e-4).floor()).map(|a| (*a).clone()),
-            _ if !(0.002..=0.998).contains(&k) => get(f.round()).map(|a| (*a).clone()),
-            1 => { let (a, z) = (get(a)?, get(a + 1.)?); crate::retime::blend(&[(a, 1. - k), (z, k)]) }
+            0 if show < 2 => get((f + 1e-4).floor()).map(|a| (*a).clone()),
+            1 if show < 2 => { if still { return get(f.round()).map(|a| (*a).clone()) } let (a, z) = (get(a)?, get(a + 1.)?); crate::retime::blend(&[(a, 1. - k), (z, k)]) }
             _ => {
                 let (x, z) = (get(a)?, get(a + 1.)?);
-                match guide.and_then(|_| Some((mask(a, &x)?, mask(a + 1., &z)?))) {
-                    Some((mx, mz)) => Some(crate::retime::layered(&cx.r.cache.flows, [&x, &mx], [&z, &mz], k)),
-                    None => Some(crate::retime::between(&cx.r.cache.flows, &x, &z, k)),
-                }
+                let tr = track.and_then(|l| Some([fit(l, a, &x, false)?, fit(l, a + 1., &z, false)?]));
+                let op = crate::retime::Opt {
+                    mode: (p.i("quality") == 0) as u8 | ((p.i("prep") == 1) as u8) << 1, track: tr.as_ref().map(|t| [&t[0], &t[1]]), guides: marks(a, &x), reach: p.f("reach") * b.scale,
+                    limit: if sens >= 1. { 0. } else { sens * sens * 0.5 + 1e-4 }, forward: p.i("warp") == 1, smart: p.b("smart"),
+                };
+                if show >= 2 { return Some(crate::retime::inspect(&cx.r.cache.flows, &x, &z, &op, show == 3)) }
+                let m: Vec<[Arc<Buf>; 2]> = guide.iter().filter_map(|l| Some([fit(l, a, &x, true)?, fit(l, a + 1., &z, true)?])).collect();
+                Some(crate::retime::layered(&cx.r.cache.flows, &x, &z, &m, k, &op))
             }
         }
     };
+    if show == 1 { return b }
     let mb = p.f("blur") / 100.;
-    if mb <= 0. { return one(u).unwrap_or(b) }
+    if mb <= 0. || show > 0 { return one(u).unwrap_or(b) }
     // Blur gerak: rata-rata beberapa saat di dalam bukaan rana yang ikut dipercepat atau diperlambat.
     let sp = Params { t: cx.t, ..*p }.n("speed").abs().max(1.) / 100.;
     let n = 8;

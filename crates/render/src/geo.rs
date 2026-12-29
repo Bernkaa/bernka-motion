@@ -30,7 +30,7 @@ impl Build {
     }
 }
 fn model(prims: Vec<(Build, Mat)>, texs: Vec<Texture>) -> Option<Model> {
-    let mut m = Model { texs, raw: true, ..Default::default() };
+    let mut m = Model { texs: texs.into_iter().map(std::sync::Arc::new).collect(), raw: true, ..Default::default() };
     for (b, mt) in prims {
         if b.t.is_empty() { continue }
         m.prims.push(Prim { verts: b.v, tris: b.t, mat: m.mats.len() });
@@ -64,6 +64,24 @@ pub fn texture(b: &Buf, keep_alpha: bool) -> Texture {
         } }
     }
     let px = lv[0].2.iter().zip(&b.px).map(|(q, o)| { let k = 1. / q[3].max(1e-4); let f = |c: usize| (q[c] * k * 255.).clamp(0., 255.).round() as u8; [f(0), f(1), f(2), if keep_alpha { (o[3] * 255.).round() as u8 } else { 255 }] }).collect();
+    Texture::new(b.w, b.h, px)
+}
+/// Bahan dari panel objek adegan.
+pub fn material(p: &Params) -> Mat {
+    let a = (p.f("opacity") / 100.).clamp(0., 1.);
+    let mut m = Mat { color: color(p.c("color"), a), metal: p.f("metal") / 100., rough: p.f("rough") / 100., alpha: if a < 0.999 { 2 } else { 0 }, ..Default::default() };
+    m.emissive = (color(p.c("emit"), 1.) * (p.f("glow") / 100.)).truncate();
+    m
+}
+/// Peta ketinggian (terang gambar) menjadi peta normal.
+pub fn bumps(b: &Buf, k: f32) -> Texture {
+    let l = |x: i32, y: i32| crate::buf::luma(b.clamped(x, y));
+    let px = (0..b.w * b.h).map(|i| {
+        let (x, y) = ((i % b.w) as i32, (i / b.w) as i32);
+        let n = Vec3::new((l(x - 1, y) - l(x + 1, y)) * k * 6., (l(x, y + 1) - l(x, y - 1)) * k * 6., 1.).normalize();
+        let f = |v: f32| ((v * 0.5 + 0.5) * 255.).round() as u8;
+        [f(n.x), f(n.y), f(n.z), 255]
+    }).collect();
     Texture::new(b.w, b.h, px)
 }
 /// Bentuk dasar; pusatnya di tengah bidang layer.

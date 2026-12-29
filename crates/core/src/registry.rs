@@ -33,6 +33,10 @@ pub enum PKind {
     Pair(f64, f64, f64),
     /// Tombol milik plugin.
     Button,
+    /// Roda warna; 0,5 abu-abu berarti netral.
+    Wheel,
+    /// Gradasi berupa teks `posisi:rrggbb` dipisah spasi.
+    Gradient,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,73 +69,82 @@ pub struct GSpec {
     pub props: &'static [PSpec],
 }
 
-const fn n(key: &'static str, label: &'static str, d: f64, lo: f64, hi: f64) -> PSpec {
+pub(crate) const fn n(key: &'static str, label: &'static str, d: f64, lo: f64, hi: f64) -> PSpec {
     let r = hi - lo;
     let step = if r > 2000. { 1. } else if r > 150. { 0.5 } else if r > 15. { 0.1 } else { 0.01 };
     PSpec { key, label, kind: PKind::Num(lo, hi, step), def: Def::N(d) }
 }
-const fn pc(key: &'static str, label: &'static str, d: f64, lo: f64, hi: f64) -> PSpec {
+pub(crate) const fn pc(key: &'static str, label: &'static str, d: f64, lo: f64, hi: f64) -> PSpec {
     PSpec { key, label, kind: PKind::Percent(lo, hi), def: Def::N(d) }
 }
-const fn an(key: &'static str, label: &'static str, d: f64) -> PSpec {
+pub(crate) const fn an(key: &'static str, label: &'static str, d: f64) -> PSpec {
     PSpec { key, label, kind: PKind::Angle, def: Def::N(d) }
 }
-const fn ck(key: &'static str, label: &'static str, d: bool) -> PSpec {
+pub(crate) const fn ck(key: &'static str, label: &'static str, d: bool) -> PSpec {
     PSpec { key, label, kind: PKind::Check, def: Def::N(if d { 1. } else { 0. }) }
 }
-const fn ch(key: &'static str, label: &'static str, d: usize, o: &'static [&'static str]) -> PSpec {
+pub(crate) const fn ch(key: &'static str, label: &'static str, d: usize, o: &'static [&'static str]) -> PSpec {
     PSpec { key, label, kind: PKind::Choice(o), def: Def::N(d as f64) }
 }
-const fn co(key: &'static str, label: &'static str, r: f64, g: f64, b: f64) -> PSpec {
+pub(crate) const fn co(key: &'static str, label: &'static str, r: f64, g: f64, b: f64) -> PSpec {
     PSpec { key, label, kind: PKind::Color, def: Def::C(r, g, b) }
 }
-const fn pt(key: &'static str, label: &'static str, x: f64, y: f64) -> PSpec {
+pub(crate) const fn pt(key: &'static str, label: &'static str, x: f64, y: f64) -> PSpec {
     PSpec { key, label, kind: PKind::Point, def: Def::Rel(x, y) }
 }
-const fn xy(key: &'static str, label: &'static str, x: f64, y: f64) -> PSpec {
+pub(crate) const fn xy(key: &'static str, label: &'static str, x: f64, y: f64) -> PSpec {
     PSpec { key, label, kind: PKind::Point, def: Def::P2(x, y) }
 }
-const fn sz(key: &'static str, label: &'static str, x: f64, y: f64) -> PSpec {
+pub(crate) const fn sz(key: &'static str, label: &'static str, x: f64, y: f64) -> PSpec {
     PSpec { key, label, kind: PKind::Size, def: Def::P2(x, y) }
 }
-const fn p3(key: &'static str, label: &'static str, x: f64, y: f64, z: f64) -> PSpec {
+pub(crate) const fn p3(key: &'static str, label: &'static str, x: f64, y: f64, z: f64) -> PSpec {
     PSpec { key, label, kind: PKind::Point3, def: Def::P3(x, y, z) }
 }
-const fn ly(key: &'static str, label: &'static str) -> PSpec {
+pub(crate) const fn ly(key: &'static str, label: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Layer, def: Def::N(0.) }
 }
-const fn path(key: &'static str, label: &'static str) -> PSpec {
+pub(crate) const fn path(key: &'static str, label: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Path, def: Def::Path }
 }
-const fn dt(key: &'static str, label: &'static str) -> PSpec {
+pub(crate) const fn dt(key: &'static str, label: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Data, def: Def::Data }
 }
-const fn cv(key: &'static str, label: &'static str) -> PSpec {
+pub(crate) const fn cv(key: &'static str, label: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Curve, def: Def::Curve }
 }
-const fn tx(key: &'static str, label: &'static str, d: &'static str, font: bool) -> PSpec {
+pub(crate) const fn tx(key: &'static str, label: &'static str, d: &'static str, font: bool) -> PSpec {
     PSpec { key, label, kind: if font { PKind::Font } else { PKind::Text }, def: Def::T(d) }
 }
-const fn g(kind: &'static str, label: &'static str, cat: &'static str, props: &'static [PSpec]) -> GSpec {
+pub(crate) const fn wh(key: &'static str, label: &'static str) -> PSpec {
+    PSpec { key, label, kind: PKind::Wheel, def: Def::C(0.5, 0.5, 0.5) }
+}
+pub(crate) const fn gr(key: &'static str, label: &'static str, d: &'static str) -> PSpec {
+    PSpec { key, label, kind: PKind::Gradient, def: Def::T(d) }
+}
+pub(crate) const fn file(key: &'static str, label: &'static str, ext: &'static [&'static str]) -> PSpec {
+    PSpec { key, label, kind: PKind::File(ext), def: Def::T("") }
+}
+pub(crate) const fn g(kind: &'static str, label: &'static str, cat: &'static str, props: &'static [PSpec]) -> GSpec {
     GSpec { kind, label, cat, props }
 }
 
 const BIG: f64 = 1e6;
 const DIRS: &[&str] = &["Both", "Horizontal", "Vertical"];
 pub const BLUR: &str = "Blur & Sharpen";
-const COL: &str = "Color Correction";
-const STY: &str = "Stylize";
-const DIS: &str = "Distort";
-const GEN: &str = "Generate";
-const NOI: &str = "Noise & Grain";
-const KEY: &str = "Keying";
-const MAT: &str = "Matte";
-const CHA: &str = "Channel";
-const PER: &str = "Perspective";
-const TIM: &str = "Time";
-const TRA: &str = "Transition";
-const CTL: &str = "Expression Controls";
-const SIM: &str = "Simulation";
+pub const COL: &str = "Color Correction";
+pub const STY: &str = "Stylize";
+pub const DIS: &str = "Distort";
+pub const GEN: &str = "Generate";
+pub const NOI: &str = "Noise & Grain";
+pub const KEY: &str = "Keying";
+pub const MAT: &str = "Matte";
+pub const CHA: &str = "Channel";
+pub const PER: &str = "Perspective";
+pub const TIM: &str = "Time";
+pub const TRA: &str = "Transition";
+pub const CTL: &str = "Expression Controls";
+pub const SIM: &str = "Simulation";
 /// Efek yang mengubah benda 3D itu sendiri, bukan gambarnya.
 pub const D3: &str = "3D Objects";
 pub const AUD: &str = "Audio";
@@ -146,6 +159,16 @@ const SG_TR: &[PSpec] = &[
     pc("opacity", "Opacity", 100., 0., 100.),
 ];
 
+/// Parameter satu sistem partikel; sistem tambahan memakai daftar yang sama.
+const EMIT: &[PSpec] = &[
+    ch("emitter", "Emitter Type", 0, &["Point", "Box", "Sphere", "Ring", "Layer", "Lights", "Masks", "Layer Grid"]), ly("layer", "Emitter Layer"), pt("pos", "Position", 0.5, 0.5), n("z", "Position Z", 0., -20000., 20000.), p3("area", "Emitter Size", 400., 400., 400.), n("rate", "Particles per Second", 400., 0., 20000.), n("warm", "Pre Run (sec)", 0., 0., 60.), ch("dir", "Direction", 1, &["Uniform", "Directional", "Outwards"]), an("yaw", "Direction X", 0.), an("pitch", "Direction Z", 0.), n("spread", "Spread Angle", 60., 0., 360.), n("speed", "Velocity", 520., 0., 20000.), pc("speed_r", "Velocity Random", 40., 0., 100.), pc("inherit", "Velocity from Motion", 0., -200., 200.),
+    n("life", "Life (sec)", 2.5, 0.03, 60.), pc("life_r", "Life Random", 30., 0., 100.), ch("shape", "Particle Type", 0, &["Glow Sphere", "Sphere", "Square", "Star", "Streaklet", "Cloudlet", "Sprite Layer"]), ly("sprite", "Sprite Layer"), ck("tint", "Tint Sprite", false), n("size", "Size", 14., 0.1, 2000.), pc("size_r", "Size Random", 60., 0., 100.), pc("opacity", "Opacity", 100., 0., 100.), n("spin", "Rotation Speed", 0., -3600., 3600.), ch("color_mode", "Set Color", 0, &["Over Life", "Random", "From Emitter", "By Speed", "Gradient Over Life", "Random from Gradient"]), co("c1", "Birth Color", 1., 0.93, 0.7), co("c2", "Middle Color", 1., 0.5, 0.2), co("c3", "Death Color", 0.7, 0.1, 0.35),
+    ch("size_life", "Size over Life", 0, &["Constant", "Shrink", "Grow", "Bell", "Pop In and Out", "Fast Shrink", "Curve"]), cv("size_curve", "Size Curve"), ch("op_life", "Opacity over Life", 4, &["Constant", "Fade Out", "Fade In", "Bell", "Fade In and Out", "Fast Fade", "Curve"]), cv("op_curve", "Opacity Curve"), gr("grad", "Color Gradient", "0:fff4c8 0.35:ff9a3c 0.7:e0304a 1:3a1a6a"),
+    n("gravity", "Gravity", 200., -10000., 10000.), n("drag", "Air Resistance", 0.4, 0., 20.), p3("wind", "Wind", 0., 0., 0.), n("turb", "Turbulence", 140., 0., 10000.), n("turb_size", "Turbulence Scale", 260., 1., 10000.), n("turb_speed", "Turbulence Evolution", 0.4, 0., 20.), ck("floor", "Bounce on Floor", false), n("floor_y", "Floor Position", 900., -10000., 10000.), pc("bounce", "Bounciness", 50., 0., 100.),
+    ck("field", "Use Force Field", false), p3("f_pos", "Field Position", 960., 540., 0.), n("f_radius", "Field Radius", 400., 1., 20000.), n("f_force", "Push (+) / Pull (-)", 0., -20000., 20000.), n("f_swirl", "Swirl", 0., -20000., 20000.), ck("f_hard", "Solid Sphere", false),
+    n("trail", "Trail Length (sec)", 0., 0., 10.), pc("trail_w", "Trail Thickness", 40., 1., 200.), n("shutter", "Motion Blur Angle", 180., 0., 720.), ck("camera", "Use Composition Camera", true), n("fog", "Distance Fade (0 = off)", 0., 0., 100000.), ch("blend", "Transfer Mode", 0, &["Add", "Normal"]), n("seed", "Random Seed", 0., 0., 1000.), ck("over", "Composite On Original", true),
+    ch("parent", "Emit From", 0, &["Own Emitter", "Along Parent Path", "At Parent Death", "At Parent Bounce"]), n("per", "Particles per Parent", 20., 1., 500.), pc("child_vel", "Velocity from Parent", 20., -200., 200.), pc("child_col", "Color from Parent", 0., 0., 100.),
+];
 pub static GROUPS: &[GSpec] = &[
     g("root", "Layer", "", &[]),
     g("masks", "Masks", "", &[]),
@@ -491,7 +514,7 @@ pub static GROUPS: &[GSpec] = &[
         n("whites", "Whites", 0., -100., 100.), n("blacks", "Blacks", 0., -100., 100.),
         pc("sat", "Saturation", 0., -100., 100.), pc("vibrance", "Vibrance", 0., -100., 100.),
         pc("faded", "Faded Film", 0., 0., 100.), pc("sharpen", "Sharpen", 0., 0., 100.), pc("vignette", "Vignette", 0., -100., 100.),
-        co("w_shadow", "Shadow Wheel", 0.5, 0.5, 0.5), co("w_mid", "Midtone Wheel", 0.5, 0.5, 0.5), co("w_high", "Highlight Wheel", 0.5, 0.5, 0.5),
+        wh("w_shadow", "Shadow Wheel"), wh("w_mid", "Midtone Wheel"), wh("w_high", "Highlight Wheel"),
         cv("rgb", "RGB Curve"), cv("r", "Red Curve"), cv("g", "Green Curve"), cv("b", "Blue Curve"),
         an("key", "HSL Key Hue", 0.), n("range", "HSL Range (degrees)", 40., 1., 180.), an("k_hue", "HSL Hue Shift", 0.), pc("k_sat", "HSL Saturation", 0., -100., 200.), pc("k_light", "HSL Lightness", 0., -100., 100.),
         PSpec { key: "file", label: "Creative Look (LUT)", kind: PKind::File(&["cube"]), def: Def::T("") }, pc("lut", "Look Intensity", 100., 0., 100.),
@@ -556,7 +579,17 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.quadmosaic", "Recursive Mosaic", STY, &[n("max", "Largest Block", 160., 4., 2000.), n("min", "Smallest Block", 8., 2., 500.), pc("detail", "Detail", 60., 0., 100.), n("gap", "Gap", 1., 0., 50.), co("gap_color", "Gap Color", 0.05, 0.05, 0.07), ck("round", "Round Blocks", false)]),
     g("fx.contour", "Contour Lines", STY, &[n("count", "Levels", 10., 1., 100.), n("width", "Line Width", 1.5, 0.2, 50.), n("smooth", "Smoothing", 4., 0., 100.), an("phase", "Phase", 0.), ch("mode", "Style", 0, &["Lines on Color", "Lines over Original", "Original Color Lines"]), co("color", "Line Color", 0.4, 0.95, 0.8), co("back", "Background Color", 0.04, 0.05, 0.09)]),
     g("fx.blockglitch", "Block Glitch", STY, &[pc("amount", "Amount", 50., 0., 100.), n("w", "Block Width", 120., 4., 2000.), n("h", "Block Height", 28., 2., 2000.), n("offset", "Displacement", 90., 0., 2000.), pc("smear", "Smear", 35., 0., 100.), n("split", "RGB Split", 14., 0., 300.), n("speed", "Changes per Second", 12., 0., 60.), n("seed", "Random Seed", 0., 0., 1000.)]),
-    g("fx.twitch", "Twitch", STY, &[pc("amount", "Amount", 100., 0., 200.), n("speed", "Twitches per Second", 6., 0.1, 60.), pc("chance", "Probability", 70., 0., 100.), n("decay", "Decay", 0.8, 0.05, 1.), n("slide", "Slide", 60., 0., 2000.), pc("zoom", "Scale", 20., 0., 400.), an("rotate", "Rotation", 4.), n("blur", "Blur", 12., 0., 300.), pc("light", "Light", 60., 0., 200.), n("split", "RGB Split", 14., 0., 300.), pc("tint", "Color", 0., 0., 100.), n("slip", "Time Slip (sec)", 0., 0., 10.), ch("axis", "Slide Direction", 0, &["Any", "Horizontal", "Vertical"]), ch("trigger", "Trigger", 0, &["Automatic", "Composition Markers"]), n("seed", "Random Seed", 0., 0., 1000.)]),
+    g("fx.twitch", "Twitch", STY, &[
+        pc("amount", "Amount", 100., 0., 200.), n("speed", "Twitches per Second", 6., 0.1, 60.), pc("chance", "Probability", 70., 0., 100.), ch("trigger", "Trigger", 0, &["Speed", "Composition Markers"]),
+        n("attack", "Ease In", 0., 0., 1.), n("decay", "Ease Out", 0.8, 0.05, 1.), ch("border", "Border", 0, &["Transparent", "Repeat Edges", "Mirror Edges", "Wrap Around"]), n("seed", "Random Seed", 0., 0., 1000.),
+        ck("on_blur", "Blur", true), ck("on_color", "Color", true), ck("on_light", "Light", true), ck("on_scale", "Scale", true), ck("on_slide", "Slide", true), ck("on_time", "Time", true),
+        pc("speed_blur", "Blur Speed", 100., 1., 1000.), n("blur", "Blur Amount", 12., 0., 300.), ch("blur_dir", "Blur Direction", 0, &["Horizontal", "Vertical", "Both"]), ch("blur_mode", "Transfer Mode", 0, &["Normal", "Add", "Screen", "Lighten"]), pc("blur_op", "Blur Opacity", 100., 0., 100.), n("seed_blur", "Blur Seed", 0., 0., 1000.),
+        pc("speed_color", "Color Speed", 100., 1., 1000.), pc("tint", "Color Amount", 0., 0., 100.), ch("color_mode", "Colorize", 0, &["Random Colors", "Use Color"]), co("tint_color", "Color", 1., 0.2, 0.3), n("seed_color", "Color Seed", 0., 0., 1000.),
+        pc("speed_light", "Light Speed", 100., 1., 1000.), pc("light", "Light Amount", 60., 0., 200.), ch("light_dir", "Light Behavior", 0, &["Brighter and Darker", "Brighter Only", "Darker Only"]), n("seed_light", "Light Seed", 0., 0., 1000.),
+        pc("speed_scale", "Scale Speed", 100., 1., 1000.), pc("zoom", "Scale Amount", 20., 0., 400.), an("rotate", "Rotation Amount", 4.), pc("anchor", "Random Anchor", 0., 0., 100.), ch("zoom_dir", "Scale Behavior", 0, &["Scale Up", "Scale Down", "Both"]), pc("mb_scale", "Scale Motion Blur", 0., 0., 400.), n("seed_scale", "Scale Seed", 0., 0., 1000.),
+        pc("speed_slide", "Slide Speed", 100., 1., 1000.), n("slide", "Slide Amount", 60., 0., 2000.), ch("axis", "Slide Axis", 0, &["Both", "Horizontal", "Vertical"]), pc("tend_x", "Tendency X", 0., -100., 100.), pc("tend_y", "Tendency Y", 0., -100., 100.), pc("mb_slide", "Slide Motion Blur", 0., 0., 400.), n("split", "RGB Split", 14., 0., 300.), n("seed_slide", "Slide Seed", 0., 0., 1000.),
+        pc("speed_time", "Time Speed", 100., 1., 1000.), n("slip", "Time Offset (sec)", 0., 0., 10.), ch("time_dir", "Time Direction", 0, &["Both", "Forward", "Backward"]), n("seed_time", "Time Seed", 0., 0., 1000.),
+    ]),
     g("fx.film", "Film Look", COL, &[ch("look", "Look", 1, &["Warm Print", "Teal & Orange", "Faded Memory", "Bleach Bypass", "Cool Night", "Neon Street", "Silver Mono", "Blockbuster", "Thriller", "Desert", "Arctic", "Romance", "Horror", "Sixties", "Eighties", "Battlefield", "Sunrise", "Green Terminal", "Autumn", "Deep Ocean", "Cross Process", "Clean Commercial", "Sepia Print", "Hard Mono"]), pc("strength", "Strength", 80., 0., 100.), n("exposure", "Exposure (stops)", 0., -5., 5.), pc("contrast", "Contrast", 0., -100., 200.), pc("saturation", "Saturation", 0., -100., 200.), pc("diffusion", "Diffusion", 0., 0., 100.), pc("streak", "Anamorphic Streak", 0., 0., 100.), pc("leak", "Light Leak", 0., 0., 100.), pc("edge", "Edge Softness", 0., 0., 100.), pc("chroma", "Chromatic Aberration", 0., 0., 100.), pc("halation", "Halation", 30., 0., 100.), pc("grain", "Grain", 25., 0., 100.), n("grain_size", "Grain Size", 1.6, 0.5, 20.), pc("vignette", "Vignette", 25., 0., 100.)]),
     g("fx.clarity", "Clarity & Dehaze", COL, &[pc("clarity", "Clarity", 40., -100., 200.), pc("texture", "Texture", 20., -100., 200.), pc("dehaze", "Dehaze", 0., -100., 100.), n("radius", "Radius", 30., 1., 500.)]),
     g("fx.lumacolor", "Luminance Color", COL, &[co("color", "Color", 1., 0.35, 0.1), pc("vibrance", "Vibrance", 60., 0., 100.), n("gamma", "Gamma", 1., 0.1, 5.), pc("amount", "Amount", 100., 0., 100.)]),
@@ -583,34 +616,24 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.motiontrans", "Motion Transition", TRA, &[pc("done", "Transition Completion", 0., 0., 100.), ch("type", "Type", 0, &["Zoom In", "Zoom Out", "Whip Left", "Whip Right", "Whip Up", "Whip Down", "Spin"]), pc("strength", "Strength", 100., 0., 300.)]),
     g("fx.softshadow", "Soft Shadow", PER, &[an("angle", "Direction", 135.), n("length", "Length", 180., 0., 3000.), pc("soft", "Softness", 60., 0., 100.), pc("opacity", "Opacity", 75., 0., 100.), co("color", "Color", 0., 0., 0.02)]),
     // --- Efek unggulan ---
-    g("fx.emitter", "Particle Studio", SIM, &[
-        ch("emitter", "Emitter Type", 0, &["Point", "Box", "Sphere", "Ring", "Layer"]), ly("layer", "Emitter Layer"),
-        pt("pos", "Position", 0.5, 0.5), n("z", "Position Z", 0., -20000., 20000.), p3("area", "Emitter Size", 400., 400., 400.),
-        n("rate", "Particles per Second", 400., 0., 20000.), n("life", "Life (sec)", 2.5, 0.03, 60.), pc("life_r", "Life Random", 30., 0., 100.), n("warm", "Pre Run (sec)", 0., 0., 60.),
-        ch("dir", "Direction", 1, &["Uniform", "Directional", "Outwards"]), an("yaw", "Direction X", 0.), an("pitch", "Direction Z", 0.), n("spread", "Spread Angle", 60., 0., 360.),
-        n("speed", "Velocity", 520., 0., 20000.), pc("speed_r", "Velocity Random", 40., 0., 100.), pc("inherit", "Velocity from Motion", 0., -200., 200.),
-        n("gravity", "Gravity", 200., -10000., 10000.), n("drag", "Air Resistance", 0.4, 0., 20.), p3("wind", "Wind", 0., 0., 0.),
-        n("turb", "Turbulence", 140., 0., 10000.), n("turb_size", "Turbulence Scale", 260., 1., 10000.), n("turb_speed", "Turbulence Evolution", 0.4, 0., 20.),
-        ck("floor", "Bounce on Floor", false), n("floor_y", "Floor Position", 900., -10000., 10000.), pc("bounce", "Bounciness", 50., 0., 100.),
-        ch("shape", "Particle Type", 0, &["Glow Sphere", "Sphere", "Square", "Star", "Streaklet", "Cloudlet", "Sprite Layer"]), ly("sprite", "Sprite Layer"), ck("tint", "Tint Sprite", false),
-        n("size", "Size", 14., 0.1, 2000.), pc("size_r", "Size Random", 60., 0., 100.), ch("size_life", "Size over Life", 0, &["Constant", "Shrink", "Grow", "Bell", "Pop In and Out", "Fast Shrink"]),
-        pc("opacity", "Opacity", 100., 0., 100.), ch("op_life", "Opacity over Life", 4, &["Constant", "Fade Out", "Fade In", "Bell", "Fade In and Out", "Fast Fade"]), n("spin", "Rotation Speed", 0., -3600., 3600.),
-        ch("color_mode", "Set Color", 0, &["Over Life", "Random", "From Emitter", "By Speed"]), co("c1", "Birth Color", 1., 0.93, 0.7), co("c2", "Middle Color", 1., 0.5, 0.2), co("c3", "Death Color", 0.7, 0.1, 0.35),
-        n("trail", "Trail Length (sec)", 0., 0., 10.), pc("trail_w", "Trail Thickness", 40., 1., 200.), n("shutter", "Motion Blur Angle", 180., 0., 720.),
-        ck("camera", "Use Composition Camera", true), n("fog", "Distance Fade (0 = off)", 0., 0., 100000.),
-        ch("blend", "Transfer Mode", 0, &["Add", "Normal"]), n("seed", "Random Seed", 0., 0., 1000.), ck("over", "Composite On Original", true),
-    ]),
+    g("fx.emitter", "Particle Studio", SIM, EMIT),
+    g("part.system", "Particle System", "Particles", EMIT),
     g("fx.flares", "Flare Studio", GEN, &[
         ch("style", "Flare Preset", 0, &["Warm Sun", "Blue Anamorphic", "Cinema Star", "Cool Cross", "Golden Haze", "White Cross", "Prism", "Soft Glow", "Green Vertical", "Rose Star"]),
-        ch("source", "Source", 0, &["2D Point", "3D Lights"]), pt("center", "Position", 0.3, 0.32), pc("bright", "Brightness", 100., 0., 500.), pc("scale", "Scale", 100., 5., 500.), an("angle", "Rotation", 0.), co("color", "Tint", 1., 1., 1.),
+        ch("source", "Source Type", 0, &["2D Point", "3D Lights", "Bright Spots", "Masks"]), pt("center", "Position", 0.3, 0.32), pt("cpos", "Center Position", 0.5, 0.5), pc("spot_level", "Bright Spot Threshold", 90., 0., 100.), n("spots", "Maximum Spots", 4., 1., 24.),
+        n("extra", "Additional Positions", 0., 0., 4.), pt("p2", "Position 2", 0.7, 0.3), pc("b2", "Brightness 2", 100., 0., 500.), pt("p3", "Position 3", 0.5, 0.7), pc("b3", "Brightness 3", 100., 0., 500.), pt("p4", "Position 4", 0.2, 0.7), pc("b4", "Brightness 4", 100., 0., 500.), pt("p5", "Position 5", 0.85, 0.75), pc("b5", "Brightness 5", 100., 0., 500.),
+        pc("bright", "Brightness", 100., 0., 500.), pc("scale", "Scale", 100., 5., 500.), an("angle", "Rotation", 0.), co("color", "Tint", 1., 1., 1.),
         pc("glow", "Glow", 100., 0., 300.), pc("streak", "Streaks", 100., 0., 300.), pc("rays", "Rays", 100., 0., 300.), pc("ring", "Halo Ring", 100., 0., 300.), pc("ghosts", "Ghosts", 100., 0., 300.), n("blades", "Iris Sides (0 = preset)", 0., 0., 12.),
-        pc("chroma", "Chromatic Spread", 100., 0., 300.), pc("dirt", "Lens Dirt", 0., 0., 200.), pc("flicker", "Flicker", 0., 0., 100.), n("speed", "Flicker Speed", 1., 0., 20.), pc("edge", "Edge Boost", 20., 0., 200.),
+        pc("chroma", "Chromatic Spread", 100., 0., 300.), pc("dirt", "Lens Dirt", 0., 0., 200.), pc("flicker", "Flicker", 0., 0., 100.), n("speed", "Flicker Speed", 1., 0., 20.), pc("edge", "Edge Brightness Boost", 20., -100., 400.), pc("edge_scale", "Edge Scale Boost", 0., -100., 400.), pc("mid", "Center Brightness Boost", 0., -100., 400.), pc("mid_scale", "Center Scale Boost", 0., -100., 400.),
         ly("mask", "Obscuration Layer"), ck("only", "Flare Only", false), n("seed", "Random Seed", 0., 0., 1000.),
     ]),
     g("fx.retimer", "Motion Retime", TIM, &[
         ch("mode", "Time Remap Mode", 0, &["Speed", "Frame Number"]), pc("speed", "Speed", 50., 0., 1000.), n("frame", "Frame Number", 0., 0., 1000000.), n("source", "Input Frame Rate (0 = composition)", 0., 0., 240.),
         ch("interp", "Frame Interpolation", 2, &["Nearest", "Blend", "Motion Weighted Warp"]), pc("blur", "Motion Blur", 0., 0., 400.),
-        ly("matte", "Foreground Matte Layer"), ch("matte_from", "Matte Uses", 0, &["Alpha", "Luma"]), ck("invert", "Invert Matte", false),
+        ch("display", "Display", 0, &["Retimed Output", "Source", "Motion Vectors", "Confidence", "Foreground Matte"]),
+        ch("quality", "Motion Vectors", 1, &["Fast", "Best"]), ch("prep", "Image Prep", 0, &["None", "Contrast/Edge Enhance"]), pc("sens", "Motion Sensitivity", 100., 0., 100.), ch("warp", "Warping", 0, &["Inverse", "Forward"]), ck("smart", "Smart Blend at Cuts", true), ly("track", "Alternate Motion Source"),
+        ly("matte", "Foreground 1 Matte"), ch("matte_from", "Matte Uses", 0, &["Alpha", "Luma"]), ck("invert", "Invert Matte", false), ly("matte2", "Foreground 2 Matte"), ly("matte3", "Foreground 3 Matte"),
+        n("guides", "Tracking Points Used", 0., 0., 8.), n("reach", "Guide Radius", 120., 5., 5000.), pt("g1", "Point 1", 0.3, 0.3), pt("g2", "Point 2", 0.5, 0.3), pt("g3", "Point 3", 0.7, 0.3), pt("g4", "Point 4", 0.3, 0.5), pt("g5", "Point 5", 0.7, 0.5), pt("g6", "Point 6", 0.3, 0.7), pt("g7", "Point 7", 0.5, 0.7), pt("g8", "Point 8", 0.7, 0.7),
     ]),
     g("fx.starglow", "Star Glow", STY, &[
         n("points", "Points", 8., 2., 16.), n("length", "Streak Length", 160., 1., 2000.), n("intensity", "Intensity", 1., 0., 20.), pc("threshold", "Threshold", 88., 0., 100.), an("angle", "Rotation", 0.),
@@ -643,15 +666,20 @@ pub static GROUPS: &[GSpec] = &[
     ]),
     g("fx.environ", "3D Environment", D3, &[ly("layer", "Panorama Layer"), pc("intensity", "Intensity", 100., 0., 1000.), an("rotate", "Rotation", 0.), pc("blur", "Blur", 0., 0., 100.)]),
     // --- Elemen Flare Studio ---
-    g("flare.glow", "Glow", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), pc("scale", "Size", 100., 1., 1000.), co("c1", "Inner Color", 1., 0.85, 0.6), co("c2", "Outer Color", 1., 0.55, 0.3)]),
-    g("flare.streak", "Streak", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), n("count", "Count", 1., 1., 24.), pc("length", "Length", 120., 1., 1000.), n("width", "Thickness", 4., 0.2, 200.), an("angle", "Angle", 0.), co("c1", "Color", 0.2, 0.45, 1.)]),
-    g("flare.rays", "Rays", "Flare", &[pc("bright", "Brightness", 60., 0., 1000.), n("count", "Density", 90., 4., 500.), pc("length", "Length", 100., 5., 1000.), co("c1", "Inner Color", 1., 0.85, 0.6), co("c2", "Outer Color", 1., 0.55, 0.3)]),
-    g("flare.spark", "Spikes", "Flare", &[pc("bright", "Brightness", 80., 0., 1000.), n("count", "Count", 14., 1., 60.), pc("length", "Length", 60., 1., 1000.), pc("random", "Length Random", 70., 0., 100.), n("width", "Thickness", 3., 0.2, 200.), an("angle", "Angle", 0.), co("c1", "Color", 1., 0.9, 0.8), n("seed", "Random Seed", 0., 0., 1000.)]),
-    g("flare.ring", "Halo Ring", "Flare", &[pc("bright", "Brightness", 40., 0., 1000.), pc("radius", "Radius", 100., 1., 1000.), pc("width", "Thickness", 100., 5., 2000.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color", 1., 1., 1.)]),
-    g("flare.hoop", "Rainbow Hoop", "Flare", &[pc("bright", "Brightness", 60., 0., 1000.), pc("distance", "Distance from Light", 200., -300., 500.), pc("radius", "Radius", 100., 1., 1000.), pc("width", "Thickness", 100., 5., 2000.), an("arc", "Arc", 140.), pc("chroma", "Chromatic Spread", 300., 0., 2000.), co("c1", "Color", 1., 1., 1.)]),
-    g("flare.ghosts", "Iris Chain", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), n("count", "Count", 10., 1., 60.), pc("scale", "Size", 100., 1., 1000.), pc("spread", "Spread", 100., 5., 500.), n("blades", "Iris Sides (0 = round)", 6., 0., 12.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color 1", 0.4, 0.75, 1.), co("c2", "Color 2", 1., 0.6, 0.35), n("seed", "Random Seed", 0., 0., 1000.)]),
-    g("flare.iris", "Single Iris", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), pc("distance", "Distance from Light", 160., -300., 500.), pc("scale", "Size", 100., 1., 1000.), n("blades", "Iris Sides (0 = round)", 6., 0., 12.), an("angle", "Rotation", 20.), pc("hollow", "Hollow", 40., 0., 100.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color", 0.4, 0.75, 1.)]),
-    g("flare.image", "Image", "Flare", &[ly("layer", "Image Layer"), pc("bright", "Brightness", 100., 0., 1000.), pc("distance", "Distance from Light", 0., -300., 500.), pc("scale", "Size", 100., 1., 1000.), an("angle", "Rotation", 0.), ck("aim", "Aim at Light", false), co("c1", "Tint", 1., 1., 1.)]),
+    g("flare.glow", "Glow", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), pc("scale", "Size", 100., 1., 1000.), co("c1", "Inner Color", 1., 0.85, 0.6), co("c2", "Outer Color", 1., 0.55, 0.3), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.streak", "Streak", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), n("count", "Count", 1., 1., 24.), pc("length", "Length", 120., 1., 1000.), n("width", "Thickness", 4., 0.2, 200.), an("angle", "Angle", 0.), co("c1", "Color", 0.2, 0.45, 1.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.rays", "Rays", "Flare", &[pc("bright", "Brightness", 60., 0., 1000.), n("count", "Density", 90., 4., 500.), pc("length", "Length", 100., 5., 1000.), co("c1", "Inner Color", 1., 0.85, 0.6), co("c2", "Outer Color", 1., 0.55, 0.3), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.spark", "Spikes", "Flare", &[pc("bright", "Brightness", 80., 0., 1000.), n("count", "Count", 14., 1., 60.), pc("length", "Length", 60., 1., 1000.), pc("random", "Length Random", 70., 0., 100.), n("width", "Thickness", 3., 0.2, 200.), an("angle", "Angle", 0.), co("c1", "Color", 1., 0.9, 0.8), n("seed", "Random Seed", 0., 0., 1000.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.ring", "Halo Ring", "Flare", &[pc("bright", "Brightness", 40., 0., 1000.), pc("radius", "Radius", 100., 1., 1000.), pc("width", "Thickness", 100., 5., 2000.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color", 1., 1., 1.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.hoop", "Rainbow Hoop", "Flare", &[pc("bright", "Brightness", 60., 0., 1000.), pc("distance", "Distance from Light", 200., -300., 500.), pc("radius", "Radius", 100., 1., 1000.), pc("width", "Thickness", 100., 5., 2000.), an("arc", "Arc", 140.), pc("chroma", "Chromatic Spread", 300., 0., 2000.), co("c1", "Color", 1., 1., 1.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.ghosts", "Iris Chain", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), n("count", "Count", 10., 1., 60.), pc("scale", "Size", 100., 1., 1000.), pc("spread", "Spread", 100., 5., 500.), n("blades", "Iris Sides (0 = round)", 6., 0., 12.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color 1", 0.4, 0.75, 1.), co("c2", "Color 2", 1., 0.6, 0.35), n("seed", "Random Seed", 0., 0., 1000.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.iris", "Single Iris", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), pc("distance", "Distance from Light", 160., -300., 500.), pc("scale", "Size", 100., 1., 1000.), n("blades", "Iris Sides (0 = round)", 6., 0., 12.), an("angle", "Rotation", 20.), pc("hollow", "Hollow", 40., 0., 100.), pc("chroma", "Chromatic Spread", 50., 0., 500.), co("c1", "Color", 0.4, 0.75, 1.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.image", "Image", "Flare", &[ly("layer", "Image Layer"), pc("bright", "Brightness", 100., 0., 1000.), pc("distance", "Distance from Light", 0., -300., 500.), pc("scale", "Size", 100., 1., 1000.), an("angle", "Rotation", 0.), ck("aim", "Aim at Light", false), co("c1", "Tint", 1., 1., 1.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.glint", "Glint", "Flare", &[pc("bright", "Brightness", 90., 0., 1000.), n("count", "Points", 6., 2., 60.), pc("length", "Length", 45., 1., 1000.), pc("random", "Length Random", 25., 0., 100.), n("width", "Thickness", 5., 0.2, 200.), an("angle", "Angle", 0.), pc("pulse", "Shimmer", 30., 0., 100.), co("c1", "Color", 1., 0.95, 0.85), n("seed", "Random Seed", 0., 0., 1000.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.spikes", "Spike Ball", "Flare", &[pc("bright", "Brightness", 70., 0., 1000.), n("count", "Complexity", 140., 8., 600.), pc("length", "Length", 45., 1., 1000.), pc("sharp", "Sharpness", 60., 0., 100.), co("c1", "Inner Color", 1., 0.95, 0.9), co("c2", "Outer Color", 0.6, 0.75, 1.), n("seed", "Random Seed", 0., 0., 1000.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.shimmer", "Shimmer", "Flare", &[pc("bright", "Brightness", 60., 0., 1000.), n("count", "Complexity", 24., 2., 200.), pc("length", "Length", 80., 1., 1000.), pc("speed", "Shimmer Speed", 100., 0., 1000.), co("c1", "Color", 1., 0.8, 0.6), n("seed", "Random Seed", 0., 0., 1000.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.caustic", "Caustic", "Flare", &[pc("bright", "Brightness", 90., 0., 1000.), pc("distance", "Distance from Light", 150., -300., 500.), pc("scale", "Size", 100., 1., 1000.), pc("arc", "Crescent", 60., 5., 100.), pc("chroma", "Chromatic Spread", 60., 0., 500.), co("c1", "Color", 1., 0.75, 0.45), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
+    g("flare.orbs", "Lens Orbs", "Flare", &[pc("bright", "Brightness", 100., 0., 1000.), n("count", "Count", 40., 1., 200.), pc("scale", "Size", 100., 1., 1000.), pc("random", "Size Random", 70., 0., 100.), pc("reach", "Light Reach", 60., 1., 500.), n("blades", "Iris Sides (0 = round)", 0., 0., 12.), co("c1", "Color 1", 1., 0.85, 0.65), co("c2", "Color 2", 0.6, 0.8, 1.), n("seed", "Random Seed", 0., 0., 1000.), ch("when", "Dynamic Trigger", 0, &["Off", "Near Edge", "Near Center", "Only Near Edge", "Only Near Center"]), pc("boost", "Trigger Amount", 100., 0., 1000.)]),
     g("fx.stack", "Effect Stack", STY, &[pc("mix", "Strength", 100., 0., 100.)]),
     g("fx.ao", "3D Ambient Occlusion", D3, &[pc("amount", "Amount", 100., 0., 200.), n("radius", "Radius", 160., 1., 10000.), n("samples", "Samples", 12., 4., 64.)]),
     g("fx.part", "3D Part Transform", D3, &[n("part", "Part Number", 1., 1., 10000.), p3("position", "Position", 0., 0., 0.), an("rotation_x", "X Rotation", 0.), an("rotation_y", "Y Rotation", 0.), an("rotation_z", "Z Rotation", 0.), pc("scale", "Scale", 100., 0., 10000.), p3("pivot", "Pivot Offset", 0., 0., 0.), ck("hide", "Hide Part", false)]),
@@ -766,9 +794,13 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.layerctl", "Layer Control", CTL, &[ly("layer", "Layer")]),
 ];
 
+/// Seluruh grup bawaan.
+pub fn all() -> impl Iterator<Item = &'static GSpec> {
+    GROUPS.iter().chain(crate::extra::MORE)
+}
 fn index() -> &'static HashMap<&'static str, &'static GSpec> {
     static M: OnceLock<HashMap<&'static str, &'static GSpec>> = OnceLock::new();
-    M.get_or_init(|| GROUPS.iter().map(|g| (g.kind, g)).collect())
+    M.get_or_init(|| all().map(|g| (g.kind, g)).collect())
 }
 /// Efek dari plugin yang ditemukan saat aplikasi berjalan.
 static PLUGINS: RwLock<Vec<&'static GSpec>> = RwLock::new(vec![]);
@@ -803,7 +835,7 @@ pub fn prop_spec(kind: &str, key: &str) -> Option<&'static PSpec> {
 /// Semua efek yang tersedia.
 pub fn effects() -> impl Iterator<Item = &'static GSpec> {
     let p = PLUGINS.read().unwrap().clone();
-    GROUPS.iter().filter(|g| g.kind.starts_with("fx.")).chain(p)
+    all().filter(|g| g.kind.starts_with("fx.")).chain(p)
 }
 
 /// Kata lain yang biasa dipakai orang untuk mencari efek ini.
@@ -921,8 +953,8 @@ mod tests {
     use super::*;
     #[test]
     fn kinds_and_keys_are_unique() {
-        assert_eq!(index().len(), GROUPS.len());
-        for g in GROUPS {
+        assert_eq!(index().len(), all().count());
+        for g in all() {
             let mut k: Vec<_> = g.props.iter().map(|p| p.key).collect();
             k.sort();
             k.dedup();
