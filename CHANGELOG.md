@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 0.9.1 (29 Desember 2026)
+Perbaikan GPU di Windows, ditemukan lewat uji pertama di DirectX 12.
+- Aplikasi tidak lagi bermasalah bila kartu grafis terputus di tengah render; pekerjaan dilanjutkan CPU
+- Efek Curves dan kunci warna (`fx.chroma`) kini berjalan di DirectX 12; sebelumnya mematikan GPU sampai aplikasi dibuka lagi
+- Pratinjau dan ekspor yang berjalan bersamaan tidak lagi memutus kartu grafis
+
 ## 0.9.0 (29 Desember 2026)
 Fokus: ruang 3D.
 - **Model 3D**: impor `.glb` dan `.gltf` dengan tekstur, bahan PBR, transparansi, dan animasi tulang. Tanpa cahaya, model memakai pencahayaan studio bawaan
