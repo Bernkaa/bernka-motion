@@ -112,7 +112,7 @@ impl App {
                     let mut cs = orig.keys[i].v.comps();
                     if !(shift && dx.x >= dx.y) { cs[comp] = (v * 100.).round() / 100. }
                     let nv = orig.keys[i].v.with_comps(&cs);
-                    self.edit_prop("Ubah kurva", true, l.id, q.uid, |p, _| if let Some(k) = p.keys.get_mut(i) { k.t = nt; k.v = nv });
+                    self.edit_prop("Edit Value Graph", true, l.id, q.uid, |p, _| if let Some(k) = p.keys.get_mut(i) { k.t = nt; k.v = nv });
                     self.keys = vec![KeySel { layer: l.id, prop: q.uid, t: us(nt) }];
                 }
                 GDrag::Handle { i, out } => {
@@ -124,7 +124,7 @@ impl App {
                     let ci = (0..nc).max_by(|x, y| { let f = |i: usize| (b.v.comps()[i] - a.v.comps()[i]).abs(); f(*x).total_cmp(&f(*y)) }).unwrap_or(0);
                     let dv = b.v.comps()[ci] - a.v.comps()[ci];
                     let y = if dv.abs() < 1e-9 || shift { 0. } else { (s * (v_of(m.y) - k.v.comps()[ci]) / dv).clamp(-3., 3.) };
-                    self.edit_prop("Ubah easing", true, l.id, q.uid, |p, _| if let Some(k) = p.keys.get_mut(i) { if out { k.hout = Handle { x, y } } else { k.hin = Handle { x, y } } });
+                    self.edit_prop("Keyframe Interpolation", true, l.id, q.uid, |p, _| if let Some(k) = p.keys.get_mut(i) { if out { k.hout = Handle { x, y } } else { k.hin = Handle { x, y } } });
                 }
             }
         }

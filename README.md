@@ -10,7 +10,7 @@ Produk independen dengan kode, nama, dan tampilan sendiri. Tidak berafiliasi den
 
 Windows 10/11 64-bit: jalankan `BernkaMotion-<versi>-Setup.exe`. Tidak butuh hak admin.
 
-FFmpeg 9.0.2 (build gyan.dev) sudah disertakan, jadi video dan ekspor MP4, MOV, WebM langsung bisa dipakai. Versi lain bisa dipilih di Pengaturan.
+FFmpeg 9.0.2 (build gyan.dev) sudah disertakan, jadi video dan ekspor MP4, MOV, WebM langsung bisa dipakai. Versi lain bisa dipilih di Edit > Preferences.
 
 ## Membangun dari sumber
 

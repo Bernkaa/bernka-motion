@@ -11,12 +11,12 @@
 **F1** menampilkan semua pintasan. **Ctrl+Shift+P** mencari perintah dan efek.
 
 ## Alat gambar
-Kotak, elips, bintang, dan pena membuat **mask** bila satu layer solid, media, atau teks sedang terpilih. Bila tidak ada yang terpilih, alat itu membuat **shape layer** baru. Batalkan pilihan dengan **Ctrl+Shift+A**.
+Rectangle, Ellipse, Star, dan Pen Tool membuat **mask** bila satu layer solid, media, atau teks sedang terpilih. Bila tidak ada yang terpilih, alat itu membuat **shape layer** baru. Batalkan pilihan dengan **Ctrl+Shift+A**.
 
-Dengan pena: klik menambah titik, seret membuat lengkung, klik titik pertama menutup path, **Enter** selesai.
+Dengan Pen Tool: klik menambah titik, seret membuat lengkung, klik titik pertama menutup path, **Enter** selesai.
 
 ## 3D
-Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Cahaya.
+Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Light.
 
 ## Ekspresi
 Klik kanan properti, pilih Tambah ekspresi. Hasil dan galat tampil langsung.
@@ -34,10 +34,10 @@ effect("Slider Control")("Slider")                  // dikendalikan slider
 Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOut key nearestKey numKeys valueAtTime velocityAtTime linear ease easeIn easeOut clamp random seedRandom gaussRandom noise length add sub mul div normalize lookAt timeToFrames framesToTime toComp toWorld marker Math`, ditambah variabel, `if`, `for`, `while`, fungsi, larik, dan template teks.
 
 ## Visual musik
-Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk menggerakkan properti lain, pilih layer musik lalu **Animasi > Ubah audio menjadi keyframe**, dan rujuk slider hasilnya lewat ekspresi.
+Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk menggerakkan properti lain, pilih layer musik lalu **Animation > Keyframe Assistant > Convert Audio to Keyframes**, dan rujuk slider hasilnya lewat ekspresi.
 
 ## Bila lambat
-Turunkan Resolusi di bawah viewer, matikan motion blur komposisi selagi menyunting, atau naikkan memori pratinjau di Pengaturan.
+Turunkan Resolution di bawah viewer, matikan motion blur komposisi selagi menyunting, atau naikkan memori pratinjau di Edit > Preferences.
 
 ## Caption dari subtitle
 **Ctrl+Alt+I**, atau seret berkas `.srt`, `.vtt`, `.ass` ke jendela. Waktu per kata diperkirakan dari panjang kata, karena subtitle hanya menyimpan waktu per baris. Geser keyframe Start dan End pada animator bila perlu lebih tepat.
@@ -45,40 +45,40 @@ Turunkan Resolusi di bawah viewer, matikan motion blur komposisi selagi menyunti
 ## Mengikuti musik
 1. Masukkan lagu, lalu **Ctrl+Alt+B**. Beat menjadi marker.
 2. Pasang preset **Beat: Pulse, Shake, Flash, Quarter Turn, Zoom Step** pada layer apa pun.
-3. Untuk montase, pilih beberapa klip sesuai urutan, lalu **Animasi > Susun klip mengikuti beat**.
+3. Untuk montase, pilih beberapa klip sesuai urutan, lalu **Animation > Beat > Sequence Layers to Beat**.
 
 ## Satu video, banyak ukuran
 **Ctrl+Alt+K** menyalin komposisi ke 9:16, 4:5, 1:1, atau 16:9 dan menata ulang isinya. Periksa hasilnya; ekspresi yang memuat angka posisi tidak ikut disesuaikan.
 
 ## Banyak versi dari CSV
-1. **Komposisi > Simpan contoh CSV**. Judul kolom adalah nama layer.
+1. **Composition > Batch Render > Save Sample CSV**. Judul kolom adalah nama layer.
 2. Isi satu baris per video. Teks mengganti layer teks, nama berkas mengganti foto atau video, `#RRGGBB` mengganti warna solid. Simpan sebagai CSV UTF-8.
-3. **Komposisi > Render banyak versi dari CSV**.
+3. **Composition > Batch Render > Render Versions from CSV**.
 
 Dari baris perintah: `bernka-render proyek.bmotion --csv data.csv -o hasil`
 
-## Memisahkan objek dari latar (Seleksi Kuas)
+## Memisahkan objek dari latar (Roto Brush Tool)
 1. Pilih layer video, tekan **Alt+W**, lalu coret bagian dalam objek. Coretan tidak perlu rapi.
 2. Bagian latar ikut terpilih? Tahan **Alt** dan coret bagian itu.
-3. Klik **Teruskan ke seluruh klip**. Hasilnya bisa dibatalkan di tengah jalan tanpa hilang.
-4. Putar klipnya. Di frame yang meleset, coret lagi, lalu teruskan lagi. Hanya bagian setelahnya yang dihitung ulang.
+3. Klik **Propagate**. Hasilnya bisa dibatalkan di tengah jalan tanpa hilang.
+4. Putar klipnya. Di frame yang meleset, coret lagi, lalu Propagate lagi. Hanya bagian setelahnya yang dihitung ulang.
 
-Tepi diatur di Effect Controls: *Edge Detail* untuk rambut dan bulu, *Shift Edge* untuk menyusutkan, *Edge Color Cleanup* untuk membuang sisa warna latar.
+Tepi diatur di Effect Controls: *Refine Edge* untuk rambut dan bulu, *Shift Edge* untuk menyusutkan, *Edge Color Cleanup* untuk membuang sisa warna latar.
 
-## Melenturkan gambar (Boneka)
+## Melenturkan gambar (Puppet Position Pin Tool)
 1. Pilih gambar, shape, atau teks, tekan **Ctrl+P**, lalu klik di sendi: bahu, siku, tangan.
 2. Geser playhead, lalu seret pin. Keyframe dibuat sendiri.
 3. **Ctrl + seret** merekam gerak sambil waktu berjalan.
-4. **Pin kaku** menahan kepala atau badan supaya tidak ikut melentur. *In Front* menentukan bagian mana yang tampil di depan saat bertumpuk.
+4. **Starch Pin** menahan kepala atau badan supaya tidak ikut melentur. *In Front* menentukan bagian mana yang tampil di depan saat bertumpuk.
 
-## Menempel di layar, papan, atau dinding (Lacak bidang)
-1. Pilih video. Dengan alat Pena, klik empat sudut permukaannya dan tutup di titik pertama.
-2. **Ctrl+Alt+P**, lalu **Lacak**. Permukaan dilacak maju dan mundur dari frame ini.
-3. Pilih pemakaiannya: tempelkan layer, buat Corner Pin, gerakkan mask, atau stabilkan gambar. Sudut oranye bisa digeser kapan saja.
+## Menempel di layar, papan, atau dinding (Track Mask)
+1. Pilih video. Dengan Pen Tool, klik empat sudut permukaannya dan tutup di titik pertama.
+2. **Ctrl+Alt+P**, lalu **Analyze**. Permukaan dilacak maju dan mundur dari frame ini.
+3. Pilih pemakaiannya: Insert Layer, Create Corner Pin, Apply to Mask, atau Stabilize. Sudut oranye bisa digeser kapan saja.
 
-## Menaruh teks di dalam adegan (Lacak kamera 3D)
+## Menaruh teks di dalam adegan (Track Camera)
 1. Atur work area ke bagian yang dipakai, pilih video, lalu **Ctrl+Alt+M**.
 2. Klik titik di permukaan, atau seret kotak di sekitar beberapa titik. Lingkaran oranye menunjukkan kemiringan bidangnya.
-3. Pilih Teks, Bidang warna, Null, atau taruh layer yang sudah ada.
+3. Pilih Text, Solid, Null, atau Attach Layer untuk layer yang sudah ada.
 
 Paling baik untuk video yang kameranya berpindah, tajam, dan tanpa zoom. Orang atau kendaraan besar yang bergerak sebaiknya ditutup mask Subtract dulu.

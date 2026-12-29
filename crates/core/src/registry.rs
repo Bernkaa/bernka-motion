@@ -119,14 +119,16 @@ const STY: &str = "Stylize";
 const DIS: &str = "Distort";
 const GEN: &str = "Generate";
 const NOI: &str = "Noise & Grain";
-const KEY: &str = "Keying & Matte";
+const KEY: &str = "Keying";
+const MAT: &str = "Matte";
+const CHA: &str = "Channel";
+const PER: &str = "Perspective";
 const TIM: &str = "Time";
 const TRA: &str = "Transition";
 const CTL: &str = "Expression Controls";
 const SIM: &str = "Simulation";
-const TRK: &str = "Tracking";
 /// Urutan kategori di panel Effects.
-pub const CATEGORIES: &[&str] = &[BLUR, COL, DIS, GEN, KEY, NOI, SIM, STY, TIM, TRK, TRA, CTL];
+pub const CATEGORIES: &[&str] = &[BLUR, CHA, COL, DIS, CTL, GEN, KEY, MAT, NOI, PER, SIM, STY, TIM, TRA];
 
 const SG_TR: &[PSpec] = &[
     xy("anchor", "Anchor Point", 0., 0.),
@@ -297,15 +299,15 @@ pub static GROUPS: &[GSpec] = &[
     g("shape.pucker", "Pucker & Bloat", "Shape", &[pc("amount", "Amount", 20., -400., 400.)]),
     // --- Blur ---
     g("fx.gaussian", "Gaussian Blur", BLUR, &[n("radius", "Blurriness", 10., 0., 1000.), ch("dir", "Blur Dimensions", 0, DIRS), ck("edge", "Repeat Edge Pixels", false)]),
-    g("fx.box", "Box Blur", BLUR, &[n("radius", "Blur Radius", 10., 0., 1000.), n("iter", "Iterations", 1., 1., 10.), ch("dir", "Blur Dimensions", 0, DIRS), ck("edge", "Repeat Edge Pixels", false)]),
+    g("fx.box", "Fast Box Blur", BLUR, &[n("radius", "Blur Radius", 10., 0., 1000.), n("iter", "Iterations", 1., 1., 10.), ch("dir", "Blur Dimensions", 0, DIRS), ck("edge", "Repeat Edge Pixels", false)]),
     g("fx.directional", "Directional Blur", BLUR, &[an("angle", "Direction", 0.), n("length", "Blur Length", 20., 0., 1000.)]),
     g("fx.radial", "Radial Blur", BLUR, &[n("amount", "Amount", 10., 0., 200.), pt("center", "Center", 0.5, 0.5), ch("type", "Type", 1, &["Spin", "Zoom"])]),
     g("fx.sharpen", "Sharpen", BLUR, &[n("amount", "Sharpen Amount", 50., 0., 500.)]),
     g("fx.unsharp", "Unsharp Mask", BLUR, &[pc("amount", "Amount", 80., 0., 500.), n("radius", "Radius", 3., 0.1, 250.), n("threshold", "Threshold", 0., 0., 255.)]),
     g("fx.bilateral", "Smart Blur", BLUR, &[n("radius", "Radius", 6., 1., 40.), pc("threshold", "Threshold", 12., 0.5, 100.)]),
-    g("fx.bokeh", "Bokeh Blur", BLUR, &[n("radius", "Radius", 14., 0., 80.), n("bright", "Highlight Boost", 3., 0., 20.), pc("threshold", "Highlight Threshold", 70., 0., 100.), n("blades", "Iris Blades (0 = round)", 6., 0., 12.)]),
+    g("fx.bokeh", "Camera Lens Blur", BLUR, &[n("radius", "Radius", 14., 0., 80.), n("bright", "Highlight Boost", 3., 0., 20.), pc("threshold", "Highlight Threshold", 70., 0., 100.), n("blades", "Iris Blades (0 = round)", 6., 0., 12.)]),
     // --- Warna ---
-    g("fx.lut", "Apply LUT (.cube)", COL, &[PSpec { key: "file", label: "LUT File", kind: PKind::File(&["cube"]), def: Def::T("") }, pc("amount", "Intensity", 100., 0., 100.)]),
+    g("fx.lut", "Apply Color LUT", COL, &[PSpec { key: "file", label: "LUT File", kind: PKind::File(&["cube"]), def: Def::T("") }, pc("amount", "Intensity", 100., 0., 100.)]),
     g("fx.levels", "Levels", COL, &[
         ch("channel", "Channel", 0, &["RGB", "Red", "Green", "Blue", "Alpha"]),
         n("in_black", "Input Black", 0., 0., 255.),
@@ -338,7 +340,7 @@ pub static GROUPS: &[GSpec] = &[
         n("gr", "Green-Red", 0., -200., 200.), n("gg", "Green-Green", 100., -200., 200.), n("gb", "Green-Blue", 0., -200., 200.),
         n("br", "Blue-Red", 0., -200., 200.), n("bg", "Blue-Green", 0., -200., 200.), n("bb", "Blue-Blue", 100., -200., 200.),
     ]),
-    g("fx.invert", "Invert", COL, &[ch("channel", "Channel", 0, &["RGB", "Alpha"]), pc("blend", "Blend With Original", 0., 0., 100.)]),
+    g("fx.invert", "Invert", CHA, &[ch("channel", "Channel", 0, &["RGB", "Alpha"]), pc("blend", "Blend With Original", 0., 0., 100.)]),
     g("fx.threshold", "Threshold", COL, &[n("level", "Level", 128., 0., 255.)]),
     g("fx.posterize", "Posterize", COL, &[n("levels", "Level", 7., 2., 255.)]),
     // --- Distort ---
@@ -351,13 +353,13 @@ pub static GROUPS: &[GSpec] = &[
         pc("opacity", "Opacity", 100., 0., 100.),
     ]),
     g("fx.corner", "Corner Pin", DIS, &[pt("tl", "Upper Left", 0., 0.), pt("tr", "Upper Right", 1., 0.), pt("bl", "Lower Left", 0., 1.), pt("br", "Lower Right", 1., 1.)]),
-    g("fx.puppet", "Puppet Pins", DIS, &[n("density", "Mesh Density", 26., 6., 80.), n("expand", "Mesh Expansion", 6., 0., 200.)]),
+    g("fx.puppet", "Puppet", DIS, &[n("density", "Mesh Density", 26., 6., 80.), n("expand", "Mesh Expansion", 6., 0., 200.)]),
     g("pin", "Pin", "", &[
-        ch("type", "Pin Type", 0, &["Move", "Stiffen"]),
+        ch("type", "Pin Type", 0, &["Position", "Starch"]),
         xy("rest", "Rest Position", 0., 0.),
         xy("position", "Position", 0., 0.),
         pc("depth", "In Front", 0., -100., 100.),
-        n("radius", "Stiffen Radius", 80., 1., 4000.),
+        n("radius", "Starch Extent", 80., 1., 4000.),
     ]),
     g("fx.wave", "Wave Warp", DIS, &[
         ch("type", "Wave Type", 0, &["Sine", "Square", "Triangle", "Sawtooth", "Noise"]),
@@ -376,7 +378,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.polar", "Polar Coordinates", DIS, &[pc("amount", "Interpolation", 100., 0., 100.), ch("type", "Type of Conversion", 0, &["Rect to Polar", "Polar to Rect"])]),
     g("fx.offset", "Offset", DIS, &[pt("shift", "Shift Center To", 0.5, 0.5)]),
     g("fx.tile", "Motion Tile", DIS, &[pc("tw", "Tile Width", 100., 1., 1000.), pc("th", "Tile Height", 100., 1., 1000.), pc("ow", "Output Width", 200., 1., 2000.), pc("oh", "Output Height", 200., 1., 2000.), ck("mirror", "Mirror Edges", true), pt("center", "Tile Center", 0.5, 0.5)]),
-    g("fx.optics", "Lens Distortion", DIS, &[n("amount", "Distortion", 30., -100., 100.), pt("center", "View Center", 0.5, 0.5)]),
+    g("fx.optics", "Optics Compensation", DIS, &[n("amount", "Distortion", 30., -100., 100.), pt("center", "View Center", 0.5, 0.5)]),
     g("fx.kaleido", "Kaleidoscope", DIS, &[n("seg", "Segments", 6., 2., 48.), pt("center", "Center", 0.5, 0.5), an("rotation", "Rotation", 0.)]),
     g("fx.shake", "Camera Shake", DIS, &[n("amp", "Amplitude", 20., 0., 1000.), n("freq", "Frequency", 6., 0., 60.), n("rot", "Rotation Amount", 1., 0., 90.), n("seed", "Random Seed", 0., 0., 1000.)]),
     // --- Generate ---
@@ -404,10 +406,10 @@ pub static GROUPS: &[GSpec] = &[
         pc("spill", "Spill Suppression", 100., 0., 100.),
         ch("view", "View", 0, &["Final Result", "Matte"]),
     ]),
-    g("fx.roto", "Selection Brush", KEY, &[
-        dt("data", "Selection"),
+    g("fx.roto", "Roto Brush & Refine Edge", MAT, &[
+        dt("data", "Roto Brush"),
         ch("view", "View", 0, &["Final Result", "Matte", "Highlight"]),
-        n("refine", "Edge Detail", 5., 0., 40.),
+        n("refine", "Refine Edge", 5., 0., 40.),
         n("feather", "Feather", 0., 0., 200.),
         n("shift", "Shift Edge", 0., -50., 50.),
         pc("contrast", "Edge Contrast", 25., 0., 100.),
@@ -416,9 +418,9 @@ pub static GROUPS: &[GSpec] = &[
         ck("invert", "Invert Selection", false),
     ]),
     g("fx.luma", "Luma Key", KEY, &[ch("type", "Key Type", 0, &["Key Out Darker", "Key Out Brighter"]), n("threshold", "Threshold", 40., 0., 255.), n("soft", "Edge Softness", 20., 0., 255.)]),
-    g("fx.spill", "Spill Suppressor", KEY, &[ch("color", "Screen", 0, &["Green", "Blue"]), pc("amount", "Suppression", 100., 0., 200.)]),
-    g("fx.choker", "Simple Choker", KEY, &[n("amount", "Choke Matte", 1., -100., 100.)]),
-    g("fx.setmatte", "Set Matte", KEY, &[ly("layer", "Take Matte From Layer"), ch("ch", "Use For Matte", 0, &["Alpha", "Luminance"]), ck("invert", "Invert Matte", false)]),
+    g("fx.spill", "Advanced Spill Suppressor", KEY, &[ch("color", "Screen", 0, &["Green", "Blue"]), pc("amount", "Suppression", 100., 0., 200.)]),
+    g("fx.choker", "Simple Choker", MAT, &[n("amount", "Choke Matte", 1., -100., 100.)]),
+    g("fx.setmatte", "Set Matte", CHA, &[ly("layer", "Take Matte From Layer"), ch("ch", "Use For Matte", 0, &["Alpha", "Luminance"]), ck("invert", "Invert Matte", false)]),
     // --- Noise ---
     g("fx.fractal", "Fractal Noise", NOI, &[
         ch("type", "Fractal Type", 0, &["Basic", "Turbulent", "Ridged"]),
@@ -436,7 +438,7 @@ pub static GROUPS: &[GSpec] = &[
         pc("opacity", "Opacity", 100., 0., 100.),
     ]),
     g("fx.noise", "Noise", NOI, &[pc("amount", "Amount of Noise", 10., 0., 100.), ck("color", "Use Color Noise", false), ck("animate", "Animate", true)]),
-    g("fx.grain", "Film Grain", NOI, &[pc("amount", "Intensity", 15., 0., 100.), n("size", "Size", 1.6, 0.5, 20.)]),
+    g("fx.grain", "Add Grain", NOI, &[pc("amount", "Intensity", 15., 0., 100.), n("size", "Size", 1.6, 0.5, 20.)]),
     g("fx.median", "Median", NOI, &[n("radius", "Radius", 2., 0., 10.)]),
     // --- Simulation ---
     g("fx.particles", "Particle World", SIM, &[
@@ -468,9 +470,9 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.rays", "Light Rays", STY, &[pt("center", "Source", 0.5, 0.2), n("length", "Ray Length", 60., 0., 100.), n("intensity", "Intensity", 1.2, 0., 10.), pc("threshold", "Threshold", 55., 0., 100.), ck("tint", "Use Ray Color", false), co("color", "Ray Color", 1., 0.8, 0.5)]),
     g("fx.longshadow", "Long Shadow", STY, &[an("angle", "Direction", 135.), n("length", "Length", 160., 0., 2000.), co("color", "Color", 0.1, 0.08, 0.1), pc("opacity", "Opacity", 60., 0., 100.), pc("fade", "Fade", 60., 0., 100.)]),
     g("fx.vhs", "Tape Look", STY, &[pc("amount", "Amount", 60., 0., 100.), n("bleed", "Color Bleed", 8., 0., 60.), pc("noise", "Noise", 18., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.)]),
-    g("fx.shadow", "Drop Shadow", STY, &[co("color", "Shadow Color", 0., 0., 0.), pc("opacity", "Opacity", 50., 0., 100.), an("dir", "Direction", 135.), n("dist", "Distance", 12., 0., 4000.), n("soft", "Softness", 12., 0., 1000.), ck("only", "Shadow Only", false)]),
+    g("fx.shadow", "Drop Shadow", PER, &[co("color", "Shadow Color", 0., 0., 0.), pc("opacity", "Opacity", 50., 0., 100.), an("dir", "Direction", 135.), n("dist", "Distance", 12., 0., 4000.), n("soft", "Softness", 12., 0., 1000.), ck("only", "Shadow Only", false)]),
     g("fx.outline", "Outline", STY, &[co("color", "Color", 1., 1., 1.), n("width", "Size", 6., 0., 200.), pc("opacity", "Opacity", 100., 0., 100.), ch("pos", "Position", 0, &["Outside", "Inside"])]),
-    g("fx.bevel", "Bevel Alpha", STY, &[n("size", "Edge Thickness", 4., 0., 100.), an("angle", "Light Angle", -45.), n("intensity", "Light Intensity", 0.6, 0., 4.)]),
+    g("fx.bevel", "Bevel Alpha", PER, &[n("size", "Edge Thickness", 4., 0., 100.), an("angle", "Light Angle", -45.), n("intensity", "Light Intensity", 0.6, 0., 4.)]),
     g("fx.mosaic", "Mosaic", STY, &[n("h", "Horizontal Blocks", 40., 1., 4000.), n("v", "Vertical Blocks", 24., 1., 4000.)]),
     g("fx.edges", "Find Edges", STY, &[ck("invert", "Invert", false), pc("blend", "Blend With Original", 0., 0., 100.)]),
     g("fx.emboss", "Emboss", STY, &[an("dir", "Direction", 45.), n("relief", "Relief", 2., 0., 50.), pc("contrast", "Contrast", 100., 0., 1000.), ck("color", "Keep Color", false)]),
@@ -483,7 +485,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.echo", "Echo", TIM, &[n("time", "Echo Time (seconds)", -0.05, -10., 10.), n("count", "Number of Echoes", 5., 1., 40.), n("start", "Starting Intensity", 1., 0., 1.), n("decay", "Decay", 0.7, 0., 1.), ch("op", "Echo Operator", 1, &["Add", "Composite in Back", "Composite in Front", "Maximum", "Screen"])]),
     g("fx.postime", "Posterize Time", TIM, &[n("fps", "Frame Rate", 12., 0.1, 120.)]),
     // --- Tracking ---
-    g("fx.planar", "Planar Track", TRK, &[
+    g("fx.planar", "Planar Track", PER, &[
         dt("data", "Track"),
         ch("mode", "Use For", 0, &["Track Only", "Insert Layer", "Stabilize"]),
         ly("layer", "Insert Layer"),
@@ -496,7 +498,7 @@ pub static GROUPS: &[GSpec] = &[
         n("feather", "Insert Feather", 1., 0., 200.),
         pc("zoom", "Stabilize Zoom", 100., 50., 300.),
     ]),
-    g("fx.camtrack", "Camera Track", TRK, &[dt("data", "Camera Data")]),
+    g("fx.camtrack", "3D Camera Tracker", PER, &[dt("data", "Camera Data")]),
     // --- Transition ---
     g("fx.linwipe", "Linear Wipe", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), an("angle", "Wipe Angle", 90.), n("feather", "Feather", 0., 0., 4000.)]),
     g("fx.radwipe", "Radial Wipe", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), an("angle", "Start Angle", 0.), pt("center", "Wipe Center", 0.5, 0.5), ch("dir", "Wipe", 0, &["Clockwise", "Counterclockwise", "Both"]), n("feather", "Feather", 0., 0., 1000.)]),

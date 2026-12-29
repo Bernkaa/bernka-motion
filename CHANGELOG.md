@@ -1,5 +1,11 @@
 # Catatan perubahan
 
+## 0.4.1 (29 Desember 2026)
+- Nama menu, submenu, tool, panel, kolom timeline, dan perintah mengikuti istilah After Effects
+- Menu baru: Effect (seluruh efek per kategori) dan Window; Cut, Copy, Paste kini juga ada di menu Edit
+- Kategori dan nama beberapa efek disesuaikan, misalnya Fast Box Blur, Camera Lens Blur, Optics Compensation. Proyek lama tidak berubah
+- Kalimat petunjuk dan pesan tetap berbahasa Indonesia
+
 ## 0.4.0 (29 Desember 2026)
 Fokus: memisahkan, melenturkan, dan melacak.
 

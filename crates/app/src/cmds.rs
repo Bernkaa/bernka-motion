@@ -21,142 +21,197 @@ const fn k(m: M, k: Key) -> Option<Sc> {
     Some(Sc::new(m, k))
 }
 cmds! {
-    New, "Berkas", "Proyek baru", None;
-    Open, "Berkas", "Buka proyek...", k(C, Key::O);
-    Save, "Berkas", "Simpan", k(C, Key::S);
-    SaveAs, "Berkas", "Simpan sebagai...", k(CS, Key::S);
-    Import, "Berkas", "Impor berkas...", k(C, Key::I);
-    ImportSeq, "Berkas", "Impor urutan gambar...", k(CS, Key::I);
-    NewFolder, "Berkas", "Folder baru di Project", None;
-    Subtitle, "Berkas", "Impor subtitle jadi caption...", k(CA, Key::I);
-    Relink, "Berkas", "Cari media yang hilang...", None;
-    Prefs, "Berkas", "Pengaturan...", k(C, Key::Comma);
-    Quit, "Berkas", "Keluar", k(C, Key::Q);
-    Undo, "Edit", "Urungkan", k(C, Key::Z);
-    Redo, "Edit", "Ulangi", k(CS, Key::Z);
-    SelectAll, "Edit", "Pilih semua layer", k(C, Key::A);
-    Deselect, "Edit", "Batalkan pilihan", k(CS, Key::A);
-    Duplicate, "Edit", "Gandakan", k(C, Key::D);
-    Split, "Edit", "Belah layer di playhead", k(CS, Key::D);
-    Delete, "Edit", "Hapus", k(N, Key::Delete);
-    Palette, "Edit", "Palet perintah...", k(CS, Key::P);
-    NewComp, "Komposisi", "Komposisi baru...", k(C, Key::N);
-    CompSettings, "Komposisi", "Pengaturan komposisi...", k(C, Key::K);
-    Formats, "Komposisi", "Buat format lain (TikTok, feed, lebar)...", k(CA, Key::K);
-    BatchCsv, "Komposisi", "Render banyak versi dari CSV...", None;
-    SampleCsv, "Komposisi", "Simpan contoh CSV...", None;
-    TrimComp, "Komposisi", "Potong komposisi ke work area", None;
-    CompMarker, "Komposisi", "Tambah marker komposisi", None;
-    Queue, "Komposisi", "Tambahkan ke Render Queue", k(C, Key::M);
-    SaveFrame, "Komposisi", "Simpan frame ini sebagai PNG...", None;
-    NewText, "Layer", "Teks", k(CS, Key::T);
-    NewSolid, "Layer", "Solid", k(C, Key::Y);
-    NewShape, "Layer", "Shape kosong", None;
-    NewNull, "Layer", "Null", k(CS, Key::Y);
-    NewAdjust, "Layer", "Adjustment layer", k(CA, Key::Y);
-    NewCamera, "Layer", "Kamera", k(CS, Key::K);
-    NewLight, "Layer", "Cahaya", k(CS, Key::L);
-    Precompose, "Layer", "Precompose...", k(CS, Key::C);
-    Toggle3d, "Layer", "Layer 3D", None;
-    Remap, "Layer", "Time Remap", k(CA, Key::T);
-    Reverse, "Layer", "Putar mundur", k(CA, Key::R);
-    Marker, "Layer", "Tambah marker layer", None;
-    CenterAnchor, "Layer", "Anchor ke tengah isi", k(CA, Key::Home);
-    CenterLayer, "Layer", "Layer ke tengah komposisi", k(C, Key::Home);
-    FitComp, "Layer", "Paskan ke komposisi", k(CA, Key::F);
-    FlipH, "Layer", "Balik horizontal", None;
-    FlipV, "Layer", "Balik vertikal", None;
-    TrimIn, "Layer", "Pangkas awal ke playhead", k(A, Key::OpenBracket);
-    TrimOut, "Layer", "Pangkas akhir ke playhead", k(A, Key::CloseBracket);
-    MoveIn, "Layer", "Geser awal ke playhead", k(N, Key::OpenBracket);
-    MoveOut, "Layer", "Geser akhir ke playhead", k(N, Key::CloseBracket);
-    Up, "Layer", "Naikkan dalam tumpukan", k(C, Key::CloseBracket);
-    Down, "Layer", "Turunkan dalam tumpukan", k(C, Key::OpenBracket);
-    Sequence, "Layer", "Susun berurutan", None;
-    EasyEase, "Animasi", "Easy Ease", k(N, Key::F9);
-    EaseIn, "Animasi", "Easy Ease In", k(S, Key::F9);
-    EaseOut, "Animasi", "Easy Ease Out", k(CS, Key::F9);
-    Hold, "Animasi", "Hold", k(CA, Key::H);
-    LinearKeys, "Animasi", "Linear", None;
-    KeysLeft, "Animasi", "Geser keyframe 1 frame ke kiri", k(A, Key::ArrowLeft);
-    KeysRight, "Animasi", "Geser keyframe 1 frame ke kanan", k(A, Key::ArrowRight);
-    TrackMotion, "Animasi", "Lacak gerak (klik titik)", None;
-    TrackPlane, "Animasi", "Lacak bidang datar (dari mask)...", k(CA, Key::P);
-    TrackCamera, "Animasi", "Lacak kamera 3D...", k(CA, Key::M);
-    RotoSpread, "Animasi", "Teruskan Seleksi Kuas ke seluruh klip", None;
-    Beats, "Animasi", "Tandai beat musik", k(CA, Key::B);
-    BeatCut, "Animasi", "Susun klip mengikuti beat...", None;
-    AudioKeys, "Animasi", "Ubah audio menjadi keyframe", None;
-    KeyPos, "Animasi", "Keyframe posisi", k(A, Key::P);
-    KeyScale, "Animasi", "Keyframe skala", k(A, Key::S);
-    KeyRot, "Animasi", "Keyframe rotasi", k(A, Key::R);
-    KeyOpacity, "Animasi", "Keyframe opacity", k(A, Key::T);
-    Play, "Tampilan", "Putar / jeda", k(N, Key::Space);
-    Loop, "Tampilan", "Ulangi pemutaran", None;
-    PrevFrame, "Tampilan", "Frame sebelumnya", k(N, Key::PageUp);
-    NextFrame, "Tampilan", "Frame berikutnya", k(N, Key::PageDown);
-    Back10, "Tampilan", "Mundur 10 frame", k(S, Key::PageUp);
-    Fwd10, "Tampilan", "Maju 10 frame", k(S, Key::PageDown);
-    Home, "Tampilan", "Ke awal", k(N, Key::Home);
-    End, "Tampilan", "Ke akhir", k(N, Key::End);
-    PrevKey, "Tampilan", "Keyframe sebelumnya", k(N, Key::J);
-    NextKey, "Tampilan", "Keyframe berikutnya", k(N, Key::K);
-    GoIn, "Tampilan", "Ke awal layer", k(N, Key::I);
-    GoOut, "Tampilan", "Ke akhir layer", k(N, Key::O);
-    WorkIn, "Tampilan", "Mulai work area di sini", k(N, Key::B);
-    WorkOut, "Tampilan", "Akhiri work area di sini", k(N, Key::N);
-    ShowP, "Tampilan", "Buka Position", k(N, Key::P);
-    ShowS, "Tampilan", "Buka Scale", k(N, Key::S);
-    ShowR, "Tampilan", "Buka Rotation", k(N, Key::R);
-    ShowT, "Tampilan", "Buka Opacity", k(N, Key::T);
-    ShowA, "Tampilan", "Buka Anchor Point", k(N, Key::A);
-    ShowU, "Tampilan", "Buka properti beranimasi", k(N, Key::U);
-    ShowM, "Tampilan", "Buka mask", k(N, Key::M);
-    ShowE, "Tampilan", "Buka efek", k(N, Key::E);
-    Presets, "Animasi", "Pustaka efek dan preset", None;
-    Graph, "Tampilan", "Graph editor", k(S, Key::F3);
-    ZoomFit, "Tampilan", "Pas jendela", k(S, Key::Slash);
-    TlFit, "Tampilan", "Timeline: seluruh durasi", None;
-    ToolSelect, "Alat", "Pilih", k(N, Key::V);
-    ToolHand, "Alat", "Geser tampilan", k(N, Key::H);
-    ToolRotate, "Alat", "Putar", k(N, Key::W);
-    ToolAnchor, "Alat", "Pindahkan anchor", k(N, Key::Y);
-    ToolRect, "Alat", "Kotak", k(N, Key::Q);
-    ToolEllipse, "Alat", "Elips", None;
-    ToolStar, "Alat", "Bintang", None;
-    ToolPen, "Alat", "Pena", k(N, Key::G);
-    ToolText, "Alat", "Teks", k(C, Key::T);
-    ToolRoto, "Alat", "Seleksi Kuas", k(A, Key::W);
-    ToolPuppet, "Alat", "Boneka: pin untuk melenturkan gambar", k(C, Key::P);
-    ToolPoints, "Alat", "Titik 3D dari pelacakan kamera", None;
-    ToolOrbit, "Alat", "Orbit kamera", k(N, Key::C);
-    ToolPanCam, "Alat", "Geser kamera", None;
-    ToolDolly, "Alat", "Maju-mundur kamera", None;
-    Keys, "Bantuan", "Daftar pintasan", k(N, Key::F1);
-    Guide, "Bantuan", "Tampilkan langkah pertama", None;
-    LogDir, "Bantuan", "Buka folder catatan galat", None;
-    About, "Bantuan", "Tentang Bernka Motion", None;
+    New, "File>New", "New Project", None;
+    NewFolder, "File>New", "New Folder", None;
+    Open, "File", "Open Project...", k(C, Key::O);
+    Save, "File", "Save", k(C, Key::S);
+    SaveAs, "File", "Save As...", k(CS, Key::S);
+    Import, "File>Import", "File...", k(C, Key::I);
+    ImportSeq, "File>Import", "Image Sequence...", k(CS, Key::I);
+    Subtitle, "File>Import", "Subtitles as Captions...", k(CA, Key::I);
+    Relink, "File>Dependencies", "Find Missing Footage...", None;
+    Quit, "File", "Exit", k(C, Key::Q);
+    Undo, "Edit", "Undo", k(C, Key::Z);
+    Redo, "Edit", "Redo", k(CS, Key::Z);
+    Cut, "Edit", "Cut", None;
+    Copy, "Edit", "Copy", None;
+    Paste, "Edit", "Paste", None;
+    Delete, "Edit", "Clear", k(N, Key::Delete);
+    Duplicate, "Edit", "Duplicate", k(C, Key::D);
+    Split, "Edit", "Split Layer", k(CS, Key::D);
+    SelectAll, "Edit", "Select All", k(C, Key::A);
+    Deselect, "Edit", "Deselect All", k(CS, Key::A);
+    Purge, "Edit", "Purge All Memory Cache", None;
+    Palette, "Edit", "Quick Search...", k(CS, Key::P);
+    Prefs, "Edit", "Preferences...", k(C, Key::Comma);
+    NewComp, "Composition", "New Composition...", k(C, Key::N);
+    CompSettings, "Composition", "Composition Settings...", k(C, Key::K);
+    TrimComp, "Composition", "Trim Comp to Work Area", None;
+    Queue, "Composition", "Add to Render Queue", k(C, Key::M);
+    SaveFrame, "Composition>Save Frame As", "File...", None;
+    Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", k(CA, Key::K);
+    BatchCsv, "Composition>Batch Render", "Render Versions from CSV...", None;
+    SampleCsv, "Composition>Batch Render", "Save Sample CSV...", None;
+    NewText, "Layer>New", "Text", k(CS, Key::T);
+    NewSolid, "Layer>New", "Solid", k(C, Key::Y);
+    NewLight, "Layer>New", "Light", k(CS, Key::L);
+    NewCamera, "Layer>New", "Camera", k(CS, Key::K);
+    NewNull, "Layer>New", "Null Object", k(CS, Key::Y);
+    NewShape, "Layer>New", "Shape Layer", None;
+    NewAdjust, "Layer>New", "Adjustment Layer", k(CA, Key::Y);
+    CenterAnchor, "Layer>Transform", "Center Anchor Point in Layer Content", k(CA, Key::Home);
+    CenterLayer, "Layer>Transform", "Center in View", k(C, Key::Home);
+    FitComp, "Layer>Transform", "Fit to Comp", k(CA, Key::F);
+    FlipH, "Layer>Transform", "Flip Horizontal", None;
+    FlipV, "Layer>Transform", "Flip Vertical", None;
+    Remap, "Layer>Time", "Enable Time Remapping", k(CA, Key::T);
+    Reverse, "Layer>Time", "Time-Reverse Layer", k(CA, Key::R);
+    TrimIn, "Layer>Time", "Trim In Point to Current Time", k(A, Key::OpenBracket);
+    TrimOut, "Layer>Time", "Trim Out Point to Current Time", k(A, Key::CloseBracket);
+    MoveIn, "Layer>Time", "Move In Point to Current Time", k(N, Key::OpenBracket);
+    MoveOut, "Layer>Time", "Move Out Point to Current Time", k(N, Key::CloseBracket);
+    Toggle3d, "Layer", "3D Layer", None;
+    Marker, "Layer>Markers", "Add Marker", None;
+    CompMarker, "Layer>Markers", "Add Composition Marker", None;
+    Up, "Layer>Arrange", "Bring Layer Forward", k(C, Key::CloseBracket);
+    Down, "Layer>Arrange", "Send Layer Backward", k(C, Key::OpenBracket);
+    Precompose, "Layer", "Pre-compose...", k(CS, Key::C);
+    Presets, "Animation", "Browse Presets...", None;
+    KeyPos, "Animation>Add Keyframe", "Position", k(A, Key::P);
+    KeyScale, "Animation>Add Keyframe", "Scale", k(A, Key::S);
+    KeyRot, "Animation>Add Keyframe", "Rotation", k(A, Key::R);
+    KeyOpacity, "Animation>Add Keyframe", "Opacity", k(A, Key::T);
+    Hold, "Animation", "Toggle Hold Keyframe", k(CA, Key::H);
+    LinearKeys, "Animation", "Linear Keyframe", None;
+    AudioKeys, "Animation>Keyframe Assistant", "Convert Audio to Keyframes", None;
+    EasyEase, "Animation>Keyframe Assistant", "Easy Ease", k(N, Key::F9);
+    EaseIn, "Animation>Keyframe Assistant", "Easy Ease In", k(S, Key::F9);
+    EaseOut, "Animation>Keyframe Assistant", "Easy Ease Out", k(CS, Key::F9);
+    Sequence, "Animation>Keyframe Assistant", "Sequence Layers", None;
+    KeysLeft, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Earlier", k(A, Key::ArrowLeft);
+    KeysRight, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Later", k(A, Key::ArrowRight);
+    Beats, "Animation>Beat", "Mark Music Beats", k(CA, Key::B);
+    BeatCut, "Animation>Beat", "Sequence Layers to Beat...", None;
+    ShowU, "Animation", "Reveal Properties with Keyframes", k(N, Key::U);
+    ShowA, "Animation>Reveal Property", "Anchor Point", k(N, Key::A);
+    ShowP, "Animation>Reveal Property", "Position", k(N, Key::P);
+    ShowS, "Animation>Reveal Property", "Scale", k(N, Key::S);
+    ShowR, "Animation>Reveal Property", "Rotation", k(N, Key::R);
+    ShowT, "Animation>Reveal Property", "Opacity", k(N, Key::T);
+    ShowM, "Animation>Reveal Property", "Masks", k(N, Key::M);
+    ShowE, "Animation>Reveal Property", "Effects", k(N, Key::E);
+    TrackCamera, "Animation", "Track Camera...", k(CA, Key::M);
+    TrackPlane, "Animation", "Track Mask (Planar)...", k(CA, Key::P);
+    TrackMotion, "Animation", "Track Motion", None;
+    RotoSpread, "Animation", "Propagate Roto Brush", None;
+    ZoomFit, "View", "Fit in Window", k(S, Key::Slash);
+    TlFit, "View", "Zoom Timeline to Entire Duration", None;
+    Graph, "View", "Graph Editor", k(S, Key::F3);
+    Play, "View>Preview", "Play/Stop", k(N, Key::Space);
+    Loop, "View>Preview", "Loop", None;
+    Home, "View>Go to", "Beginning", k(N, Key::Home);
+    End, "View>Go to", "End", k(N, Key::End);
+    PrevFrame, "View>Go to", "Previous Frame", k(N, Key::PageUp);
+    NextFrame, "View>Go to", "Next Frame", k(N, Key::PageDown);
+    Back10, "View>Go to", "Back 10 Frames", k(S, Key::PageUp);
+    Fwd10, "View>Go to", "Forward 10 Frames", k(S, Key::PageDown);
+    PrevKey, "View>Go to", "Previous Keyframe or Marker", k(N, Key::J);
+    NextKey, "View>Go to", "Next Keyframe or Marker", k(N, Key::K);
+    GoIn, "View>Go to", "Layer In Point", k(N, Key::I);
+    GoOut, "View>Go to", "Layer Out Point", k(N, Key::O);
+    WorkIn, "View>Work Area", "Set Beginning to Current Time", k(N, Key::B);
+    WorkOut, "View>Work Area", "Set End to Current Time", k(N, Key::N);
+    WinProject, "Window", "Project", None;
+    WinFx, "Window", "Effect Controls", k(N, Key::F3);
+    WinProps, "Window", "Properties", None;
+    WinLib, "Window", "Effects & Presets", k(C, Key::Num5);
+    WinTime, "Window", "Timeline", None;
+    WinQueue, "Window", "Render Queue", None;
+    Keys, "Help", "Keyboard Shortcuts...", k(N, Key::F1);
+    Guide, "Help", "Show Getting Started", None;
+    LogDir, "Help", "Reveal Logging File", None;
+    About, "Help", "About Bernka Motion...", None;
+    ToolSelect, "Tools", "Selection Tool", k(N, Key::V);
+    ToolHand, "Tools", "Hand Tool", k(N, Key::H);
+    ToolRotate, "Tools", "Rotation Tool", k(N, Key::W);
+    ToolAnchor, "Tools", "Pan Behind (Anchor Point) Tool", k(N, Key::Y);
+    ToolRect, "Tools", "Rectangle Tool", k(N, Key::Q);
+    ToolEllipse, "Tools", "Ellipse Tool", None;
+    ToolStar, "Tools", "Star Tool", None;
+    ToolPen, "Tools", "Pen Tool", k(N, Key::G);
+    ToolText, "Tools", "Horizontal Type Tool", k(C, Key::T);
+    ToolRoto, "Tools", "Roto Brush Tool", k(A, Key::W);
+    ToolPuppet, "Tools", "Puppet Position Pin Tool", k(C, Key::P);
+    ToolPoints, "Tools", "3D Camera Tracker Points", None;
+    ToolOrbit, "Tools", "Orbit Around Scene Tool", k(N, Key::C);
+    ToolPanCam, "Tools", "Pan Under Cursor Tool", None;
+    ToolDolly, "Tools", "Dolly to Camera POI Tool", None;
 }
-pub const MENUS: &[&str] = &["Berkas", "Edit", "Komposisi", "Layer", "Animasi", "Tampilan", "Bantuan"];
+/// Urutan bilah menu. "Effect" diisi dari daftar efek.
+pub const MENUS: &[&str] = &["File", "Edit", "Composition", "Layer", "Effect", "Animation", "View", "Window", "Help"];
 /// Pemisah digambar sebelum perintah ini.
-const SEP: &[Cmd] = &[Cmd::Import, Cmd::Prefs, Cmd::SelectAll, Cmd::Palette, Cmd::Queue, Cmd::Precompose, Cmd::Formats, Cmd::Beats, Cmd::CenterAnchor, Cmd::TrimIn, Cmd::Up, Cmd::KeysLeft, Cmd::TrackMotion, Cmd::KeyPos, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WorkIn, Cmd::ShowP, Cmd::Graph];
+const SEP: &[Cmd] = &[Cmd::Open, Cmd::Import, Cmd::Relink, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::SelectAll, Cmd::Purge, Cmd::Palette, Cmd::TrimComp, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
 
 pub fn shortcut(c: Cmd, ctx: &egui::Context) -> String {
-    ALL.iter().find(|x| x.0 == c).and_then(|x| x.3).map(|s| ctx.format_shortcut(&s)).unwrap_or_default()
+    ALL.iter().find(|x| x.0 == c).and_then(|x| x.3).map(|s| {
+        let t = ctx.format_shortcut(&s);
+        [("Comma", ","), ("Slash", "/"), ("OpenBracket", "["), ("CloseBracket", "]"), ("PageUp", "Page Up"), ("PageDown", "Page Down")].iter().fold(t, |t, (a, b)| t.replace(a, b))
+    }).unwrap_or_default()
+}
+
+/// Nama perintah seperti di menu.
+pub fn name(c: Cmd) -> &'static str {
+    ALL.iter().find(|x| x.0 == c).map_or("", |x| x.2)
 }
 
 impl App {
     pub fn menu(&mut self, ui: &mut egui::Ui, m: &str) {
-        for (c, g, n, _) in ALL.iter().filter(|x| x.1 == m) {
-            let _ = g;
-            if SEP.contains(c) {
-                ui.separator();
+        if m == "Effect" { return self.effect_menu(ui) }
+        let list: Vec<_> = ALL.iter().filter(|x| x.1.split('>').next() == Some(m)).collect();
+        let mut done: Vec<&str> = vec![];
+        for (c, path, ..) in &list {
+            // Submenu digambar sekali, di tempat perintah pertamanya.
+            if done.contains(path) { continue }
+            if SEP.contains(c) { ui.separator(); }
+            match path.split_once('>') {
+                None => self.menu_item(ui, *c),
+                Some((_, sub)) => {
+                    done.push(path);
+                    ui.menu_button(sub, |ui| {
+                        ui.set_min_width(240.);
+                        for (i, x) in list.iter().filter(|x| x.1 == *path).enumerate() {
+                            if i > 0 && SEP.contains(&x.0) { ui.separator(); }
+                            self.menu_item(ui, x.0);
+                        }
+                    });
+                }
             }
-            let label = match c { Cmd::Undo => self.hist.undo_label().map_or("Urungkan".into(), |l| format!("Urungkan: {l}")), Cmd::Redo => self.hist.redo_label().map_or("Ulangi".into(), |l| format!("Ulangi: {l}")), _ => n.to_string() };
-            if ui.add_enabled(self.enabled(*c), egui::Button::new(label).shortcut_text(shortcut(*c, ui.ctx()))).clicked() {
-                ui.close_menu();
-                self.run(*c, ui.ctx());
+            if *c == Cmd::Open && !self.prefs.recent.is_empty() {
+                ui.menu_button("Open Recent", |ui| for p in self.prefs.recent.clone() {
+                    if ui.button(p.display().to_string()).clicked() { self.guard(After::Open(Some(p)), ui.ctx()); ui.close_menu(); }
+                });
             }
+        }
+    }
+    fn menu_item(&mut self, ui: &mut egui::Ui, c: Cmd) {
+        let label = match c { Cmd::Undo => self.hist.undo_label().map_or("Undo".into(), |l| format!("Undo {l}")), Cmd::Redo => self.hist.redo_label().map_or("Redo".into(), |l| format!("Redo {l}")), _ => name(c).to_string() };
+        let keys = match c { Cmd::Cut => "Ctrl+X".into(), Cmd::Copy => "Ctrl+C".into(), Cmd::Paste => "Ctrl+V".into(), _ => shortcut(c, ui.ctx()) };
+        if ui.add_enabled(self.enabled(c), egui::Button::new(label).shortcut_text(keys)).clicked() {
+            ui.close_menu();
+            self.run(c, ui.ctx());
+        }
+    }
+    pub fn effect_menu(&mut self, ui: &mut egui::Ui) {
+        self.menu_item(ui, Cmd::WinFx);
+        ui.separator();
+        let ok = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
+        for cat in bm_core::registry::CATEGORIES {
+            ui.menu_button(*cat, |ui| egui::ScrollArea::vertical().max_height(ui.ctx().screen_rect().height() - 80.).show(ui, |ui| {
+                ui.set_min_width(200.);
+                let mut v: Vec<_> = bm_core::registry::effects().filter(|e| e.cat == *cat).collect();
+                v.sort_by_key(|e| e.label);
+                for e in v { if ui.add_enabled(ok, egui::Button::new(e.label)).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } }
+            }));
         }
     }
     pub fn enabled(&self, c: Cmd) -> bool {
@@ -164,7 +219,8 @@ impl App {
         match c {
             Undo => self.hist.undo_label().is_some(),
             Redo => self.hist.redo_label().is_some(),
-            New | Open | Save | SaveAs | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About => true,
+            New | Open | Save | SaveAs | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
+            Cut | Copy => !self.sel.is_empty(),
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
             Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
             EasyEase | EaseIn | EaseOut | Hold | LinearKeys | KeysLeft | KeysRight => !self.keys.is_empty(),
@@ -216,7 +272,7 @@ impl App {
         });
         if mv != [0.; 2] {
             let (ids, t) = (self.sel.clone(), self.time);
-            self.edit_layers("Geser dengan panah", true, &ids, |l| {
+            self.edit_layers("Nudge Layer", true, &ids, |l| {
                 let lt = l.local(t);
                 let p = l.tr_mut("position");
                 let v = p.at(lt).v3();
@@ -264,7 +320,7 @@ impl App {
         let (ids, t) = (self.sel.clone(), self.time);
         if let Ok(v) = serde_json::from_value::<Vec<(String, String, Vec<Key_>)>>(j["bernka_keys"].take()) {
             let t0 = v.iter().flat_map(|x| x.2.iter().map(|k| k.t)).fold(f64::MAX, f64::min);
-            self.edit_layers("Tempel keyframe", false, &ids, |l| {
+            self.edit_layers("Paste Keyframes", false, &ids, |l| {
                 let lt = l.local(t);
                 for (g, k, ks) in &v {
                     let mut uid = None;
@@ -281,14 +337,14 @@ impl App {
         } else if let Ok(g) = serde_json::from_value::<Group>(j["bernka_group"].take()) {
             let par = if g.kind == "mask" { "masks" } else if g.kind == "animator" { "animators" } else if g.kind.starts_with("fx.") { "effects" } else { "contents" };
             if group_spec(&g.kind).is_none() { return }
-            self.edit_layers("Tempel efek", false, &ids, |l| if let Some(p) = l.root.child_mut(par) { let mut g = g.clone(); g.renew(); p.items.push(Node::Group(g)) });
+            self.edit_layers("Paste Effects", false, &ids, |l| if let Some(p) = l.root.child_mut(par) { let mut g = g.clone(); g.renew(); p.items.push(Node::Group(g)) });
         } else if let Ok(v) = serde_json::from_value::<Vec<Layer>>(j["bernka_layers"].take()) {
             let (p, cid) = (self.proj.clone(), self.comp.unwrap_or(0));
             // Footage dari proyek lain tidak ada di sini, dan komposisi tidak boleh memuat dirinya.
             let v: Vec<Layer> = v.into_iter().filter(|l| match l.kind { LayerKind::Item(i) => p.item(i).is_some() && !p.contains(i, cid), _ => true }).collect();
             let mut n = ops::clone_layers(&v);
             let new: Vec<u64> = n.iter().map(|l| l.id).collect();
-            self.edit_comp("Tempel layer", false, |c| {
+            self.edit_comp("Paste Layers", false, |c| {
                 let all: Vec<u64> = c.layers.iter().map(|l| l.id).chain(new.iter().copied()).collect();
                 n.iter_mut().for_each(|l| { l.parent = l.parent.filter(|p| all.contains(p)); l.matte = l.matte.filter(|m| all.contains(&m.layer)) });
                 let at = ids.iter().filter_map(|i| c.index_of(*i)).min().unwrap_or(0);
@@ -315,17 +371,17 @@ impl App {
                 if let Some(f) = rfd::FileDialog::new().add_filter("Media", &all).pick_files() { self.import(f, false) }
             }
             ImportSeq => if let Some(f) = rfd::FileDialog::new().add_filter("Gambar", bm_media::IMAGE_EXT).set_title("Pilih satu gambar dari urutan").pick_file() { self.import(vec![f], true) },
-            NewFolder => self.edit("Folder baru", false, |p| { p.add("Folder", ItemKind::Folder, None); }),
+            NewFolder => self.edit("New Folder", false, |p| { p.add("Folder", ItemKind::Folder, None); }),
             Relink => if let Some(d) = rfd::FileDialog::new().pick_folder() {
                 let mut n = 0;
-                self.edit("Cari media", false, |p| n = bm_media::relink(p, &d));
+                self.edit("Find Missing Footage", false, |p| n = bm_media::relink(p, &d));
                 self.engine.clear();
                 self.say(if n > 0 { format!("{n} media ditemukan kembali") } else { "Tidak ada media hilang yang cocok di folder itu".into() });
             },
             Subtitle => if self.comp.is_none() { self.err("Buat komposisi dulu (Ctrl+N)") } else if let Some(f) = rfd::FileDialog::new().add_filter("Subtitle", &["srt", "vtt", "ass", "ssa"]).pick_file() { self.load_subtitle(&f) },
             Formats => self.dialog = Some(Dialog::Reformat { pick: self.cur().map_or([true; 4], |c| FORMATS.map(|f| (f.0, f.1) != (c.w, c.h) && f.3)) }),
             Beats => self.find_beats(),
-            BeatCut => if self.sel.len() < 2 { self.err("Pilih beberapa klip dulu, sesuai urutan tampilnya") } else if self.cur().is_some_and(|c| c.markers.len() < 2) { self.err("Tandai beat dulu lewat Animasi > Tandai beat musik") } else { self.dialog = Some(Dialog::BeatCut { every: 2 }) },
+            BeatCut => if self.sel.len() < 2 { self.err("Pilih beberapa klip dulu, sesuai urutan tampilnya") } else if self.cur().is_some_and(|c| c.markers.len() < 2) { self.err("Tandai beat dulu lewat Animation > Beat > Mark Music Beats") } else { self.dialog = Some(Dialog::BeatCut { every: 2 }) },
             BatchCsv => if let Some(f) = rfd::FileDialog::new().add_filter("CSV", &["csv", "txt"]).pick_file() {
                 match std::fs::read(&f).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b).map_err(|_| "Simpan CSV sebagai UTF-8 dulu (di Excel: CSV UTF-8)".into())).and_then(|s| batch::parse_csv(&s)) {
                     Ok(t) => self.dialog = Some(Dialog::Batch { table: std::sync::Arc::new(t), dir: f.parent().map(|p| p.to_path_buf()).unwrap_or_default(), name: self.comp.and_then(|c| self.proj.item(c)).map_or("Video".into(), |i| i.name.clone()) }),
@@ -344,30 +400,30 @@ impl App {
             SelectAll => { self.sel = self.cur().map_or(vec![], |c| c.layers.iter().filter(|l| !l.lock).map(|l| l.id).collect()); self.keys.clear() }
             Deselect => { self.sel.clear(); self.keys.clear(); self.group = None; self.prop = None }
             Duplicate => {
-                if let (Some(g), [l]) = (self.group, &ids[..]) { return self.edit_layers("Gandakan grup", false, &[*l], |l| crate::timeline::dup_group(&mut l.root, g)) }
+                if let (Some(g), [l]) = (self.group, &ids[..]) { return self.edit_layers("Duplicate Group", false, &[*l], |l| crate::timeline::dup_group(&mut l.root, g)) }
                 let mut n = vec![];
-                self.edit_comp("Gandakan layer", false, |c| n = ops::duplicate(c, &ids));
+                self.edit_comp("Duplicate Layers", false, |c| n = ops::duplicate(c, &ids));
                 if !n.is_empty() { self.sel = n }
             }
-            Split => self.edit_comp("Belah layer", false, |c| for i in ids { ops::split(c, i, t); }),
+            Split => self.edit_comp("Split Layer", false, |c| for i in ids { ops::split(c, i, t); }),
             Delete => {
                 if !self.keys.is_empty() {
-                    self.on_keys("Hapus keyframe", |p, ix| {
+                    self.on_keys("Delete Keyframes", |p, ix| {
                         if ix.len() == p.keys.len() { p.value = p.keys[0].v.clone() }
                         for i in ix.iter().rev() { p.keys.remove(*i); }
                     });
                     self.keys.clear();
                 } else if let Some(g) = self.group.filter(|g| ids.iter().any(|l| self.layer(*l).is_some_and(|l| l.root.find_group(*g).is_some()))) {
-                    self.edit_layers("Hapus grup", false, &ids, |l| { l.root.remove_group(g); });
+                    self.edit_layers("Delete Group", false, &ids, |l| { l.root.remove_group(g); });
                     self.group = None;
                 } else if !ids.is_empty() {
                     let ids: Vec<u64> = ids.into_iter().filter(|i| self.layer(*i).is_some_and(|l| !l.lock)).collect();
                     let n = ids.len();
-                    self.edit_comp("Hapus layer", false, |c| ops::delete_layers(c, &ids));
+                    self.edit_comp("Delete Layers", false, |c| ops::delete_layers(c, &ids));
                     if n > 0 { self.say_undo(if n == 1 { "Layer dihapus".into() } else { format!("{n} layer dihapus") }) }
                 } else if !self.items.is_empty() {
                     let it = std::mem::take(&mut self.items);
-                    self.edit("Hapus item", false, |p| ops::delete_items(p, &it));
+                    self.edit("Delete Items", false, |p| ops::delete_items(p, &it));
                     self.say_undo("Item dihapus dari proyek, beserta layer yang memakainya");
                 }
             }
@@ -376,18 +432,18 @@ impl App {
             CompSettings => if let (Some(id), Some(c)) = (self.comp, self.cur()) {
                 self.dialog = Some(Dialog::Comp(CompForm { id: Some(id), name: self.proj.item(id).map_or(String::new(), |i| i.name.clone()), c: Comp { layers: vec![], ..c.clone() }, from: None }));
             },
-            TrimComp => { self.edit_comp("Potong ke work area", false, |c| { let (a, z) = c.work; c.layers.iter_mut().for_each(|l| l.shift(-a)); c.markers.iter_mut().for_each(|m| m.t -= a); c.dur = z - a; c.work = (0., c.dur) }); self.tl.fit = true }
+            TrimComp => { self.edit_comp("Trim Comp to Work Area", false, |c| { let (a, z) = c.work; c.layers.iter_mut().for_each(|l| l.shift(-a)); c.markers.iter_mut().for_each(|m| m.t -= a); c.dur = z - a; c.work = (0., c.dur) }); self.tl.fit = true }
             CompMarker => self.edit_comp("Marker", false, |c| c.markers.push(bm_core::Marker { t, text: String::new() })),
-            Marker => self.edit_layers("Marker layer", false, &ids, |l| { let t = l.local(t); l.markers.push(bm_core::Marker { t, text: String::new() }) }),
+            Marker => self.edit_layers("Add Marker", false, &ids, |l| { let t = l.local(t); l.markers.push(bm_core::Marker { t, text: String::new() }) }),
             Queue => self.queue(),
             SaveFrame => if let (Some(id), Some(f)) = (self.comp, rfd::FileDialog::new().set_file_name("frame.png").add_filter("PNG", &["png"]).save_file()) {
                 let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).frame(id, t, 1., false);
                 match image::save_buffer(&f, &b.to_rgba8(), b.w as u32, b.h as u32, image::ColorType::Rgba8) { Ok(()) => self.say("Frame disimpan"), Err(e) => self.err(format!("Frame tidak bisa disimpan: {e}")) }
             },
-            NewText => { let mut l = Layer::new("Teks", LayerKind::Text, dur, size); l.tr_mut("position").value = mid; self.add_layer(l); self.right = RightTab::Props; self.focus_text = true }
+            NewText => { let mut l = Layer::new("Text", LayerKind::Text, dur, size); l.tr_mut("position").value = mid; self.add_layer(l); self.right = RightTab::Props; self.focus_text = true }
             NewSolid | NewAdjust => {
                 let adj = c == NewAdjust;
-                let mut l = Layer::new(if adj { "Adjustment" } else { "Solid" }, LayerKind::Solid, dur, size);
+                let mut l = Layer::new(if adj { "Adjustment Layer" } else { "Solid" }, LayerKind::Solid, dur, size);
                 l.adjustment = adj;
                 l.tr_mut("anchor").value = mid;
                 if let Some(g) = l.root.child_mut("source") {
@@ -396,10 +452,10 @@ impl App {
                 }
                 self.add_layer(l);
             }
-            NewShape => { let l = Layer::new("Shape", LayerKind::Shape, dur, size); let id = l.id; self.add_layer(l); self.tl.open.insert(id); }
+            NewShape => { let l = Layer::new("Shape Layer", LayerKind::Shape, dur, size); let id = l.id; self.add_layer(l); self.tl.open.insert(id); }
             NewNull => { let mut l = Layer::new("Null", LayerKind::Null, dur, size); l.tr_mut("anchor").value = Value::V3([50., 50., 0.]); self.add_layer(l); }
             NewCamera => {
-                let mut l = Layer::new("Kamera", LayerKind::Camera, dur, size);
+                let mut l = Layer::new("Camera", LayerKind::Camera, dur, size);
                 let z = size[0] * 50. / 36.;
                 l.tr_mut("position").value = Value::V3([size[0] / 2., size[1] / 2., -z]);
                 if let Some(g) = l.root.child_mut("camera") {
@@ -409,21 +465,21 @@ impl App {
                 if !self.cur().is_some_and(|c| c.layers.iter().any(|l| l.three_d)) { self.say("Kamera hanya memengaruhi layer yang sakelar 3D-nya menyala") }
             }
             NewLight => {
-                let mut l = Layer::new("Cahaya", LayerKind::Light, dur, size);
+                let mut l = Layer::new("Light", LayerKind::Light, dur, size);
                 l.tr_mut("position").value = Value::V3([size[0] * 0.65, size[1] * 0.2, -size[0] * 0.4]);
                 if let Some(p) = l.root.child_mut("light").and_then(|g| g.prop_mut("target")) { p.value = mid }
                 self.add_layer(l);
             }
             Precompose => self.dialog = Some(Dialog::Precomp { name: format!("Pre-comp {}", self.proj.comps().count()) }),
-            Toggle3d => self.edit_layers("Layer 3D", false, &ids, |l| if l.is_visual() || l.kind == LayerKind::Null { l.three_d = !l.three_d }),
+            Toggle3d => self.edit_layers("3D Layer", false, &ids, |l| if l.is_visual() || l.kind == LayerKind::Null { l.three_d = !l.three_d }),
             Remap => {
                 let p = self.proj.clone();
-                self.edit_layers("Time Remap", false, &ids, |l| if let LayerKind::Item(i) = l.kind { if let Some((_, d)) = p.item_size(i).filter(|s| s.1 > 0.) { let on = !l.remap; ops::enable_remap(l, d, on) } });
+                self.edit_layers("Enable Time Remapping", false, &ids, |l| if let LayerKind::Item(i) = l.kind { if let Some((_, d)) = p.item_size(i).filter(|s| s.1 > 0.) { let on = !l.remap; ops::enable_remap(l, d, on) } });
                 self.tl.open.extend(ids);
             }
             Reverse => {
                 let p = self.proj.clone();
-                self.edit_layers("Putar mundur", false, &ids, |l| if matches!(l.kind, LayerKind::Item(i) if p.item_size(i).is_some_and(|s| s.1 > 0.)) {
+                self.edit_layers("Time-Reverse Layer", false, &ids, |l| if matches!(l.kind, LayerKind::Item(i) if p.item_size(i).is_some_and(|s| s.1 > 0.)) {
                     // Titik nol lokal pindah ke ujung lain supaya rentang yang tampil tetap.
                     let (a, z) = (l.tin, l.tout);
                     let LayerKind::Item(i) = l.kind else { return };
@@ -438,27 +494,27 @@ impl App {
                     let p = self.proj.clone();
                     let Some((c, l)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| Some((c, c.layer(id)?))) else { continue };
                     let w = bm_core::eval::local_matrix(&p, c, l, t).transform_point3([a[0], a[1], 0.].into());
-                    self.edit_layers("Anchor ke tengah", true, &[id], |l| { let lt = l.local(t); l.tr_mut("anchor").set(lt, Value::V3([a[0], a[1], 0.])); l.tr_mut("position").set(lt, Value::V3(w.to_array())) });
+                    self.edit_layers("Center Anchor Point", true, &[id], |l| { let lt = l.local(t); l.tr_mut("anchor").set(lt, Value::V3([a[0], a[1], 0.])); l.tr_mut("position").set(lt, Value::V3(w.to_array())) });
                 }
             },
-            CenterLayer => self.edit_layers("Layer ke tengah", false, &ids, |l| { let lt = l.local(t); let z = l.tr("position").at(lt).v3()[2]; l.tr_mut("position").set(lt, Value::V3([size[0] / 2., size[1] / 2., z])) }),
+            CenterLayer => self.edit_layers("Center in View", false, &ids, |l| { let lt = l.local(t); let z = l.tr("position").at(lt).v3()[2]; l.tr_mut("position").set(lt, Value::V3([size[0] / 2., size[1] / 2., z])) }),
             FitComp => for id in ids {
                 if let Some(b) = self.layer_bounds(id) {
                     let k = (size[0] / (b[2] - b[0]).max(1.)).min(size[1] / (b[3] - b[1]).max(1.)) * 100.;
                     let a = [(b[0] + b[2]) / 2., (b[1] + b[3]) / 2., 0.];
-                    self.edit_layers("Paskan ke komposisi", true, &[id], |l| { let lt = l.local(t); l.tr_mut("anchor").set(lt, Value::V3(a)); l.tr_mut("scale").set(lt, Value::V3([k, k, 100.])); l.tr_mut("position").set(lt, Value::V3([size[0] / 2., size[1] / 2., 0.])) });
+                    self.edit_layers("Fit to Comp", true, &[id], |l| { let lt = l.local(t); l.tr_mut("anchor").set(lt, Value::V3(a)); l.tr_mut("scale").set(lt, Value::V3([k, k, 100.])); l.tr_mut("position").set(lt, Value::V3([size[0] / 2., size[1] / 2., 0.])) });
                 }
             },
-            FlipH | FlipV => { let i = (c == FlipV) as usize; self.edit_layers("Balik layer", false, &ids, |l| { let f = |v: &Value| { let mut s = v.v3(); s[i] = -s[i]; Value::V3(s) }; let p = l.tr_mut("scale"); p.value = f(&p.value); p.keys.iter_mut().for_each(|k| k.v = f(&k.v)) }) }
-            TrimIn => self.edit_layers("Pangkas awal", false, &ids, |l| if t < l.tout - fd / 2. { l.tin = t }),
-            TrimOut => self.edit_layers("Pangkas akhir", false, &ids, |l| if t + fd > l.tin + fd / 2. { l.tout = t + fd }),
-            MoveIn => self.edit_layers("Geser awal", false, &ids, |l| l.shift(t - l.tin)),
-            MoveOut => self.edit_layers("Geser akhir", false, &ids, |l| l.shift(t + fd - l.tout)),
-            Up | Down => self.edit_comp("Ubah urutan layer", false, |k| ops::reorder(k, &ids, if c == Up { -1 } else { 1 })),
-            Sequence => self.edit_comp("Susun berurutan", false, |c| { let mut at = None; for id in &ids { if let Some(l) = c.layer_mut(*id) { let s = at.unwrap_or(l.tin); l.shift(s - l.tin); at = Some(l.tout) } } }),
+            FlipH | FlipV => { let i = (c == FlipV) as usize; self.edit_layers("Flip Layer", false, &ids, |l| { let f = |v: &Value| { let mut s = v.v3(); s[i] = -s[i]; Value::V3(s) }; let p = l.tr_mut("scale"); p.value = f(&p.value); p.keys.iter_mut().for_each(|k| k.v = f(&k.v)) }) }
+            TrimIn => self.edit_layers("Trim In Point", false, &ids, |l| if t < l.tout - fd / 2. { l.tin = t }),
+            TrimOut => self.edit_layers("Trim Out Point", false, &ids, |l| if t + fd > l.tin + fd / 2. { l.tout = t + fd }),
+            MoveIn => self.edit_layers("Move In Point", false, &ids, |l| l.shift(t - l.tin)),
+            MoveOut => self.edit_layers("Move Out Point", false, &ids, |l| l.shift(t + fd - l.tout)),
+            Up | Down => self.edit_comp("Layer Order", false, |k| ops::reorder(k, &ids, if c == Up { -1 } else { 1 })),
+            Sequence => self.edit_comp("Sequence Layers", false, |c| { let mut at = None; for id in &ids { if let Some(l) = c.layer_mut(*id) { let s = at.unwrap_or(l.tin); l.shift(s - l.tin); at = Some(l.tout) } } }),
             EasyEase | EaseIn | EaseOut | Hold | LinearKeys => {
                 let e = match c { EasyEase => EaseKind::Easy, EaseIn => EaseKind::In, EaseOut => EaseKind::Out, Hold => EaseKind::Hold, _ => EaseKind::Linear };
-                self.on_keys("Ubah easing", |p, i| ops::apply_ease(p, i, e));
+                self.on_keys("Keyframe Interpolation", |p, i| ops::apply_ease(p, i, e));
             }
             KeysLeft => self.nudge_keys(-1),
             KeysRight => self.nudge_keys(1),
@@ -513,6 +569,17 @@ impl App {
                 self.tl.open.extend(ids);
                 self.tl.open.extend(g);
             }
+            // Lewat jendela supaya memakai papan klip sistem yang sama dengan Ctrl+C.
+            Copy => ctx.send_viewport_cmd(egui::ViewportCommand::RequestCopy),
+            Cut => ctx.send_viewport_cmd(egui::ViewportCommand::RequestCut),
+            Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+            Purge => { self.engine.clear(); self.rev += 1; self.say("Cache memori dikosongkan") }
+            WinProject => self.left = LeftTab::Project,
+            WinFx => self.left = LeftTab::Effects,
+            WinProps => self.right = RightTab::Props,
+            WinLib => self.right = RightTab::Library,
+            WinTime => self.show_queue = false,
+            WinQueue => self.show_queue = true,
             Presets => { self.right = RightTab::Library; if self.sel.is_empty() { if let Some(i) = self.cur().and_then(|c| c.layers.first()).map(|l| l.id) { self.select(i, false) } } }
             Graph => self.tl.graph = !self.tl.graph,
             ZoomFit => self.view.fit = true,
@@ -583,7 +650,7 @@ impl App {
     fn audio_keys(&mut self) {
         let (Some(cid), Some(c)) = (self.comp, self.cur()) else { return };
         let Some(l) = self.sel.first().and_then(|i| c.layer(*i)).filter(|l| crate::timeline::has_sound(&self.proj, l)) else { return self.err("Pilih layer yang punya suara") };
-        let (p, e, tx, id, name) = (self.proj.clone(), self.engine.clone(), self.tx.clone(), l.id, format!("Amplitudo {}", l.name));
+        let (p, e, tx, id, name) = (self.proj.clone(), self.engine.clone(), self.tx.clone(), l.id, format!("Audio Amplitude {}", l.name));
         self.pending += 1;
         std::thread::spawn(move || {
             let Some(c) = p.comp(cid) else { return };

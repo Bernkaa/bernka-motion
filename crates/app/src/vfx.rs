@@ -41,9 +41,9 @@ impl Default for FxUi {
         FxUi { brush: 24., minus: false, stiff: false, mesh_on: true, pts: vec![], rec: None, outline: None, mesh: None, insert: 0, next: vec![] }
     }
 }
-const PICK: &str = "Memilih objek";
+const PICK: &str = "Roto Brush";
 pub const SURFACE: [&str; 4] = ["tl", "tr", "br", "bl"];
-pub const MOTIONS: [(Motion, &str); 4] = [(Motion::Perspective, "Perspektif (bidang miring)"), (Motion::Affine, "Geser, putar, skala, condong"), (Motion::Similarity, "Geser, putar, skala"), (Motion::Translate, "Geser saja")];
+pub const MOTIONS: [(Motion, &str); 4] = [(Motion::Perspective, "Perspective"), (Motion::Affine, "Position, Scale, Rotation & Skew"), (Motion::Similarity, "Position, Scale & Rotation"), (Motion::Translate, "Position")];
 
 fn data_of(g: &Group) -> Option<&bm_core::data::Blob> {
     g.prop("data")?.value.data()
@@ -82,7 +82,7 @@ impl App {
         let g = new_group(kind, self.proj.layer_size(c, c.layer(lid)?));
         let u = g.uid;
         let first = kind == "fx.roto";
-        self.edit_layers("Tambah efek", false, &[lid], |l| if let Some(e) = l.root.child_mut("effects") {
+        self.edit_layers("Add Effect", false, &[lid], |l| if let Some(e) = l.root.child_mut("effects") {
             // Seleksi bekerja pada gambar asli, jadi dipasang sebelum efek lain.
             if first { e.items.insert(0, Node::Group(g.clone())) } else { e.items.push(Node::Group(g.clone())) }
         });
@@ -127,7 +127,7 @@ impl App {
             vfx::roto_stroke(&src, &e.media, &e.content, old.as_ref(), k, add, &dabs)
         }, move |a, r| {
             let empty = r.frames.values().all(|s| !s.bytes().any(|b| b != b'A') || r.w * r.h == 0);
-            a.set_fx("Coretan seleksi", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
+            a.set_fx("Roto Brush Stroke", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
             if empty { a.err("Tidak ada yang terpilih. Coret lebih panjang di dalam objek.") }
             if !a.fxui.next.is_empty() { let (add, pts) = a.fxui.next.remove(0); a.roto_paint(add, &pts) }
         });
@@ -142,9 +142,9 @@ impl App {
     }
     pub fn roto_spread(&mut self) {
         let Some(cid) = self.comp else { return };
-        let Some((lid, fx, n)) = self.roto_left() else { return self.err("Pilih layer yang sudah dicoret dengan Seleksi Kuas") };
+        let Some((lid, fx, n)) = self.roto_left() else { return self.err("Pilih layer yang sudah dicoret dengan Roto Brush Tool") };
         if n == 0 { return self.say("Seluruh klip sudah terproses") }
-        self.work("Meneruskan seleksi", move |p, e, tick| {
+        self.work("Propagating Roto Brush", move |p, e, tick| {
             let src = vfx::Source::new(p, cid, lid, fx).ok_or("Layer tidak ditemukan")?;
             let c = p.comp(cid).ok_or("Komposisi tidak ditemukan")?;
             let l = c.layer(lid).ok_or("Layer tidak ditemukan")?;
@@ -154,8 +154,8 @@ impl App {
         }, move |a, (r, span)| {
             // Hasil sebagian tetap disimpan saat dibatalkan.
             let left = vfx::roto_missing(&r, span);
-            a.set_fx("Teruskan seleksi", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
-            if left == 0 { a.say("Selesai. Putar klipnya; bila ada frame yang meleset, coret di sana lalu teruskan lagi.") } else { a.err(format!("{left} frame belum terproses. Yang sudah jadi tetap disimpan.")) }
+            a.set_fx("Propagate Roto Brush", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
+            if left == 0 { a.say("Selesai. Putar klipnya; bila ada frame yang meleset, coret di sana lalu Propagate lagi.") } else { a.err(format!("{left} frame belum terproses. Yang sudah jadi tetap disimpan.")) }
         });
     }
 
@@ -171,7 +171,7 @@ impl App {
         if !self.one().is_some_and(Self::is_clip) { return self.err("Pilih satu layer video dulu") }
         if self.plane_mask().is_none() {
             self.set_tool(Tool::Pen);
-            return self.say("Klik empat sudut permukaan datar (layar, papan, dinding), tutup di titik pertama, lalu jalankan Lacak bidang lagi.");
+            return self.say("Klik empat sudut permukaan datar (layar, papan, dinding), tutup di titik pertama, lalu jalankan Animation > Track Mask lagi.");
         }
         self.dialog = Some(Dialog::Planar { motion: 0 });
     }
@@ -180,7 +180,7 @@ impl App {
         let Some(fx) = self.ensure_fx(lid, "fx.planar") else { return };
         let (t, poly) = (self.time, BPath { closed: true, ..path.clone() }.flatten(8));
         let quad = corners_of(&path);
-        self.work("Melacak bidang", move |p, e, tick| {
+        self.work("Analyzing Mask", move |p, e, tick| {
             let src = vfx::Source::new(p, cid, lid, fx).ok_or("Layer tidak ditemukan")?;
             let c = p.comp(cid).ok_or("Komposisi tidak ditemukan")?;
             let l = c.layer(lid).ok_or("Layer tidak ditemukan")?;
@@ -190,9 +190,9 @@ impl App {
             let n = d.h.len();
             let mut v = vec![("data", vfx::blob(Data::Plane(d)))];
             v.extend(SURFACE.iter().zip(quad).map(|(k, q)| (*k, Value::V2(q))));
-            a.set_fx("Lacak bidang", cid, lid, fx, v);
+            a.set_fx("Track Mask", cid, lid, fx, v);
             // Mask hanya penanda daerah; dimatikan supaya gambarnya tidak terpotong.
-            a.edit_layers("Lacak bidang", true, &[lid], |l| if let Some(p) = l.root.find_group_mut(mask).and_then(|g| g.prop_mut("mode")) { p.value = Value::Num(4.) });
+            a.edit_layers("Track Mask", true, &[lid], |l| if let Some(p) = l.root.find_group_mut(mask).and_then(|g| g.prop_mut("mode")) { p.value = Value::Num(4.) });
             a.sel = vec![lid];
             a.group = Some(fx);
             a.left = LeftTab::Effects;
@@ -212,7 +212,7 @@ impl App {
     }
     pub fn plane_insert(&mut self, lid: u64, fx: u64, src: u64) {
         let Some(cid) = self.comp else { return };
-        self.edit("Tempel layer ke permukaan", false, |p| {
+        self.edit("Insert Layer", false, |p| {
             let Some(c) = p.comp_mut(cid) else { return };
             if let Some(l) = c.layer_mut(src) { l.visible = false }
             if let Some(g) = c.layer_mut(lid).and_then(|l| l.root.find_group_mut(fx)) {
@@ -222,7 +222,7 @@ impl App {
         self.say("Layer ditempel. Seret keempat sudutnya di viewer bila perlu dirapikan.");
     }
     pub fn plane_stabilize(&mut self, lid: u64, fx: u64) {
-        if let Some(c) = self.comp { self.set_fx("Stabilkan gambar", c, lid, fx, vec![("mode", Value::Num(2.))]) }
+        if let Some(c) = self.comp { self.set_fx("Stabilize", c, lid, fx, vec![("mode", Value::Num(2.))]) }
         self.say("Permukaan sekarang diam. Naikkan Stabilize Zoom untuk menutup tepi yang kosong.");
     }
     /// Keyframe path mask mengikuti permukaan.
@@ -241,7 +241,7 @@ impl App {
             Some((l.local(t), BPath { closed: b.closed, pts: b.pts.iter().map(|k| { let q = ap(k.p); let e = |o: [f64; 2]| { let z = ap([k.p[0] + o[0], k.p[1] + o[1]]); [z[0] - q[0], z[1] - q[1]] }; BPt { p: q, i: e(k.i), o: e(k.o) } }).collect() }))
         }).collect();
         let n = keys.len();
-        self.edit_layers("Mask mengikuti permukaan", false, &[lid], |l| if let Some(g) = l.root.find_group_mut(mask) {
+        self.edit_layers("Apply Track to Mask", false, &[lid], |l| if let Some(g) = l.root.find_group_mut(mask) {
             if let Some(q) = g.prop_mut("mode") { q.value = Value::Num(0.) }
             if let Some(q) = g.prop_mut("path") { q.keys = keys.iter().map(|(t, b)| Key::new(*t, Value::Path(b.clone()))).collect() }
         });
@@ -265,7 +265,7 @@ impl App {
             n += 1;
         }
         if n == 0 { return self.err("Layer itu tidak tampil bersamaan dengan bagian yang terlacak") }
-        self.edit_layers("Corner Pin dari pelacakan", false, &[dst], |l| if let Some(e) = l.root.child_mut("effects") { e.items.push(Node::Group(pin.clone())) });
+        self.edit_layers("Create Corner Pin", false, &[dst], |l| if let Some(e) = l.root.child_mut("effects") { e.items.push(Node::Group(pin.clone())) });
         self.sel = vec![dst];
         self.say(format!("Corner Pin dibuat dengan {n} keyframe per sudut"));
     }
@@ -290,9 +290,9 @@ impl App {
     pub fn track_camera(&mut self, fov: Option<f64>) {
         let (Some(cid), Some(lid)) = (self.comp, self.one().map(|l| l.id)) else { return };
         let focal = fov.map(|f| 0.5 / (f.to_radians() / 2.).tan());
-        self.work("Melacak kamera", move |p, e, tick| vfx::track_camera(p, &e.media, &e.content, cid, lid, focal, tick), move |a, (d, cam)| {
+        self.work("Analyzing in Background", move |p, e, tick| vfx::track_camera(p, &e.media, &e.content, cid, lid, focal, tick), move |a, (d, cam)| {
             let (n, rms, tripod, id) = (d.points.len(), d.rms, d.tripod, cam.id);
-            a.edit("Lacak kamera", false, |p| {
+            a.edit("Track Camera", false, |p| {
                 let Some(c) = p.comp_mut(cid) else { return };
                 let s = [c.w as f64, c.h as f64];
                 let Some(l) = c.layer_mut(lid) else { return };
@@ -326,7 +326,7 @@ impl App {
         let p = self.proj.clone();
         let Some(c) = self.comp.and_then(|x| p.comp(x)) else { return };
         let v = self.cam_seen(&p, c);
-        if v.is_empty() { return self.err("Tidak ada titik terlacak di frame ini. Jalankan Animasi > Lacak kamera 3D.") }
+        if v.is_empty() { return self.err("Tidak ada titik terlacak di frame ini. Jalankan Animation > Track Camera.") }
         let mut hit: Vec<usize> = match b {
             Some(b) => v.iter().filter(|q| q.1[0] >= a[0].min(b[0]) && q.1[0] <= a[0].max(b[0]) && q.1[1] >= a[1].min(b[1]) && q.1[1] <= a[1].max(b[1])).map(|q| q.0).collect(),
             None => {
@@ -364,12 +364,12 @@ impl App {
             for n in ["rotation", "rotation_x", "rotation_y"] { let q = l.tr_mut(n); q.keys.clear(); q.value = Value::Num(0.) }
         };
         let Some(kind) = kind else {
-            self.edit_layers("Taruh di adegan", false, &[existing], |l| put(l, 0.5));
+            self.edit_layers("Attach to Target", false, &[existing], |l| put(l, 0.5));
             self.sel = vec![existing];
             self.set_tool(Tool::Select);
             return self.say("Layer ditaruh di permukaan itu dan mengikuti gerak kamera");
         };
-        let mut l = Layer::new(match kind { LayerKind::Text => "Teks 3D", LayerKind::Solid => "Bidang 3D", _ => "Null 3D" }, kind.clone(), c.dur, s);
+        let mut l = Layer::new(match kind { LayerKind::Text => "3D Text", LayerKind::Solid => "Track Solid", _ => "Track Null" }, kind.clone(), c.dur, s);
         put(&mut l, if kind == LayerKind::Null { 1. } else { 0.6 });
         match kind {
             LayerKind::Solid => {
@@ -418,10 +418,10 @@ impl App {
         let stiff = self.fxui.stiff;
         let mut n = new_group("pin", [1.; 2]).with("rest", Value::V2(rest)).with("position", Value::V2(x)).with("type", Value::Num(stiff as u8 as f64));
         let k = g.map_or(0, |g| g.groups().count()) + 1;
-        n.name = format!("{} {k}", if stiff { "Pin kaku" } else { "Pin" });
+        n.name = format!("{} {k}", if stiff { "Starch Pin" } else { "Puppet Pin" });
         if !stiff { if let Some(p) = n.prop_mut("position") { p.set_key(t, Value::V2(x)); } }
         let u = n.uid;
-        self.edit_layers("Tambah pin", false, &[lid], |l| if let Some(g) = l.root.find_group_mut(fx) { g.items.push(Node::Group(n.clone())) });
+        self.edit_layers("New Pin", false, &[lid], |l| if let Some(g) = l.root.find_group_mut(fx) { g.items.push(Node::Group(n.clone())) });
         self.group = Some(u);
         self.tl.open.insert(lid);
     }
@@ -449,7 +449,7 @@ impl App {
         let Some(x) = Map::new(&p, c, l, self.time).inv(q) else { return };
         let (a, t) = (from.map(|f| l.local(f)), l.local(self.time));
         let stiff = g.prop("type").is_some_and(|p| p.value.num() > 0.5);
-        self.edit_comp("Gerakkan pin", true, |c| if let Some(l) = c.layer_mut(lid) {
+        self.edit_comp("Move Pin", true, |c| if let Some(l) = c.layer_mut(lid) {
             if stiff { if let Some(r) = l.root.find_group_mut(pin).and_then(|g| g.prop_mut("rest")) { r.value = Value::V2(x) } }
             if let Some(p) = l.root.find_prop_mut(prop) {
                 if let Some(a) = a { p.keys.retain(|k| k.t <= a + 1e-6 || k.t > t + 1e-6) }
@@ -556,7 +556,7 @@ impl App {
                 bar(ctx, "fxtask", area, Align2::CENTER_BOTTOM, |ui| {
                     ui.label(name);
                     ui.add(egui::ProgressBar::new((a as f32 / b as f32).min(1.)).desired_width(220.).fill(EMBER)); ui.label(RichText::new(format!("{:.0}%", (a * 100) as f32 / b as f32)).font(mono(12.)));
-                    if ui.add_enabled(!cancel.load(Relaxed), egui::Button::new("Batalkan")).clicked() { cancel.store(true, Relaxed) }
+                    if ui.add_enabled(!cancel.load(Relaxed), egui::Button::new("Stop")).clicked() { cancel.store(true, Relaxed) }
                 });
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
@@ -570,25 +570,25 @@ impl App {
                 let busy = self.task.is_some();
                 let mut v = view.map_or(0, |v| v.2);
                 bar(ctx, "fxroto", area, Align2::CENTER_TOP, |ui| {
-                    ui.selectable_value(&mut self.fxui.minus, false, format!("{} Tambah", ic::PLUS));
-                    ui.selectable_value(&mut self.fxui.minus, true, format!("{} Kurangi", ic::MINUS)).on_hover_text("Atau tahan Alt sambil mencoret");
+                    ui.selectable_value(&mut self.fxui.minus, false, format!("{} Foreground", ic::PLUS));
+                    ui.selectable_value(&mut self.fxui.minus, true, format!("{} Background", ic::MINUS)).on_hover_text("Atau tahan Alt sambil mencoret");
                     ui.separator();
-                    ui.label("Kuas");
+                    ui.label("Brush");
                     ui.add(egui::Slider::new(&mut self.fxui.brush, 2. ..=200.).logarithmic(true).max_decimals(0));
                     if let Some((_, _, n)) = left {
                         ui.separator();
-                        egui::ComboBox::from_id_salt("rotoview").selected_text(["Hasil", "Matte", "Sorotan"][v.min(2)]).width(74.).show_ui(ui, |ui| for (i, n) in ["Hasil", "Matte", "Sorotan"].iter().enumerate() { ui.selectable_value(&mut v, i, *n); });
-                        if n > 0 { go = ui.add_enabled(!busy, egui::Button::new(RichText::new(format!("Teruskan ke seluruh klip ({n} frame)")).color(BG)).fill(EMBER)).clicked() } else { ui.label(RichText::new(format!("{} Seluruh klip siap", ic::CHECK)).color(MINT)); }
+                        egui::ComboBox::from_id_salt("rotoview").selected_text(["Final Result", "Alpha Matte", "Overlay"][v.min(2)]).width(96.).show_ui(ui, |ui| for (i, n) in ["Final Result", "Alpha Matte", "Overlay"].iter().enumerate() { ui.selectable_value(&mut v, i, *n); });
+                        if n > 0 { go = ui.add_enabled(!busy, egui::Button::new(RichText::new(format!("Propagate ({n} frames)")).color(BG)).fill(EMBER)).clicked() } else { ui.label(RichText::new(format!("{} Propagated", ic::CHECK)).color(MINT)); }
                     }
                 });
                 if let Some((l, u, old)) = view { if v != old { self.set_prop(l, u, Value::Num(v as f64)) } }
                 if go { self.roto_spread() }
             }
             Tool::Puppet => bar(ctx, "fxpup", area, Align2::CENTER_TOP, |ui| {
-                ui.selectable_value(&mut self.fxui.stiff, false, "Pin gerak");
-                ui.selectable_value(&mut self.fxui.stiff, true, "Pin kaku").on_hover_text("Menahan daerah di sekitarnya supaya tidak ikut melentur");
+                ui.selectable_value(&mut self.fxui.stiff, false, "Position Pin");
+                ui.selectable_value(&mut self.fxui.stiff, true, "Starch Pin").on_hover_text("Menahan daerah di sekitarnya supaya tidak ikut melentur");
                 ui.separator();
-                ui.checkbox(&mut self.fxui.mesh_on, "Jaring");
+                ui.checkbox(&mut self.fxui.mesh_on, "Show Mesh");
                 ui.label(RichText::new("Ctrl + seret merekam gerak. Delete menghapus pin.").color(MUTED));
             }),
             Tool::Points => {
@@ -597,10 +597,10 @@ impl App {
                 let others: Vec<(u64, String)> = self.cur().map_or(vec![], |c| c.layers.iter().filter(|l| l.is_visual() && !l.adjustment && l.effects().all(|g| g.kind != "fx.camtrack")).map(|l| (l.id, l.name.clone())).collect());
                 bar(ctx, "fxcam", area, Align2::CENTER_TOP, |ui| {
                     if n == 0 { ui.label("Klik titik di permukaan yang diinginkan. Shift untuk menambah titik."); return }
-                    ui.label(format!("{n} titik"));
+                    ui.label(format!("{n} Track Points"));
                     ui.separator();
-                    for (i, t, k) in [(ic::TEXT_T, "Teks", LayerKind::Text), (ic::SQUARE, "Bidang warna", LayerKind::Solid), (ic::CROSSHAIR, "Null", LayerKind::Null)] { if ui.button(format!("{i} {t}")).clicked() { act = Some((Some(k), 0)) } }
-                    if !others.is_empty() { ui.menu_button("Taruh layer...", |ui| for (i, n) in &others { if ui.button(n).clicked() { act = Some((None, *i)); ui.close_menu() } }); }
+                    for (i, t, k) in [(ic::TEXT_T, "Text", LayerKind::Text), (ic::SQUARE, "Solid", LayerKind::Solid), (ic::CROSSHAIR, "Null", LayerKind::Null)] { if ui.button(format!("{i} {t}")).clicked() { act = Some((Some(k), 0)) } }
+                    if !others.is_empty() { ui.menu_button("Attach Layer...", |ui| for (i, n) in &others { if ui.button(n).clicked() { act = Some((None, *i)); ui.close_menu() } }); }
                 });
                 if let Some((k, i)) = act { self.add_at_points(k, i) }
             }
@@ -612,14 +612,14 @@ impl App {
         match d {
             Dialog::Planar { motion } => {
                 let mut ok = false;
-                keep &= crate::dialogs::window(ctx, "Lacak bidang", 400., |ui| {
+                keep &= crate::dialogs::window(ctx, "Track Mask", 400., |ui| {
                     ui.label("Permukaan di dalam mask dilacak maju dan mundur dari frame ini.");
                     ui.add_space(8.);
-                    ui.label("Gerak permukaan");
+                    ui.label("Method");
                     for (i, (_, n)) in MOTIONS.iter().enumerate() { ui.radio_value(motion, i, *n); }
                     ui.label(RichText::new("Perspektif cocok untuk layar, papan, dan dinding. Pilih yang lebih sederhana bila daerahnya kecil atau minim detail.").small().color(MUTED));
                     ui.add_space(8.);
-                    ok = ui.add(crate::dialogs::primary("Lacak")).clicked() || enter;
+                    ok = ui.add(crate::dialogs::primary("Analyze")).clicked() || enter;
                 });
                 if ok { self.track_plane(*motion); keep = false }
             }
@@ -628,7 +628,7 @@ impl App {
                 let list: Vec<(u64, String)> = self.cur().map_or(vec![], |c| c.layers.iter().filter(|x| x.id != l && x.is_visual() && !x.adjustment).map(|x| (x.id, x.name.clone())).collect());
                 if !list.iter().any(|x| x.0 == self.fxui.insert) { self.fxui.insert = list.first().map_or(0, |x| x.0) }
                 let mut act = 0;
-                keep &= crate::dialogs::window(ctx, "Pakai hasil pelacakan", 420., |ui| {
+                keep &= crate::dialogs::window(ctx, "Apply Track", 420., |ui| {
                     ui.label(info.as_str());
                     ui.add_space(8.);
                     if list.is_empty() { ui.label(RichText::new("Untuk menempelkan gambar, tambahkan layernya ke komposisi ini, lalu pilih di Effect Controls > Planar Track > Insert Layer.").color(MUTED)); } else {
@@ -637,35 +637,35 @@ impl App {
                             egui::ComboBox::from_id_salt("pins").selected_text(list.iter().find(|x| x.0 == self.fxui.insert).map_or("", |x| &x.1)).width(220.).show_ui(ui, |ui| for (i, n) in &list { ui.selectable_value(&mut self.fxui.insert, *i, n); });
                         });
                         ui.horizontal(|ui| {
-                            if ui.add(crate::dialogs::primary("Tempelkan ke permukaan")).clicked() || enter { act = 1 }
-                            if ui.button("Buat keyframe Corner Pin").on_hover_text("Untuk penyesuaian manual per frame").clicked() { act = 2 }
+                            if ui.add(crate::dialogs::primary("Insert Layer")).clicked() || enter { act = 1 }
+                            if ui.button("Create Corner Pin").on_hover_text("Untuk penyesuaian manual per frame").clicked() { act = 2 }
                         });
                     }
                     ui.add_space(6.);
                     ui.horizontal(|ui| {
-                        if ui.button("Gerakkan mask mengikuti permukaan").clicked() { act = 3 }
-                        if ui.button("Stabilkan gambar").clicked() { act = 4 }
+                        if ui.button("Apply to Mask").clicked() { act = 3 }
+                        if ui.button("Stabilize").clicked() { act = 4 }
                     });
                     ui.add_space(6.);
-                    if ui.button("Simpan datanya saja").clicked() { act = 5 }
+                    if ui.button("Keep Track Data Only").clicked() { act = 5 }
                 });
                 match act { 1 => self.plane_insert(l, f, self.fxui.insert), 2 => self.plane_corner_pin(l, f, self.fxui.insert), 3 => self.plane_mask_keys(l, f, m), 4 => self.plane_stabilize(l, f), _ => {} }
                 if act > 0 { keep = false }
             }
             Dialog::CamTrack { auto, fov } => {
                 let mut ok = false;
-                keep &= crate::dialogs::window(ctx, "Lacak kamera 3D", 420., |ui| {
+                keep &= crate::dialogs::window(ctx, "3D Camera Tracker", 420., |ui| {
                     ui.label("Gerak kamera asli dihitung dari videonya, lalu dibuat menjadi layer kamera. Teks dan gambar 3D akan tampak menempel di adegan.");
                     ui.add_space(8.);
-                    ui.radio_value(auto, true, "Cari bidang pandang lensa otomatis");
+                    ui.radio_value(auto, true, "Detect Angle of View Automatically");
                     ui.horizontal(|ui| {
-                        ui.radio_value(auto, false, "Bidang pandang mendatar");
+                        ui.radio_value(auto, false, "Horizontal Angle of View");
                         ui.add_enabled(!*auto, egui::DragValue::new(fov).range(10. ..=150.).suffix("°"));
                     });
                     ui.add_space(6.);
                     ui.label(RichText::new("Paling baik untuk video yang kameranya berpindah, tajam, dan tanpa zoom. Tutupi orang atau kendaraan yang bergerak besar dengan mask Subtract sebelum melacak. Hanya work area yang diproses.").small().color(MUTED));
                     ui.add_space(8.);
-                    ok = ui.add(crate::dialogs::primary("Lacak kamera")).clicked() || enter;
+                    ok = ui.add(crate::dialogs::primary("Track Camera")).clicked() || enter;
                 });
                 if ok { self.track_camera((!*auto).then_some(*fov)); keep = false }
             }

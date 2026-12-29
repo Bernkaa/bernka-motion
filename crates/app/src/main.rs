@@ -79,7 +79,7 @@ impl App {
             Tool::Orbit => "Seret untuk mengitari adegan 3D. Tekan C untuk alat kamera berikutnya.",
             Tool::PanCam => "Seret untuk menggeser kamera. Tekan C untuk alat kamera berikutnya.",
             Tool::Dolly => "Seret naik atau turun untuk mendekat dan menjauh.",
-            Tool::Roto => "Coret di dalam objek untuk memilihnya. Alt mengurangi. Lalu teruskan ke seluruh klip.",
+            Tool::Roto => "Coret di dalam objek untuk memilihnya. Tahan Alt untuk mengurangi, lalu klik Propagate.",
             Tool::Puppet => "Klik menaruh pin, seret pin menggerakkan gambar. Ctrl + seret merekam gerak sambil waktu berjalan.",
             Tool::Points => "Klik titik di sebuah permukaan, atau seret kotak. Lalu pilih yang ingin ditaruh di sana.",
             Tool::Track => "Klik detail yang kontras, misalnya sudut atau titik terang.",
@@ -140,14 +140,6 @@ impl eframe::App for App {
                     ui.menu_button(*m, |ui| {
                         ui.set_min_width(260.);
                         egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() - 60.).show(ui, |ui| self.menu(ui, m));
-                        if *m == "Berkas" && !self.prefs.recent.is_empty() {
-                            ui.menu_button("Proyek terakhir", |ui| for p in self.prefs.recent.clone() {
-                                if ui.button(p.display().to_string()).clicked() {
-                                    self.guard(After::Open(Some(p)), ctx);
-                                    ui.close_menu();
-                                }
-                            });
-                        }
                     });
                 }
             });
@@ -185,7 +177,7 @@ impl eframe::App for App {
             egui::Area::new("toast".into()).anchor(Align2::CENTER_BOTTOM, vec2(0., -40.)).order(egui::Order::Foreground).interactable(undo).show(ctx, |ui| {
                 egui::Frame::none().fill(HOVER).rounding(6.).inner_margin(10.).stroke(egui::Stroke::new(1f32, if *bad { ROSE } else { LINE })).show(ui, |ui| ui.horizontal(|ui| {
                     ui.label(RichText::new(s.as_str()).color(TEXT));
-                    if undo { hit = ui.button(RichText::new("Urungkan").color(EMBER)).clicked() }
+                    if undo { hit = ui.button(RichText::new("Undo").color(EMBER)).clicked() }
                 }));
             });
             if hit {

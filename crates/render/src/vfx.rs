@@ -384,7 +384,7 @@ pub fn track_camera(p: &Project, m: &dyn Media, cache: &ContentCache, cid: u64, 
     let world = |x: DVec3| base + x * if sol.nodal { zoom / x.z.max(0.2 * x.length()) } else { sc };
     let points = sol.points.iter().map(|p| { let t = &tr.trails[p.trail]; CamPoint { x: world(p.x).to_array(), a: (a as usize + t.start) as u32, b: (a as usize + t.start + t.p.len() - 1) as u32, err: (p.err * k) as f32 } }).collect();
     let size = [c.w as f64, c.h as f64];
-    let mut cam = Layer::new("Kamera Terlacak", LayerKind::Camera, c.dur, size);
+    let mut cam = Layer::new("3D Tracker Camera", LayerKind::Camera, c.dur, size);
     (cam.tin, cam.tout) = (c.time_of(a), c.time_of(z + 1));
     let (mut pos, mut ori): (Vec<Key>, Vec<Key>) = (vec![], vec![]);
     let mut last = [0f64; 3];

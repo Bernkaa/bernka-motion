@@ -63,8 +63,8 @@ pub fn value(ui: &mut Ui, id: egui::Id, s: &PSpec, v: &Value, three_d: bool, com
         (PKind::Layer, v) => {
             let cur = v.num() as u64;
             let mut n = cur;
-            egui::ComboBox::from_id_salt(id).selected_text(comp.layer(cur).map_or("Tidak ada", |l| &l.name)).width(110.).show_ui(ui, |ui| {
-                ui.selectable_value(&mut n, 0, "Tidak ada");
+            egui::ComboBox::from_id_salt(id).selected_text(comp.layer(cur).map_or("None", |l| &l.name)).width(110.).show_ui(ui, |ui| {
+                ui.selectable_value(&mut n, 0, "None");
                 for l in comp.layers.iter().filter(|l| l.id != me) {
                     ui.selectable_value(&mut n, l.id, &l.name);
                 }
@@ -77,7 +77,7 @@ pub fn value(ui: &mut Ui, id: egui::Id, s: &PSpec, v: &Value, three_d: bool, com
             let q = id.with("q");
             egui::ComboBox::from_id_salt(id).selected_text(t).truncate().width((ui.available_width() - 4.).clamp(60., 150.)).height(320.).show_ui(ui, |ui| {
                 let mut f: String = ui.data(|d| d.get_temp(q)).unwrap_or_default();
-                ui.add(egui::TextEdit::singleline(&mut f).hint_text("Cari font"));
+                ui.add(egui::TextEdit::singleline(&mut f).hint_text("Search Fonts"));
                 let lf = f.to_lowercase();
                 for x in font_list().iter().filter(|x| x.to_lowercase().contains(&lf)).take(200) {
                     ui.selectable_value(&mut n, x.clone(), x);
@@ -87,7 +87,7 @@ pub fn value(ui: &mut Ui, id: egui::Id, s: &PSpec, v: &Value, three_d: bool, com
             (n != *t).then_some(Value::Text(n))
         }
         (PKind::File(ext), Value::Text(t)) => {
-            let n = std::path::Path::new(t).file_name().map_or("Pilih berkas...".into(), |n| n.to_string_lossy().to_string());
+            let n = std::path::Path::new(t).file_name().map_or("Choose File...".into(), |n| n.to_string_lossy().to_string());
             if !ui.add(egui::Button::new(n).truncate()).on_hover_text(t).clicked() { return None }
             rfd::FileDialog::new().add_filter(ext.join(", "), ext).pick_file().map(|f| Value::Text(f.to_string_lossy().to_string()))
         }
@@ -108,7 +108,7 @@ pub fn value(ui: &mut Ui, id: egui::Id, s: &PSpec, v: &Value, three_d: bool, com
             let link = k == PKind::Scale;
             let lid = id.with("link");
             let mut on = ui.data_mut(|d| *d.get_persisted_mut_or(lid, true));
-            if link && ui.add(egui::Label::new(egui::RichText::new(if on { ic::LINK } else { ic::LINK_BREAK }).color(MUTED)).sense(Sense::click())).on_hover_text("Tautkan proporsi").clicked() {
+            if link && ui.add(egui::Label::new(egui::RichText::new(if on { ic::LINK } else { ic::LINK_BREAK }).color(MUTED)).sense(Sense::click())).on_hover_text("Constrain Proportions").clicked() {
                 on = !on;
                 ui.data_mut(|d| d.insert_persisted(lid, on));
             }

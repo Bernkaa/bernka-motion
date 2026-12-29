@@ -3706,7 +3706,7 @@
                           "Group": {
                             "uid": 557,
                             "kind": "fx.grain",
-                            "name": "Film Grain",
+                            "name": "Add Grain",
                             "enabled": true,
                             "items": [
                               {

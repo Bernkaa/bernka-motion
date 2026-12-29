@@ -216,7 +216,7 @@ impl App {
                     if ui.input(|i| i.pointer.any_released()) {
                         self.tl.reorder = None;
                         let ids = if self.sel.contains(&id) { self.sel.clone() } else { vec![id] };
-                        self.edit_comp("Ubah urutan layer", false, |c| {
+                        self.edit_comp("Layer Order", false, |c| {
                             let at = at - c.layers[..at.min(c.layers.len())].iter().filter(|l| ids.contains(&l.id)).count();
                             let (mv, mut rest): (Vec<Layer>, Vec<Layer>) = c.layers.drain(..).partition(|l| ids.contains(&l.id));
                             let at = at.min(rest.len());
@@ -262,7 +262,7 @@ impl App {
                 if r.middle_clicked() {
                     self.close_tab(id);
                 }
-                r.context_menu(|ui| if ui.button("Tutup tab").clicked() { self.close_tab(id); ui.close_menu() });
+                r.context_menu(|ui| if ui.button("Close").clicked() { self.close_tab(id); ui.close_menu() });
             }
             let n = self.jobs.len();
             if ui.selectable_label(self.show_queue, if n > 0 { format!("{}  Render Queue ({n})", ic::EXPORT) } else { format!("{}  Render Queue", ic::EXPORT) }).clicked() {
@@ -284,25 +284,25 @@ impl App {
         let mut u = ui.new_child(egui::UiBuilder::new().max_rect(l).layout(egui::Layout::left_to_right(egui::Align::Center)));
         u.label(egui::RichText::new(c.timecode(self.time)).font(mono(16.)).color(EMBER));
         u.label(egui::RichText::new(format!("f{}", c.frame_of(self.time))).font(mono(11.)).color(MUTED)).on_hover_text("Nomor frame");
-        u.add(egui::TextEdit::singleline(&mut self.tl.search).hint_text(format!("{} Cari properti", ic::MAGNIFYING_GLASS)).desired_width(120.));
+        u.add(egui::TextEdit::singleline(&mut self.tl.search).hint_text(format!("{} Search", ic::MAGNIFYING_GLASS)).desired_width(120.));
         for (i, on, tip, k) in [
-            (ic::CHART_LINE, self.tl.graph, "Graph editor (Shift+F3)", 0),
-            (ic::EYE_SLASH, self.tl.shy, "Sembunyikan layer shy", 1),
-            (ic::WIND, c.motion_blur, "Motion blur komposisi", 2),
-            (ic::MAGNET, self.tl.snap, "Snap saat menyeret", 3),
+            (ic::CHART_LINE, self.tl.graph, "Graph Editor (Shift+F3)", 0),
+            (ic::EYE_SLASH, self.tl.shy, "Hide Shy Layers", 1),
+            (ic::WIND, c.motion_blur, "Enable Motion Blur", 2),
+            (ic::MAGNET, self.tl.snap, "Snapping", 3),
         ] {
             if icon_button(&mut u, i, on, tip).clicked() {
-                match k { 0 => self.tl.graph = !self.tl.graph, 1 => self.tl.shy = !self.tl.shy, 2 => self.edit_comp("Motion blur komposisi", false, |c| c.motion_blur = !c.motion_blur), _ => self.tl.snap = !self.tl.snap }
+                match k { 0 => self.tl.graph = !self.tl.graph, 1 => self.tl.shy = !self.tl.shy, 2 => self.edit_comp("Enable Motion Blur", false, |c| c.motion_blur = !c.motion_blur), _ => self.tl.snap = !self.tl.snap }
             }
         }
-        if self.tl.graph && u.selectable_label(self.tl.speed, "Kecepatan").on_hover_text("Tampilkan grafik kecepatan").clicked() {
+        if self.tl.graph && u.selectable_label(self.tl.speed, "Speed Graph").on_hover_text("Edit Speed Graph").clicked() {
             self.tl.speed = !self.tl.speed;
         }
         // Judul kolom.
         let y = r.top() + 36.;
         let pt = ui.painter();
         let col = Cols::new(r.left(), lx);
-        for (x, s) in [(col.name + 24., "Layer"), (col.sw, "Sakelar"), (col.mode, "Mode"), (col.matte, "Matte"), (col.parent, "Induk")] {
+        for (x, s) in [(col.name + 24., "Layer Name"), (col.sw, "Switches"), (col.mode, "Mode"), (col.matte, "Track Matte"), (col.parent, "Parent & Link")] {
             pt.text(pos2(x, y), Align2::LEFT_CENTER, s, sans(11.), MUTED);
         }
         // Penggaris waktu.
@@ -367,13 +367,13 @@ impl App {
         r.context_menu(|ui| {
             let id = ui.id().with("txt");
             let mut s = ui.data(|d| d.get_temp::<String>(id)).unwrap_or(text.into());
-            ui.label("Catatan marker");
+            ui.label("Marker Comment");
             ui.text_edit_singleline(&mut s);
-            let done = ui.button("Simpan").clicked();
-            let del = ui.button("Hapus marker").clicked();
+            let done = ui.button("Save").clicked();
+            let del = ui.button("Delete Marker").clicked();
             if done || del {
                 let s2 = s.clone();
-                self.edit_comp("Ubah marker", false, |c| {
+                self.edit_comp("Edit Marker", false, |c| {
                     let m = match layer { Some(l) => match c.layer_mut(l) { Some(l) => &mut l.markers, None => return }, None => &mut c.markers };
                     if del { m.remove(i); } else { m[i].text = s2 }
                 });
@@ -391,10 +391,10 @@ impl App {
         let col = Cols::new(r.left(), lx);
         let cell = |x: f32, w: f32| Rect::from_min_size(pos2(x, r.top()), vec2(w, ROW));
         let mut tog: Option<(&str, fn(&mut Layer))> = None;
-        if mini(ui, cell(col.eye, 18.), id.with(1), if l.visible { ic::EYE } else { ic::EYE_CLOSED }, l.visible, "Tampilkan") { tog = Some(("Tampilkan/sembunyikan", |l| l.visible = !l.visible)) }
-        if has_sound(p, l) && mini(ui, cell(col.eye + 18., 18.), id.with(2), if l.audio { ic::SPEAKER_HIGH } else { ic::SPEAKER_SLASH }, l.audio, "Suara") { tog = Some(("Suara layer", |l| l.audio = !l.audio)) }
+        if mini(ui, cell(col.eye, 18.), id.with(1), if l.visible { ic::EYE } else { ic::EYE_CLOSED }, l.visible, "Video") { tog = Some(("Toggle Video", |l| l.visible = !l.visible)) }
+        if has_sound(p, l) && mini(ui, cell(col.eye + 18., 18.), id.with(2), if l.audio { ic::SPEAKER_HIGH } else { ic::SPEAKER_SLASH }, l.audio, "Audio") { tog = Some(("Toggle Audio", |l| l.audio = !l.audio)) }
         if mini(ui, cell(col.eye + 36., 18.), id.with(3), ic::CIRCLE, l.solo, "Solo") { tog = Some(("Solo", |l| l.solo = !l.solo)) }
-        if mini(ui, cell(col.eye + 54., 18.), id.with(4), if l.lock { ic::LOCK_SIMPLE } else { ic::LOCK_SIMPLE_OPEN }, l.lock, "Kunci") { tog = Some(("Kunci layer", |l| l.lock = !l.lock)) }
+        if mini(ui, cell(col.eye + 54., 18.), id.with(4), if l.lock { ic::LOCK_SIMPLE } else { ic::LOCK_SIMPLE_OPEN }, l.lock, "Lock") { tog = Some(("Lock Layer", |l| l.lock = !l.lock)) }
         let arrow = ui.interact(cell(col.name, 16.), id.with("open"), Sense::click());
         let open = self.tl.open.contains(&l.id);
         ui.painter().text(arrow.rect.center(), Align2::CENTER_CENTER, if open { ic::CARET_DOWN } else { ic::CARET_RIGHT }, sans(12.), MUTED);
@@ -409,7 +409,7 @@ impl App {
             ui.horizontal(|ui| for (i, k) in LABELS.iter().enumerate() {
                 let (b, resp) = ui.allocate_exact_size(vec2(16., 16.), Sense::click());
                 ui.painter().rect_filled(b, 3., *k);
-                if resp.clicked() { let ids = self.target(l.id); self.edit_layers("Warna label", false, &ids, |l| l.color = i as u8) }
+                if resp.clicked() { let ids = self.target(l.id); self.edit_layers("Label", false, &ids, |l| l.color = i as u8) }
             });
         });
         if cr.clicked() { ui.memory_mut(|m| m.toggle_popup(id.with("cp"))) }
@@ -419,7 +419,7 @@ impl App {
             let e = ui.put(nr.shrink(2.), egui::TextEdit::singleline(&mut s));
             if first { e.request_focus() }
             if e.lost_focus() {
-                if !s.trim().is_empty() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) { self.edit_layers("Ganti nama layer", false, &[l.id], |l| l.name = s.trim().into()) }
+                if !s.trim().is_empty() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) { self.edit_layers("Rename Layer", false, &[l.id], |l| l.name = s.trim().into()) }
             } else {
                 self.tl.rename = Some((l.id, s, false));
             }
@@ -440,10 +440,10 @@ impl App {
         let mut x = col.sw;
         for (k, i, on, tip, f) in [
             (10, ic::MASK_HAPPY, l.shy, "Shy", (|l: &mut Layer| l.shy = !l.shy) as fn(&mut Layer)),
-            (11, ic::FUNCTION, l.fx_on, "Efek menyala", |l| l.fx_on = !l.fx_on),
-            (12, ic::WIND, l.motion_blur, "Motion blur", |l| l.motion_blur = !l.motion_blur),
-            (13, ic::CIRCLE_HALF, l.adjustment, "Adjustment layer", |l| l.adjustment = !l.adjustment),
-            (14, ic::CUBE, l.three_d, "Layer 3D", |l| l.three_d = !l.three_d),
+            (11, ic::FUNCTION, l.fx_on, "Effects Switch", |l| l.fx_on = !l.fx_on),
+            (12, ic::WIND, l.motion_blur, "Motion Blur", |l| l.motion_blur = !l.motion_blur),
+            (13, ic::CIRCLE_HALF, l.adjustment, "Adjustment Layer", |l| l.adjustment = !l.adjustment),
+            (14, ic::CUBE, l.three_d, "3D Layer", |l| l.three_d = !l.three_d),
         ] {
             let show = match k { 10 => true, 14 => vis || l.kind == LayerKind::Null, 11 => l.effects().next().is_some(), 13 => vis && l.kind != LayerKind::Text, _ => vis };
             if show && mini(ui, cell(x, 18.), id.with(k), i, on, tip) { tog = Some((tip, f)) }
@@ -459,15 +459,15 @@ impl App {
                 if ui.selectable_label(m == *b, *n).clicked() { m = *b }
                 if matches!(b, Blend::Dissolve | Blend::DarkerColor | Blend::LighterColor | Blend::HardMix | Blend::Divide | Blend::Luminosity) { ui.separator(); }
             });
-            if m != l.blend { let ids = self.target(l.id); self.edit_layers("Mode blend", false, &ids, |l| l.blend = m) }
+            if m != l.blend { let ids = self.target(l.id); self.edit_layers("Blending Mode", false, &ids, |l| l.blend = m) }
             let cur = l.matte.and_then(|m| c.layer(m.layer)).map(|x| x.name.clone());
             let mut nm = l.matte;
             self.combo(ui, cell(col.matte, col.parent - col.matte - 4.), id.with("matte"), cur.as_deref().unwrap_or("-"), |ui| {
                 if let Some(m) = &mut nm {
-                    for (k, n) in [(MatteMode::Alpha, "Alpha"), (MatteMode::AlphaInv, "Alpha terbalik"), (MatteMode::Luma, "Luma"), (MatteMode::LumaInv, "Luma terbalik")] { ui.radio_value(&mut m.mode, k, n); }
+                    for (k, n) in [(MatteMode::Alpha, "Alpha Matte"), (MatteMode::AlphaInv, "Alpha Inverted Matte"), (MatteMode::Luma, "Luma Matte"), (MatteMode::LumaInv, "Luma Inverted Matte")] { ui.radio_value(&mut m.mode, k, n); }
                     ui.separator();
                 }
-                if ui.selectable_label(nm.is_none(), "Tidak ada").clicked() { nm = None }
+                if ui.selectable_label(nm.is_none(), "None").clicked() { nm = None }
                 for x in c.layers.iter().filter(|x| x.id != l.id && x.is_visual()) {
                     if ui.selectable_label(nm.is_some_and(|m| m.layer == x.id), &x.name).clicked() { nm = Some(Matte { layer: x.id, mode: nm.map_or(MatteMode::Alpha, |m| m.mode) }) }
                 }
@@ -475,17 +475,17 @@ impl App {
             if nm != l.matte {
                 let hide = nm.filter(|m| l.matte.map(|o| o.layer) != Some(m.layer)).map(|m| m.layer);
                 let me = l.id;
-                self.edit_comp("Track matte", false, |c| { if let Some(l) = c.layer_mut(me) { l.matte = nm } if let Some(h) = hide.and_then(|h| c.layer_mut(h)) { h.visible = false } });
+                self.edit_comp("Track Matte", false, |c| { if let Some(l) = c.layer_mut(me) { l.matte = nm } if let Some(h) = hide.and_then(|h| c.layer_mut(h)) { h.visible = false } });
             }
         }
         let mut np = l.parent;
         self.combo(ui, cell(col.parent, lx - col.parent - 6.), id.with("par"), l.parent.and_then(|x| c.layer(x)).map_or("-", |x| &x.name), |ui| {
-            if ui.selectable_label(np.is_none(), "Tidak ada").clicked() { np = None }
+            if ui.selectable_label(np.is_none(), "None").clicked() { np = None }
             for x in c.layers.iter().filter(|x| c.can_parent(l.id, x.id)) { if ui.selectable_label(np == Some(x.id), &x.name).clicked() { np = Some(x.id) } }
         });
         if np != l.parent {
             let (cid, t, ids) = (self.comp.unwrap_or(0), self.time, self.target(l.id));
-            self.edit("Ubah induk", false, |p| for i in ids { ops::set_parent(p, cid, i, np, t); });
+            self.edit("Parent Layer", false, |p| for i in ids { ops::set_parent(p, cid, i, np, t); });
         }
         if graph { return }
         // Bilah durasi.
@@ -530,7 +530,7 @@ impl App {
                 d = c.snap(o.2 + d) - c.snap(o.2);
             }
             let fd = 1. / c.fps;
-            self.edit_layers(["Geser layer", "Pangkas awal", "Pangkas akhir"][part as usize], true, &ids, |l| {
+            self.edit_layers(["Move Layer", "Trim In Point", "Trim Out Point"][part as usize], true, &ids, |l| {
                 let Some(o) = orig.iter().find(|o| o.0 == l.id) else { return };
                 match part { 1 => l.tin = (o.2 + d).min(o.3 - fd), 2 => l.tout = (o.3 + d).max(o.2 + fd), _ => (l.start, l.tin, l.tout) = (o.1 + d, o.2 + d, o.3 + d) }
             });
@@ -601,7 +601,7 @@ impl App {
         }
         if matches!(g.kind.as_str(), "contents" | "shape.group" | "animators") {
             let b = Rect::from_min_size(pos2(lx - 38., r.top()), vec2(30., ROW));
-            let br = ui.interact(b, id.with("add"), Sense::click()).on_hover_text("Tambah isi");
+            let br = ui.interact(b, id.with("add"), Sense::click()).on_hover_text("Add");
             ui.painter().text(b.center(), Align2::CENTER_CENTER, ic::PLUS_CIRCLE, sans(14.), if br.hovered() { EMBER } else { MUTED });
             if br.clicked() { ui.memory_mut(|m| m.toggle_popup(id.with("ap"))) }
             egui::popup::popup_below_widget(ui, id.with("ap"), &br, egui::PopupCloseBehavior::CloseOnClick, |ui| {
@@ -621,7 +621,7 @@ impl App {
                 let (gu, nu) = (g.uid, n.uid);
                 // Modifier diletakkan setelah path tetapi sebelum fill/stroke.
                 let shape = matches!(k, "shape.rect" | "shape.ellipse" | "shape.star" | "shape.path" | "shape.group");
-                self.edit_layers("Tambah isi", false, &[layer], |l| if let Some(g) = l.root.find_group_mut(gu) {
+                self.edit_layers("Add", false, &[layer], |l| if let Some(g) = l.root.find_group_mut(gu) {
                     let at = if shape { 0 } else { g.items.iter().position(|n| matches!(n, Node::Group(g) if matches!(g.kind.as_str(), "shape.fill" | "shape.gfill" | "shape.stroke" | "shape.transform"))).unwrap_or(g.items.len()) };
                     let at = if k == "animator" { g.items.len() } else if k == "shape.repeater" { g.items.iter().position(|n| matches!(n, Node::Group(g) if g.kind == "shape.transform")).unwrap_or(g.items.len()) } else { at };
                     g.items.insert(at, Node::Group(n.clone()))
@@ -637,18 +637,18 @@ impl App {
     }
     pub fn group_menu(&mut self, ui: &mut Ui, layer: u64, g: &Group) {
         let u = g.uid;
-        if ui.button("Gandakan").clicked() {
-            self.edit_layers("Gandakan grup", false, &[layer], |l| dup_group(&mut l.root, u));
+        if ui.button("Duplicate").clicked() {
+            self.edit_layers("Duplicate Group", false, &[layer], |l| dup_group(&mut l.root, u));
             ui.close_menu();
         }
-        if ui.button("Naikkan").clicked() { self.edit_layers("Pindahkan grup", false, &[layer], |l| { l.root.move_group(u, -1); }); ui.close_menu() }
-        if ui.button("Turunkan").clicked() { self.edit_layers("Pindahkan grup", false, &[layer], |l| { l.root.move_group(u, 1); }); ui.close_menu() }
-        if ui.button("Kembalikan nilai awal").clicked() {
+        if ui.button("Move Up").clicked() { self.edit_layers("Reorder Group", false, &[layer], |l| { l.root.move_group(u, -1); }); ui.close_menu() }
+        if ui.button("Move Down").clicked() { self.edit_layers("Reorder Group", false, &[layer], |l| { l.root.move_group(u, 1); }); ui.close_menu() }
+        if ui.button("Reset").clicked() {
             let s = self.size();
-            self.group_edit(layer, u, "Reset grup", |g| { let d = new_group(&g.kind, s); for n in d.items { if let Node::Prop(p) = n { if let Some(q) = g.prop_mut(&p.key) { q.value = p.value; q.keys.clear(); q.expr = None } } } });
+            self.group_edit(layer, u, "Reset Group", |g| { let d = new_group(&g.kind, s); for n in d.items { if let Node::Prop(p) = n { if let Some(q) = g.prop_mut(&p.key) { q.value = p.value; q.keys.clear(); q.expr = None } } } });
             ui.close_menu();
         }
-        if ui.button("Hapus").clicked() { self.edit_layers("Hapus grup", false, &[layer], |l| { l.root.remove_group(u); }); ui.close_menu() }
+        if ui.button("Delete").clicked() { self.edit_layers("Delete Group", false, &[layer], |l| { l.root.remove_group(u); }); ui.close_menu() }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -680,7 +680,7 @@ impl App {
         let Some(s) = prop_spec(&g.kind, &q.key) else { return };
         let id = egui::Id::new(("val", q.uid));
         if matches!(q.value, Value::Curve(_)) && u.available_height() < 60. {
-            u.weak("Buka di Effect Controls");
+            u.weak("Open in Effect Controls");
             return;
         }
         let has = q.expr.is_some() && q.expr_on;
@@ -707,38 +707,38 @@ impl App {
         let id = ui.id().with(("kc", q.uid));
         let lt = l.local(self.time);
         let cell = |i: f32| Rect::from_min_size(pos2(r.left() + i * 17., r.top()), vec2(17., r.height()));
-        if mini(ui, cell(0.), id.with(0), ic::TIMER, q.animated(), if q.animated() { "Hapus semua keyframe" } else { "Mulai animasi" }) {
-            self.edit_prop("Animasikan properti", false, l.id, q.uid, |p, t| if p.animated() { p.value = p.at(t); p.keys.clear() } else { let v = p.value.clone(); p.set_key(t, v); });
+        if mini(ui, cell(0.), id.with(0), ic::TIMER, q.animated(), if q.animated() { "Remove All Keyframes" } else { "Add Keyframe (Stopwatch)" }) {
+            self.edit_prop("Toggle Stopwatch", false, l.id, q.uid, |p, t| if p.animated() { p.value = p.at(t); p.keys.clear() } else { let v = p.value.clone(); p.set_key(t, v); });
             self.prop = Some((l.id, q.uid));
         }
         // Panel sempit hanya memuat jam; navigasi keyframe ada di timeline.
         if !q.animated() || r.width() < 60. { return }
         let e = 1e-3;
         let (pv, nx) = (q.keys.iter().rev().find(|k| k.t < lt - e).map(|k| l.to_comp(k.t)), q.keys.iter().find(|k| k.t > lt + e).map(|k| l.to_comp(k.t)));
-        if mini(ui, cell(1.), id.with(1), ic::CARET_LEFT, pv.is_some(), "Keyframe sebelumnya") { if let Some(t) = pv { self.seek(t) } }
+        if mini(ui, cell(1.), id.with(1), ic::CARET_LEFT, pv.is_some(), "Previous Keyframe") { if let Some(t) = pv { self.seek(t) } }
         let at = q.keys.iter().position(|k| (k.t - lt).abs() < 0.4 / c.fps);
-        if mini(ui, cell(2.), id.with(2), ic::DIAMOND, at.is_some(), if at.is_some() { "Hapus keyframe" } else { "Tambah keyframe" }) {
+        if mini(ui, cell(2.), id.with(2), ic::DIAMOND, at.is_some(), if at.is_some() { "Delete Keyframes" } else { "Add Keyframe" }) {
             self.edit_prop("Keyframe", false, l.id, q.uid, |p, t| match at { Some(i) => { if p.keys.len() == 1 { p.value = p.keys[0].v.clone() } p.keys.remove(i); } None => { let v = p.at(t); p.set_key(t, v); } });
         }
-        if mini(ui, cell(3.), id.with(3), ic::CARET_RIGHT, nx.is_some(), "Keyframe berikutnya") { if let Some(t) = nx { self.seek(t) } }
+        if mini(ui, cell(3.), id.with(3), ic::CARET_RIGHT, nx.is_some(), "Next Keyframe") { if let Some(t) = nx { self.seek(t) } }
     }
     pub fn prop_menu(&mut self, ui: &mut Ui, l: &Layer, q: &Prop) {
-        if ui.button(if q.expr.is_some() { "Ubah ekspresi..." } else { "Tambah ekspresi..." }).clicked() { self.open_expr(l, q); ui.close_menu() }
+        if ui.button(if q.expr.is_some() { "Edit Expression..." } else { "Add Expression..." }).clicked() { self.open_expr(l, q); ui.close_menu() }
         if q.expr.is_some() {
-            if ui.button(if q.expr_on { "Matikan ekspresi" } else { "Nyalakan ekspresi" }).clicked() { self.edit_prop("Ekspresi", false, l.id, q.uid, |p, _| p.expr_on = !p.expr_on); ui.close_menu() }
-            if ui.button("Hapus ekspresi").clicked() { self.edit_prop("Hapus ekspresi", false, l.id, q.uid, |p, _| p.expr = None); ui.close_menu() }
-            if ui.button("Ubah ekspresi menjadi keyframe").clicked() {
+            if ui.button(if q.expr_on { "Disable Expression" } else { "Enable Expression" }).clicked() { self.edit_prop("Expression", false, l.id, q.uid, |p, _| p.expr_on = !p.expr_on); ui.close_menu() }
+            if ui.button("Remove Expression").clicked() { self.edit_prop("Remove Expression", false, l.id, q.uid, |p, _| p.expr = None); ui.close_menu() }
+            if ui.button("Convert Expression to Keyframes").clicked() {
                 let (p, t0) = (self.proj.clone(), self.time);
                 if let Some(c) = self.comp.and_then(|i| p.comp(i)) {
                     let keys: Vec<Key> = (c.frame_of(l.tin)..c.frame_of(l.tout)).map(|f| { let t = c.time_of(f); Key::new(l.local(t), eval_prop(&p, c, l, q, t)) }).collect();
                     let _ = t0;
-                    self.edit_prop("Ekspresi menjadi keyframe", false, l.id, q.uid, |p, _| { p.keys = keys; p.expr = None });
+                    self.edit_prop("Convert Expression to Keyframes", false, l.id, q.uid, |p, _| { p.keys = keys; p.expr = None });
                 }
                 ui.close_menu();
             }
         }
         ui.separator();
-        if ui.button("Tautkan (salin sebagai ekspresi)").clicked() {
+        if ui.button("Copy with Property Links").clicked() {
             if let Some((g, _)) = l.root.find_prop(q.uid) {
                 let path = match g.kind.as_str() { k if k.starts_with("fx.") => format!("effect(\"{}\")(\"{}\")", g.name, label(g, q)), "mask" => format!("mask(\"{}\").{}", g.name, q.key), k if k.starts_with("shape.") => format!("content(\"{}\").{}", g.name, q.key), _ => format!("{}.{}", g.kind, q.key) };
                 ui.ctx().copy_text(format!("thisComp.layer(\"{}\").{path}", l.name));
@@ -746,7 +746,7 @@ impl App {
             }
             ui.close_menu();
         }
-        if ui.button("Kembalikan nilai awal").clicked() {
+        if ui.button("Reset").clicked() {
             let s = self.size();
             if let Some(v) = l.root.find_prop(q.uid).and_then(|(g, _)| new_group(&g.kind, s).prop(&q.key).map(|p| p.value.clone())) {
                 let v = if q.key == "position" && matches!(v, Value::V3(_)) { Value::V3([s[0] / 2., s[1] / 2., 0.]) } else { v };
@@ -811,7 +811,7 @@ impl App {
     /// Geser keyframe terpilih sebanyak `d` detik komposisi dari keadaan asal.
     fn move_keys(&mut self, orig: &[(u64, u64, Vec<Key>, Vec<i64>)], d: f64) {
         let mut sel = vec![];
-        self.edit_comp("Geser keyframe", true, |c| for (l, p, keys, ts) in orig {
+        self.edit_comp("Move Keyframes", true, |c| for (l, p, keys, ts) in orig {
             let Some(ly) = c.layer_mut(*l) else { continue };
             let k = d * 100. / ly.stretch;
             let Some(pr) = ly.root.find_prop_mut(*p) else { continue };
@@ -847,13 +847,13 @@ impl App {
         });
     }
     pub fn key_menu(&mut self, ui: &mut Ui) {
-        for (n, e) in [("Linear", EaseKind::Linear), ("Easy Ease (F9)", EaseKind::Easy), ("Easy Ease In", EaseKind::In), ("Easy Ease Out", EaseKind::Out), ("Eksponensial", EaseKind::Expo), ("Overshoot", EaseKind::Overshoot), ("Hold", EaseKind::Hold)] {
-            if ui.button(n).clicked() { self.on_keys("Ubah easing", |p, i| ops::apply_ease(p, i, e)); ui.close_menu() }
+        for (n, e) in [("Linear", EaseKind::Linear), ("Easy Ease (F9)", EaseKind::Easy), ("Easy Ease In", EaseKind::In), ("Easy Ease Out", EaseKind::Out), ("Exponential", EaseKind::Expo), ("Overshoot", EaseKind::Overshoot), ("Hold", EaseKind::Hold)] {
+            if ui.button(n).clicked() { self.on_keys("Keyframe Interpolation", |p, i| ops::apply_ease(p, i, e)); ui.close_menu() }
         }
         ui.separator();
-        if ui.button("Lintasan halus / lurus").clicked() { self.on_keys("Lintasan spasial", |p, i| { let on = !i.iter().all(|i| p.keys[*i].smooth); i.iter().for_each(|i| p.keys[*i].smooth = on) }); ui.close_menu() }
-        if ui.button("Balik waktu keyframe").clicked() { self.on_keys("Balik keyframe", |p, i| ops::reverse_keys(p, i)); ui.close_menu() }
-        if ui.button("Hapus keyframe").clicked() { self.run(Cmd::Delete, ui.ctx()); ui.close_menu() }
+        if ui.button("Toggle Auto Bezier Path").clicked() { self.on_keys("Spatial Interpolation", |p, i| { let on = !i.iter().all(|i| p.keys[*i].smooth); i.iter().for_each(|i| p.keys[*i].smooth = on) }); ui.close_menu() }
+        if ui.button("Time-Reverse Keyframes").clicked() { self.on_keys("Time-Reverse Keyframes", |p, i| ops::reverse_keys(p, i)); ui.close_menu() }
+        if ui.button("Delete Keyframes").clicked() { self.run(Cmd::Delete, ui.ctx()); ui.close_menu() }
     }
 }
 

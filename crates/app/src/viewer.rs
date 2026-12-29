@@ -242,7 +242,7 @@ impl App {
             let cw = (w - 3. * gap - 12.) / 4.;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                for (n, d, cwid, chei) in [("Video lebar", "1920 x 1080", 1920u32, 1080u32), ("TikTok, Reels", "1080 x 1920", 1080, 1920), ("Feed Instagram", "1080 x 1350", 1080, 1350), ("Ukuran lain", "Atur sendiri", 0, 0)] {
+                for (n, d, cwid, chei) in [("Landscape", "1920 x 1080", 1920u32, 1080u32), ("TikTok, Reels", "1080 x 1920", 1080, 1920), ("Instagram Feed", "1080 x 1350", 1080, 1350), ("Custom", "Composition Settings", 0, 0)] {
                     let (r, resp) = ui.allocate_exact_size(vec2(cw, 132.), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{n}, {d}")));
                     let hot = resp.hovered() || resp.has_focus();
@@ -262,17 +262,17 @@ impl App {
                         if cwid == 0 { self.dialog = Some(Dialog::Comp(f)); continue }
                         (f.c.w, f.c.h) = (cwid, chei);
                         let mut id = 0;
-                        self.edit("Komposisi baru", false, |p| id = p.add(&f.name, ItemKind::Comp(f.c), None));
+                        self.edit("New Composition", false, |p| id = p.add(&f.name, ItemKind::Comp(f.c), None));
                         self.open_comp(id);
                     }
                 }
             });
             ui.add_space(12.);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(egui::RichText::new(format!("{}  Pakai template", ic::SQUARES_FOUR)).color(BG)).fill(EMBER)).clicked() { self.right = RightTab::Library; self.search.clear() }
-                if ui.button(format!("{}  Buka proyek...", ic::FOLDER_OPEN)).clicked() { self.run(crate::cmds::Cmd::Open, ui.ctx()) }
-                if ui.button(format!("{}  Impor media...", ic::DOWNLOAD_SIMPLE)).clicked() { self.run(crate::cmds::Cmd::Import, ui.ctx()) }
-                if ui.button(format!("{}  Lihat contoh", ic::SPARKLE)).clicked() { self.open_sample() }
+                if ui.add(egui::Button::new(egui::RichText::new(format!("{}  Browse Templates", ic::SQUARES_FOUR)).color(BG)).fill(EMBER)).clicked() { self.right = RightTab::Library; self.search.clear() }
+                if ui.button(format!("{}  Open Project...", ic::FOLDER_OPEN)).clicked() { self.run(crate::cmds::Cmd::Open, ui.ctx()) }
+                if ui.button(format!("{}  Import File...", ic::DOWNLOAD_SIMPLE)).clicked() { self.run(crate::cmds::Cmd::Import, ui.ctx()) }
+                if ui.button(format!("{}  Open Sample", ic::SPARKLE)).clicked() { self.open_sample() }
             });
             if !recent.is_empty() {
                 ui.add_space(14.);
@@ -298,8 +298,8 @@ impl App {
         let mut u = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(8., 3.))).layout(egui::Layout::left_to_right(egui::Align::Center)));
         let Some(c) = self.cur().cloned() else { return };
         let z = (self.view.zoom * 100.).round();
-        egui::ComboBox::from_id_salt("zoom").selected_text(if self.view.fit { format!("Pas {z}%") } else { format!("{z}%") }).width(80.).show_ui(&mut u, |ui| {
-            if ui.selectable_label(self.view.fit, "Pas jendela").clicked() {
+        egui::ComboBox::from_id_salt("zoom").selected_text(if self.view.fit { format!("Fit {z}%") } else { format!("{z}%") }).width(80.).show_ui(&mut u, |ui| {
+            if ui.selectable_label(self.view.fit, "Fit").clicked() {
                 self.view.fit = true;
             }
             for k in [25, 50, 100, 200, 400, 800] {
@@ -310,18 +310,18 @@ impl App {
                 }
             }
         });
-        let names = ["Otomatis", "Penuh", "1/2", "1/3", "1/4"];
+        let names = ["Auto", "Full", "1/2", "1/3", "1/4"];
         egui::ComboBox::from_id_salt("res").selected_text(names[self.view.res as usize]).width(80.).show_ui(&mut u, |ui| {
             for (i, n) in names.iter().enumerate() {
                 ui.selectable_value(&mut self.view.res, i as u32, *n);
             }
-        }).response.on_hover_text("Resolusi pratinjau");
+        }).response.on_hover_text("Resolution/Down Sample Factor");
         egui::ComboBox::from_id_salt("ch").selected_text(["RGB", "R", "G", "B", "Alpha"][self.view.channel]).width(56.).show_ui(&mut u, |ui| {
             for (i, n) in ["RGB", "R", "G", "B", "Alpha"].iter().enumerate() {
                 ui.selectable_value(&mut self.view.channel, i, *n);
             }
         });
-        for (i, v, t) in [(ic::CHECKERBOARD, &mut self.view.checker, "Latar transparan"), (ic::GRID_FOUR, &mut self.view.grid, "Grid"), (ic::FRAME_CORNERS, &mut self.view.guides, "Area aman"), (ic::BOUNDING_BOX, &mut self.view.overlay, "Kontrol layer")] {
+        for (i, v, t) in [(ic::CHECKERBOARD, &mut self.view.checker, "Toggle Transparency Grid"), (ic::GRID_FOUR, &mut self.view.grid, "Grid"), (ic::FRAME_CORNERS, &mut self.view.guides, "Title/Action Safe"), (ic::BOUNDING_BOX, &mut self.view.overlay, "Show Layer Controls")] {
             if icon_button(&mut u, i, *v, t).clicked() {
                 *v = !*v;
             }
@@ -551,7 +551,7 @@ impl App {
             Tool::Rect | Tool::Ellipse | Tool::Star => return Some(Drag::Draw { start: q }),
             Tool::Orbit | Tool::PanCam | Tool::Dolly => {
                 let Some(l) = c.layers.iter().find(|l| l.kind == LayerKind::Camera && l.active(t) && l.visible) else {
-                    self.err("Tambahkan layer Camera dulu (Layer > Camera)");
+                    self.err("Tambahkan layer Camera dulu (Layer > New > Camera)");
                     return None;
                 };
                 let g = l.root.child("camera")?;
@@ -650,7 +650,7 @@ impl App {
                     Some((*id, [r(k.x), r(k.y), if l.is_3d() { r(k.z) } else { v[2] }]))
                 }).collect();
                 let ids: Vec<u64> = new.iter().map(|n| n.0).collect();
-                self.edit_layers("Pindahkan layer", true, &ids, |l| {
+                self.edit_layers("Move Layer", true, &ids, |l| {
                     if let Some(n) = new.iter().find(|n| n.0 == l.id) {
                         let lt = l.local(t);
                         l.tr_mut("position").set(lt, Value::V3(n.1));
@@ -673,7 +673,7 @@ impl App {
                     s = [scale[0] * k, scale[1] * k, scale[2]];
                 }
                 let s = s.map(|v| (v * 10.).round() / 10.);
-                self.edit_layers("Ubah skala", true, &[id], |l| { let lt = l.local(t); l.tr_mut("scale").set(lt, Value::V3(s)) });
+                self.edit_layers("Scale", true, &[id], |l| { let lt = l.local(t); l.tr_mut("scale").set(lt, Value::V3(s)) });
             }
             Drag::Rotate { id, center, from: a0, rot } => {
                 let mut d = ((m - center).angle() as f64 - a0).to_degrees();
@@ -681,7 +681,7 @@ impl App {
                 let mut v = rot + d;
                 if shift { v = (v / 15.).round() * 15. }
                 let v = (v * 10.).round() / 10.;
-                self.edit_layers("Putar", true, &[id], |l| { let lt = l.local(t); l.tr_mut("rotation").set(lt, Value::Num(v)) });
+                self.edit_layers("Rotate", true, &[id], |l| { let lt = l.local(t); l.tr_mut("rotation").set(lt, Value::Num(v)) });
             }
             Drag::Anchor { id, a0, p0 } => {
                 // Anchor pindah tanpa menggeser gambar: posisi dikompensasi.
@@ -694,7 +694,7 @@ impl App {
                 let a = [a[0], a[1], a0[2]];
                 let lm = bm_core::eval::local_matrix(p, c, &l0, t);
                 let w = lm.transform_point3(DVec3::from_array(a));
-                self.edit_layers("Pindahkan anchor", true, &[id], |l| { let z = if l.is_3d() { w.z } else { p0[2] }; l.tr_mut("anchor").set(lt, Value::V3(a)); l.tr_mut("position").set(lt, Value::V3([w.x, w.y, z])) });
+                self.edit_layers("Pan Behind (Anchor Point) Tool", true, &[id], |l| { let z = if l.is_3d() { w.z } else { p0[2] }; l.tr_mut("anchor").set(lt, Value::V3(a)); l.tr_mut("position").set(lt, Value::V3([w.x, w.y, z])) });
             }
             Drag::PointParam { layer, prop } => {
                 let Some((x, o)) = c.layer(layer).and_then(|l| Some((Plane::new(p, c, l, t).inv(q)?, fx_origin(p, c, l)))) else { return };
@@ -706,7 +706,7 @@ impl App {
                 let Some(off) = self.paths_of(l).into_iter().find(|k| k.0 == prop).map(|k| (k.3)([0., 0.])) else { return };
                 let x = [x[0] - off[0], x[1] - off[1]];
                 if part == 3 && (m - o).length() < 4. { return }
-                self.edit_prop("Ubah path", true, layer, prop, |pr, lt| {
+                self.edit_prop("Edit Path", true, layer, prop, |pr, lt| {
                     let Value::Path(mut b) = pr.at(lt) else { return };
                     if let Some(k) = b.pts.get_mut(i) {
                         let rel = [x[0] - k.p[0], x[1] - k.p[1]];
@@ -734,7 +734,7 @@ impl App {
                         nt += w;
                     }
                 }
-                self.edit_layers("Gerakkan kamera", true, &[id], |l| {
+                self.edit_layers("Move Camera", true, &[id], |l| {
                     let lt = l.local(t);
                     l.tr_mut("position").set(lt, Value::V3(np.to_array()));
                     if let Some(q) = l.root.child_mut("camera").and_then(|g| g.prop_mut("target")) { if nt != tgt { q.set(lt, Value::V3(nt.to_array())) } }
@@ -779,7 +779,7 @@ impl App {
         let mut g = new_group("mask", [1., 1.]).with("path", Value::Path(path));
         g.name = format!("Mask {n}");
         let (uid, pid) = (g.uid, g.prop("path").map_or(0, |p| p.uid));
-        self.edit_layers("Tambah mask", false, &[layer], |l| if let Some(m) = l.root.child_mut("masks") { m.items.push(Node::Group(g.clone())) });
+        self.edit_layers("New Mask", false, &[layer], |l| if let Some(m) = l.root.child_mut("masks") { m.items.push(Node::Group(g.clone())) });
         self.group = Some(uid);
         self.prop = Some((layer, pid));
         self.tl.open.insert(layer);
@@ -798,7 +798,7 @@ impl App {
                 let q = Plane::new(&p, c, l, self.time).inv(at).unwrap_or([0.; 2]);
                 if let Some(x) = gr.child_mut("shape.transform").and_then(|t| t.prop_mut("position")) { x.value = Value::V2(q) }
             }
-            self.edit_layers("Tambah shape", false, &[id], |l| if let Some(k) = l.root.child_mut("contents") { k.items.insert(0, Node::Group(gr.clone())) });
+            self.edit_layers("New Shape", false, &[id], |l| if let Some(k) = l.root.child_mut("contents") { k.items.insert(0, Node::Group(gr.clone())) });
         } else {
             let (d, s) = (self.cur().map_or(10., |c| c.dur), self.size());
             let mut l = Layer::new(&format!("Shape {name}"), LayerKind::Shape, d, s);
@@ -817,7 +817,7 @@ impl App {
                 _ => {}
             },
             Tool::Text => {
-                let mut l = Layer::new("Teks", LayerKind::Text, c.dur, self.size());
+                let mut l = Layer::new("Text", LayerKind::Text, c.dur, self.size());
                 l.tr_mut("position").value = Value::V3([q[0], q[1], 0.]);
                 self.add_layer(l);
                 self.tool = Tool::Select;
@@ -836,7 +836,7 @@ impl App {
                     let close = path.pts.len() > 2 && path.pts.first().and_then(|f| pl.fwd(xf(f.p))).is_some_and(|z| to(z).distance(m) < 10.);
                     let off = xf([0., 0.]);
                     let Some(x) = pl.inv(q) else { return };
-                    self.edit_prop("Gambar path", false, layer, prop, |pr, lt| {
+                    self.edit_prop("Draw Path", false, layer, prop, |pr, lt| {
                         let Value::Path(mut b) = pr.at(lt) else { return };
                         if close { b.closed = true } else { b.pts.push(BPt::corner(x[0] - off[0], x[1] - off[1])) }
                         pr.set(lt, Value::Path(b));
@@ -855,7 +855,7 @@ impl App {
                     self.add_shape(g, q);
                     // Garis terlihat selagi digambar.
                     let id = self.sel.first().copied().unwrap_or(0);
-                    self.edit_layers("Tambah shape", false, &[id], |l| l.root.visit_mut(&mut |p| if p.key == "width" { p.value = Value::Num(4.) }));
+                    self.edit_layers("New Shape", false, &[id], |l| l.root.visit_mut(&mut |p| if p.key == "width" { p.value = Value::Num(4.) }));
                     self.view.pen = Some((id, pid));
                 }
             }

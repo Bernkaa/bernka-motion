@@ -308,7 +308,7 @@ impl App {
         });
     }
     pub fn set_prop(&mut self, layer: u64, prop: u64, v: Value) {
-        self.edit_prop("Ubah nilai", true, layer, prop, |p, t| p.set(t, v));
+        self.edit_prop("Change Value", true, layer, prop, |p, t| p.set(t, v));
     }
     pub fn set_time(&mut self, t: f64) {
         if let Some(c) = self.cur() {
@@ -367,7 +367,7 @@ impl App {
             l.name = format!("{base} {n}");
         }
         let id = l.id;
-        self.edit_comp("Tambah layer", false, |c| c.layers.insert(at, l));
+        self.edit_comp("New Layer", false, |c| c.layers.insert(at, l));
         self.select(id, false);
         Some(id)
     }
@@ -442,7 +442,7 @@ impl App {
                 Msg::Import(r, folder) => {
                     let (ok, bad): (Vec<_>, Vec<_>) = r.into_iter().partition(|x| x.is_ok());
                     let mut ids = vec![];
-                    self.edit("Impor", false, |p| {
+                    self.edit("Import", false, |p| {
                         for (n, f) in ok.into_iter().flatten() {
                             ids.push(p.add(&n, ItemKind::Footage(f), folder));
                         }
@@ -458,7 +458,7 @@ impl App {
                 }
                 Msg::Tracked { comp, layer, pts, lost } => {
                     let n = pts.len();
-                    self.edit("Lacak gerak", false, |p| {
+                    self.edit("Track Motion", false, |p| {
                         let Some(c) = p.comp_mut(comp) else { return };
                         let mut l = Layer::new("Track Point", LayerKind::Null, c.dur, [c.w as f64, c.h as f64]);
                         l.tr_mut("anchor").value = Value::V3([50., 50., 0.]);
@@ -472,7 +472,7 @@ impl App {
                     if lost { self.err(format!("Pola hilang setelah {n} frame. Hasil sampai titik itu disimpan ke Null \"Track Point\".")) } else { self.say(format!("{n} frame dilacak ke Null \"Track Point\"")) }
                 }
                 Msg::AudioKeys { comp, name, keys } => {
-                    self.edit("Audio ke keyframe", false, |p| {
+                    self.edit("Convert Audio to Keyframes", false, |p| {
                         let Some(c) = p.comp_mut(comp) else { return };
                         let s = [c.w as f64, c.h as f64];
                         let mut l = Layer::new(&name, LayerKind::Null, c.dur, s);
@@ -492,14 +492,14 @@ impl App {
                 Msg::Beats { comp, found } => match found {
                     Some((bpm, t)) => {
                         let n = t.len();
-                        self.edit("Tandai beat", false, |p| if let Some(c) = p.comp_mut(comp) {
+                        self.edit("Mark Music Beats", false, |p| if let Some(c) = p.comp_mut(comp) {
                             // Marker tanpa catatan dianggap hasil deteksi sebelumnya.
                             c.markers.retain(|m| !m.text.is_empty());
                             let d = c.dur;
                             c.markers.extend(t.into_iter().filter(|t| *t < d).map(|t| Marker { t, text: String::new() }));
                             c.markers.sort_by(|a, b| a.t.total_cmp(&b.t));
                         });
-                        self.say(format!("{n} beat ditandai, sekitar {bpm:.0} BPM. Pakai preset \"Beat\" atau Animasi > Susun klip mengikuti beat."));
+                        self.say(format!("{n} beat ditandai, sekitar {bpm:.0} BPM. Pakai preset \"Beat\" atau Animation > Beat > Sequence Layers to Beat."));
                     }
                     None => self.err("Beat tidak ditemukan. Pastikan komposisi ini memuat musik dengan ketukan yang jelas."),
                 },
@@ -628,7 +628,7 @@ impl App {
         let _ = c;
         let b: std::collections::HashMap<u64, [f64; 4]> = bm_render::dependencies(&p, cid).iter().filter_map(|i| p.comp(*i)).flat_map(|c| c.layers.iter().map(move |l| (c, l))).filter_map(|(c, l)| Some((l.id, self.rest_bounds(&p, c, l)?))).collect();
         let mut made = vec![];
-        self.edit("Buat format lain", false, |p| for (w, h, n) in list {
+        self.edit("Create Alternate Formats", false, |p| for (w, h, n) in list {
             made.extend(bm_core::reformat::reformat(p, cid, *w, *h, &format!("{name} {n}"), &|l| b.get(&l.id).copied()));
         });
         for m in &made { if !self.tabs.contains(m) { self.tabs.push(*m) } }
@@ -652,7 +652,7 @@ impl App {
         let ids = self.sel.clone();
         let Some(m) = self.cur().map(|c| c.markers.iter().map(|m| c.snap(m.t)).collect::<Vec<_>>()) else { return };
         let mut n = 0;
-        self.edit_comp("Susun mengikuti beat", false, |c| for (i, id) in ids.iter().enumerate() {
+        self.edit_comp("Sequence Layers to Beat", false, |c| for (i, id) in ids.iter().enumerate() {
             let (Some(a), end) = (m.get(i * every).copied(), m.get((i + 1) * every).copied().unwrap_or(c.dur)) else { break };
             // Klip pertama dimulai dari awal supaya tidak ada layar kosong sebelum beat pertama.
             let a = if i == 0 { 0. } else { a };
@@ -711,7 +711,7 @@ impl App {
         let set = export::Settings { format, out: dir.join(format!("{safe}.{}", format.ext())), scale: 1., quality: 18, range: c.work, alpha: false, audio: true };
         self.jobs.push(Job { proj: None, comp: id, name, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
         self.show_queue = true;
-        if let Some(n) = self.unfinished(id) { self.err(format!("Seleksi Kuas di layer \"{n}\" belum diteruskan ke seluruh klip. Frame sisanya akan memakai seleksi terdekat.")) }
+        if let Some(n) = self.unfinished(id) { self.err(format!("Roto Brush di layer \"{n}\" belum di-Propagate ke seluruh klip. Frame sisanya akan memakai seleksi terdekat.")) }
     }
     pub fn start_jobs(&mut self, ctx: &egui::Context) {
         if self.jobs.iter().any(|j| *j.state.lock().unwrap() == JobState::Running) {
