@@ -229,6 +229,9 @@ fn run(renderer: eframe::Renderer, open: Option<std::path::PathBuf>, test: Optio
     }))
 }
 
+#[global_allocator]
+static ALLOC: bm_render::pool::Pool = bm_render::pool::Pool::new();
+
 fn main() -> std::process::ExitCode {
     let a: Vec<_> = std::env::args_os().skip(1).collect();
     let test = a.iter().position(|x| x == "--uji-mandiri").map(|i| std::path::PathBuf::from(a.get(i + 1).cloned().unwrap_or_else(|| "uji-mandiri".into())));

@@ -100,7 +100,7 @@ fn part(p: &Path) -> PathBuf {
 fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress) -> Result<(), String> {
     let c = proj.comp(cid).ok_or("Komposisi tidak ditemukan")?;
     let cache = ContentCache::default();
-    let r = Renderer::new(proj, media, &cache);
+    let r = Renderer::new(proj, media, &cache).with_gpu();
     let (t0, t1) = (s.range.0.clamp(0., c.dur), s.range.1.clamp(0., c.dur));
     let (f0, n) = (c.frame_of(t0), ((t1 - t0) * c.fps).round().max(1.) as i64);
     if let Some(d) = s.out.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -121,10 +121,13 @@ fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress)
         if pr.cancel.load(Relaxed) {
             return Err("Dibatalkan".into());
         }
-        let b = r.frame(cid, c.time_of(f0 + i), s.scale, !alpha);
-        let b = if (b.w, b.h) != (w, h) { b.gen_size(w, h) } else { b };
+        let (bw, bh, d) = r.frame_rgba8(cid, c.time_of(f0 + i), s.scale, !alpha, false);
         pr.done.store(i as u64 + 1, Relaxed);
-        Ok(b.to_rgba8())
+        if (bw, bh) == (w, h) {
+            return Ok(d);
+        }
+        // Ukuran digenapkan dengan mengulang baris dan kolom terakhir.
+        Ok((0..w * h).flat_map(|k| { let j = ((k / w).min(bh - 1) * bw + (k % w).min(bw - 1)) * 4; [d[j], d[j + 1], d[j + 2], d[j + 3]] }).collect())
     };
     match s.format {
         Format::PngSeq => {
@@ -193,14 +196,21 @@ fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress)
             let log = std::fs::File::create(&errf).map_err(|e| format!("Folder tujuan tidak bisa ditulis: {e}"))?;
             let mut p = ffmpeg::command("ffmpeg").args(a).args(v).arg(&tmp).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(log).spawn().map_err(|_| ffmpeg::MISSING.to_string())?;
             let mut i = p.stdin.take().ok_or("FFmpeg tidak menerima masukan")?;
-            let mut res = Ok(());
-            for k in 0..n {
-                res = frame(k).and_then(|d| i.write_all(&d).map_err(|_| "FFmpeg berhenti di tengah jalan".to_string()));
-                if res.is_err() {
-                    break;
+            // Frame dikirim ke FFmpeg di thread lain supaya render tidak menunggu encoder.
+            let res = std::thread::scope(|sc| {
+                let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(3);
+                let w = sc.spawn(move || rx.into_iter().try_for_each(|d| i.write_all(&d)));
+                let mut r = Ok(());
+                for k in 0..n {
+                    r = frame(k).and_then(|d| tx.send(d).map_err(|_| "FFmpeg berhenti di tengah jalan".to_string()));
+                    if r.is_err() {
+                        break;
+                    }
                 }
-            }
-            drop(i);
+                drop(tx);
+                let e = w.join().is_ok_and(|r| r.is_ok());
+                r.and(if e { Ok(()) } else { Err("FFmpeg berhenti di tengah jalan".to_string()) })
+            });
             if pr.cancel.load(Relaxed) {
                 let _ = p.kill();
             }

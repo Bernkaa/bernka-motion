@@ -25,11 +25,16 @@ pub fn time_dependent(kind: &str) -> bool {
     matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar")
 }
 
+/// Entri yang tidak mengubah gambar sendiri (Posterize Time ditangani renderer).
+pub fn inert(kind: &str) -> bool {
+    matches!(kind, "fx.postime" | "fx.slider" | "fx.angle" | "fx.checkbox" | "fx.color" | "fx.point" | "fx.layerctl" | "fx.camtrack")
+}
+
 const MAX_PAD: f32 = 1500.;
 fn pad_for(px: f32) -> usize {
     px.clamp(0., MAX_PAD).ceil() as usize
 }
-fn rot2(x: f32, y: f32, a: f32) -> (f32, f32) {
+pub(crate) fn rot2(x: f32, y: f32, a: f32) -> (f32, f32) {
     let (s, c) = a.sin_cos();
     (x * c - y * s, x * s + y * c)
 }
@@ -364,7 +369,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let (a, o) = (b.to_px(a), b.to_px(o));
             let fw = |x: f32, y: f32| { let (x, y) = ((x - a[0]) * sx, (y - a[1]) * sy); let (x, y) = rot2(x + y * sk, y, r); [x + o[0], y + o[1]] };
             let (w, h) = (b.w as f32, b.h as f32);
-            let out = fit(&b, &[fw(0., 0.), fw(w, 0.), fw(0., h), fw(w, h)]);
+            let out = fit_buf(&b, &[fw(0., 0.), fw(w, 0.), fw(0., h), fw(w, h)]);
             let (ddx, ddy) = ((out.ox - b.ox) as f32, (out.oy - b.oy) as f32);
             out.gen(|x, y| {
                 let (x, y) = rot2(x + ddx - o[0], y + ddy - o[1], -r);
@@ -375,7 +380,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let q = ["tl", "tr", "br", "bl"].map(|k| b.to_px(p.v2(k)));
             let (z, e) = (b.to_px([0., 0.]), b.to_px(cx.size));
             let Some(h) = quad_homography(q, [z[0], z[1], e[0], e[1]]) else { return b.like() };
-            let out = fit(&b, &q);
+            let out = fit_buf(&b, &q);
             let (dx, dy) = ((out.ox - b.ox) as f32, (out.oy - b.oy) as f32);
             out.gen(|x, y| {
                 let (x, y) = (x + dx, y + dy);
@@ -1234,12 +1239,16 @@ pub fn puppet_pins(p: &Params, cx: &Ctx) -> Vec<crate::puppet::Pin> {
     }).collect()
 }
 /// Buffer kosong yang memuat titik-titik `q` (indeks piksel `b`).
-fn fit(b: &Buf, q: &[[f32; 2]]) -> Buf {
+pub(crate) fn fit(b: crate::Dim, q: &[[f32; 2]]) -> crate::Dim {
     let f = |i: usize, m: fn(f32, f32) -> f32, z: f32| q.iter().map(|p| p[i]).fold(z, m);
     let lim = 2. * b.w.max(b.h) as f32 + 2000.;
     let (x0, y0) = (f(0, f32::min, f32::MAX).max(-lim).floor(), f(1, f32::min, f32::MAX).max(-lim).floor());
     let (x1, y1) = (f(0, f32::max, f32::MIN).min(lim).ceil(), f(1, f32::max, f32::MIN).min(lim).ceil());
-    Buf::at((x1 - x0 + 2.).max(1.) as usize, (y1 - y0 + 2.).max(1.) as usize, b.ox + x0 as i32 - 1, b.oy + y0 as i32 - 1, b.scale)
+    crate::Dim { w: (x1 - x0 + 2.).max(1.) as usize, h: (y1 - y0 + 2.).max(1.) as usize, ox: b.ox + x0 as i32 - 1, oy: b.oy + y0 as i32 - 1, scale: b.scale }
+}
+fn fit_buf(b: &Buf, q: &[[f32; 2]]) -> Buf {
+    let d = fit(crate::Dim::of(b), q);
+    Buf::at(d.w, d.h, d.ox, d.oy, d.scale)
 }
 fn grow_to(a: Buf, e: &Buf) -> Buf {
     let r = a.scale / e.scale;

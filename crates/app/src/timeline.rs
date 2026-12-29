@@ -341,6 +341,9 @@ impl App {
         }
         // Frame siap di cache.
         if let Some(key) = self.frame_key() {
+            for f in self.engine.on_disk(key) {
+                pt.rect_filled(Rect::from_min_max(pos2(x_of(c.time_of(f)), ru.bottom() - 9.), pos2(x_of(c.time_of(f + 1)) + 0.5, ru.bottom() - 6.)), 0., SKY);
+            }
             for f in self.engine.cached(key) {
                 pt.rect_filled(Rect::from_min_max(pos2(x_of(c.time_of(f)), ru.bottom() - 9.), pos2(x_of(c.time_of(f + 1)) + 0.5, ru.bottom() - 6.)), 0., MINT);
             }

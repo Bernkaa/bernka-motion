@@ -1,6 +1,6 @@
 //! Thread render pratinjau, cache frame, dan keluaran audio.
 use bm_core::Project;
-use bm_media::MediaStore;
+use bm_media::{disk::DiskCache, MediaStore};
 use bm_render::{ContentCache, Renderer};
 use eframe::egui;
 use std::collections::HashMap;
@@ -33,6 +33,9 @@ pub struct Engine {
     cv: Condvar,
     frames: Mutex<Frames>,
     pub media: MediaStore,
+    pub disk: DiskCache,
+    /// Frame yang sudah ada di disk untuk komposisi terakhir.
+    ondisk: Mutex<(Option<FrameKey>, Vec<i64>)>,
     pub content: ContentCache,
     pub limit: AtomicUsize,
     pub error: Mutex<Option<String>>,
@@ -40,8 +43,8 @@ pub struct Engine {
     pub busy: AtomicBool,
 }
 impl Engine {
-    pub fn start(ctx: egui::Context, limit: usize) -> Arc<Engine> {
-        let e = Arc::new(Engine { req: Mutex::new(None), cv: Condvar::new(), frames: Mutex::default(), media: MediaStore::default(), content: ContentCache::default(), limit: AtomicUsize::new(limit), error: Mutex::new(None), ms: AtomicU64::new(0), busy: AtomicBool::new(false) });
+    pub fn start(ctx: egui::Context, limit: usize, disk: u64) -> Arc<Engine> {
+        let e = Arc::new(Engine { req: Mutex::new(None), cv: Condvar::new(), frames: Mutex::default(), media: MediaStore::default(), disk: DiskCache::open(&crate::state::cache_dir(), disk), ondisk: Mutex::default(), content: ContentCache::default(), limit: AtomicUsize::new(limit), error: Mutex::new(None), ms: AtomicU64::new(0), busy: AtomicBool::new(false) });
         let w = e.clone();
         std::thread::Builder::new().name("render".into()).stack_size(32 << 20).spawn(move || w.work(ctx)).expect("thread render");
         e
@@ -68,6 +71,11 @@ impl Engine {
         let mut v: Vec<i64> = self.frames.lock().unwrap().m.keys().filter(|x| x.rev == k.rev && x.comp == k.comp && x.res == k.res).map(|x| x.frame).collect();
         v.sort_unstable();
         v
+    }
+    /// Frame di disk untuk komposisi dan revisi ini, terurut.
+    pub fn on_disk(&self, k: FrameKey) -> Vec<i64> {
+        let g = self.ondisk.lock().unwrap();
+        if g.0 == Some(FrameKey { frame: 0, ..k }) { g.1.clone() } else { vec![] }
     }
     pub fn clear(&self) {
         *self.frames.lock().unwrap() = Frames::default();
@@ -106,6 +114,27 @@ impl Engine {
         }
     }
     fn work(&self, ctx: egui::Context) {
+        std::thread::scope(|sc| {
+            // Kompresi dan penulisan disk tidak boleh menahan render; antrean penuh berarti frame dilewati.
+            let (tx, rx) = std::sync::mpsc::sync_channel::<(u128, FrameKey, usize, usize, Vec<u8>)>(8);
+            let me = &self;
+            sc.spawn(move || {
+                for (k, f, w, h, d) in rx {
+                    me.disk.put(k, w, h, &d);
+                    let mut g = me.ondisk.lock().unwrap();
+                    if g.0 == Some(FrameKey { frame: 0, ..f }) {
+                        if let Err(i) = g.1.binary_search(&f.frame) {
+                            g.1.insert(i, f.frame);
+                        }
+                    }
+                }
+            });
+            self.render_loop(ctx, tx)
+        })
+    }
+    #[allow(clippy::type_complexity)]
+    fn render_loop(&self, ctx: egui::Context, tx: std::sync::mpsc::SyncSender<(u128, FrameKey, usize, usize, Vec<u8>)>) {
+        let mut ckey: Option<(FrameKey, u128)> = None;
         loop {
             let (r, k) = {
                 let mut g = self.req.lock().unwrap();
@@ -121,15 +150,30 @@ impl Engine {
             };
             self.busy.store(true, Relaxed);
             let t0 = std::time::Instant::now();
+            let base = FrameKey { frame: 0, ..k };
+            if self.disk.on() && ckey.is_none_or(|c| c.0 != base) {
+                let h = self.disk.comp_key(&r.proj, k.comp);
+                let n = r.proj.comp(k.comp).map_or(0, |c| c.frames());
+                *self.ondisk.lock().unwrap() = (Some(base), (0..n).filter(|f| self.disk.has(DiskCache::frame_key(h, *f, k.res))).collect());
+                ckey = Some((base, h));
+            }
+            let dk = ckey.filter(|c| self.disk.on() && c.0 == base).map(|c| DiskCache::frame_key(c.1, k.frame, k.res));
+            if let Some((w, h, d)) = dk.and_then(|d| self.disk.get(d)) {
+                self.ms.store(t0.elapsed().as_millis() as u64, Relaxed);
+                self.put(k, egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) });
+                ctx.request_repaint();
+                continue;
+            }
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let rn = Renderer::new(&r.proj, &self.media, &self.content);
+                let rn = Renderer::new(&r.proj, &self.media, &self.content).with_gpu();
                 let fps = r.proj.comp(k.comp).map_or(25., |c| c.fps);
-                let b = rn.frame(k.comp, k.frame as f64 / fps, k.res as f32 / 1000., false);
-                let d: Vec<egui::Color32> = b.px.iter().map(|p| {
-                    let f = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
-                    egui::Color32::from_rgba_premultiplied(f(p[0]), f(p[1]), f(p[2]), f(p[3]))
-                }).collect();
-                egui::ColorImage { size: [b.w, b.h], pixels: d }
+                let (w, h, d) = rn.frame_rgba8(k.comp, k.frame as f64 / fps, k.res as f32 / 1000., false, true);
+                let img = egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) };
+                // Frame yang cepat dirender tidak perlu disimpan.
+                if let Some(dk) = dk.filter(|_| t0.elapsed().as_millis() > 25 && self.media.errors.lock().unwrap().is_empty()) {
+                    let _ = tx.try_send((dk, k, w, h, d));
+                }
+                img
             }));
             self.ms.store(t0.elapsed().as_millis() as u64, Relaxed);
             let img = res.unwrap_or_else(|_| {
@@ -140,6 +184,10 @@ impl Engine {
             ctx.request_repaint();
         }
     }
+}
+
+fn premul_pixels(d: &[u8]) -> Vec<egui::Color32> {
+    d.chunks_exact(4).map(|p| egui::Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])).collect()
 }
 
 #[derive(Default)]

@@ -49,15 +49,24 @@ pub struct Prefs {
     pub zoom: f32,
     /// Paksa OpenGL bila DirectX bermasalah.
     pub opengl: bool,
+    /// Render memakai GPU bila lolos pemeriksaan.
+    pub gpu: bool,
+    /// Batas cache frame di disk; 0 = mati.
+    pub disk_gb: u32,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10 }
     }
 }
 pub fn config_dir() -> PathBuf {
     let base = if cfg!(windows) { std::env::var_os("APPDATA").map(PathBuf::from) } else { std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))) };
     base.unwrap_or_else(std::env::temp_dir).join("BernkaMotion")
+}
+/// Folder cache frame: data lokal, bukan yang ikut tersinkron antar komputer.
+pub fn cache_dir() -> PathBuf {
+    let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA").map(PathBuf::from) } else { std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))) };
+    base.unwrap_or_else(std::env::temp_dir).join("BernkaMotion").join("Frame Cache")
 }
 impl Prefs {
     pub fn load() -> Prefs {
@@ -204,11 +213,12 @@ impl App {
         let prefs = Prefs::load();
         cc.egui_ctx.set_zoom_factor(prefs.zoom.clamp(0.6, 2.));
         bm_media::ffmpeg::set_dir(prefs.ffmpeg.clone());
+        bm_render::gpu::set_enabled(prefs.gpu);
         let (tx, rx) = mpsc::channel();
         let proj = Arc::new(Project::default());
         let mut a = App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
-            items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20),
+            items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };

@@ -1,0 +1,172 @@
+//! Jalur GPU harus menghasilkan gambar yang sama dengan CPU. Dilewati bila mesin tidak punya adaptor apa pun.
+use bm_core::registry::{self, new_group};
+use bm_core::*;
+use bm_render::{gpu, Buf, ContentCache, NoMedia, Renderer};
+
+fn z() -> [f64; 2] {
+    [320., 180.]
+}
+fn solid(name: &str, c: [f64; 4], fx: Vec<Group>) -> Layer {
+    let mut l = Layer::new(name, LayerKind::Solid, 5., z());
+    let s = l.root.child_mut("source").unwrap();
+    s.prop_mut("size").unwrap().value = Value::V2(z());
+    s.prop_mut("color").unwrap().value = Value::Color(c);
+    l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
+    l.root.child_mut("effects").unwrap().items = fx.into_iter().map(Node::Group).collect();
+    l
+}
+/// Isi beragam: gradien, tepi tajam, alpha sebagian.
+fn busy(fx: Vec<Group>) -> Layer {
+    let mut v = vec![new_group("fx.four", z()), new_group("fx.circle", z()).with("radius", Value::Num(55.)).with("over", Value::Num(1.)).with("color", Value::Color([0.95, 0.9, 0.2, 1.]))];
+    v.push(new_group("fx.linwipe", z()).with("done", Value::Num(18.)).with("angle", Value::Num(70.)).with("feather", Value::Num(30.)));
+    v.extend(fx);
+    solid("isi", [0.5, 0.5, 0.5, 1.], v)
+}
+fn render(layers: Vec<Layer>, more: impl FnOnce(&mut Project, &mut Comp), t: f64) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut p = Project::default();
+    let mut c = Comp::new(320, 180, 25., 5.);
+    c.layers = layers;
+    more(&mut p, &mut c);
+    let id = p.add("c", ItemKind::Comp(c), None);
+    gpu::force();
+    let Some(g) = gpu::shared() else {
+        eprintln!("DILEWATI: {}", gpu::status());
+        return None;
+    };
+    let (a, b) = (ContentCache::default(), ContentCache::default());
+    let mut r = Renderer::new(&p, &NoMedia, &a);
+    let cpu = r.frame_rgba8(id, t, 1., false, true).2;
+    r.cache = &b;
+    r.gpu = Some(g);
+    let got = r.frame_rgba8(id, t, 1., false, true).2;
+    assert!(gpu::shared().is_some(), "GPU melaporkan kesalahan");
+    Some((cpu, got))
+}
+/// (rata-rata, bagian piksel yang meleset > 8/255)
+fn diff(a: &[u8], b: &[u8]) -> (f64, f64) {
+    assert_eq!(a.len(), b.len());
+    let d = |i: usize| a[i].abs_diff(b[i]) as f64;
+    let n = a.len() as f64;
+    ((0..a.len()).map(d).sum::<f64>() / n, (0..a.len()).filter(|i| d(*i) > 8.).count() as f64 / n)
+}
+fn save(n: &str, a: &[u8]) {
+    if let Some(d) = std::env::var_os("SIMPAN") {
+        let v: Vec<u8> = a.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let mut f = b"P6 320 180 255\n".to_vec();
+        f.extend(v);
+        std::fs::write(std::path::Path::new(&d).join(format!("{n}.ppm")), f).unwrap();
+    }
+}
+fn check(n: &str, r: Option<(Vec<u8>, Vec<u8>)>, avg: f64, far: f64, bad: &mut Vec<String>) {
+    let Some((a, b)) = r else { return };
+    let (m, f) = diff(&a, &b);
+    if m > avg || f > far {
+        bad.push(format!("{n}: rata {m:.2} meleset {:.2}%", f * 100.));
+        save(&format!("{n}_cpu"), &a);
+        save(&format!("{n}_gpu"), &b);
+    }
+}
+
+#[test]
+fn every_effect_matches_cpu() {
+    let mut bad = vec![];
+    for k in gpu::SUPPORTED {
+        for v in 0..3 {
+            let mut g = new_group(k, z());
+            let spec = registry::GROUPS.iter().find(|g| g.kind == *k).unwrap();
+            for s in spec.props {
+                let p = g.prop_mut(s.key).unwrap();
+                match (s.kind, v) {
+                    (registry::PKind::Check, 1) => p.value = Value::Num(1. - p.value.num()),
+                    (registry::PKind::Choice(o), _) => p.value = Value::Num(((p.value.num() as usize + v) % o.len()) as f64),
+                    (registry::PKind::Angle, 2) => p.value = Value::Num(p.value.num() + 37.),
+                    (registry::PKind::Percent(lo, hi), 2) => p.value = Value::Num((p.value.num() * 0.6 + 12.).clamp(lo, hi)),
+                    (registry::PKind::Num(lo, hi, _), 2) if s.key != "scatter" => p.value = Value::Num((p.value.num() * 1.4 + 0.3).clamp(lo, hi)),
+                    (registry::PKind::Point, 2) => { let q = p.value.v2(); p.value = Value::V2([q[0] * 0.8 + 11., q[1] * 0.9 + 7.]) }
+                    _ => {}
+                }
+            }
+            if g.prop("done").is_some_and(|p| p.value.num() == 0.) {
+                g.prop_mut("done").unwrap().value = Value::Num(40.);
+            }
+            check(&format!("{k}#{v}"), render(vec![busy(vec![g])], |_, _| (), 0.72), 0.8, if *k == "fx.bevel" { 0.03 } else { 0.012 }, &mut bad);
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+#[test]
+fn compositing_matches_cpu() {
+    let mut bad = vec![];
+    for (m, n) in Blend::ALL {
+        if *m == Blend::Dissolve { continue }
+        let mut a = busy(vec![]);
+        a.blend = *m;
+        a.tr_mut("rotation").value = Value::Num(23.);
+        a.tr_mut("scale").value = Value::V3([70., 85., 100.]);
+        a.tr_mut("opacity").value = Value::Num(80.);
+        let b = solid("b", [0.; 4], vec![new_group("fx.ramp", z())]);
+        check(&format!("blend {n}"), render(vec![a, b], |_, _| (), 0.), 0.6, 0.01, &mut bad);
+    }
+    // Matte, mask, penyesuaian, nested, motion blur, dan 3D dengan cahaya.
+    for (i, md) in [MatteMode::Alpha, MatteMode::AlphaInv, MatteMode::Luma, MatteMode::LumaInv].into_iter().enumerate() {
+        let mut m = busy(vec![]);
+        m.visible = false;
+        m.tr_mut("scale").value = Value::V3([50., 50., 100.]);
+        let mut a = busy(vec![new_group("fx.invert", z())]);
+        a.matte = Some(Matte { layer: m.id, mode: md });
+        check(&format!("matte {i}"), render(vec![a, m, solid("b", [0.1, 0.2, 0.3, 1.], vec![])], |_, _| (), 0.), 0.6, 0.01, &mut bad);
+    }
+    let mut a = busy(vec![new_group("fx.glow", z())]);
+    let mk = new_group("mask", z()).with("path", Value::Path(BPath::ellipse(150., 80., 90., 50.))).with("feather", Value::Num(14.));
+    a.root.child_mut("masks").unwrap().items.push(Node::Group(mk));
+    let mut adj = solid("adj", [1.; 4], vec![new_group("fx.gaussian", z()), new_group("fx.median", z()), new_group("fx.hue", z()).with("hue", Value::Num(80.))]);
+    adj.adjustment = true;
+    adj.tr_mut("scale").value = Value::V3([60., 60., 100.]);
+    adj.tr_mut("opacity").value = Value::Num(70.);
+    check("mask + adjustment", render(vec![adj, a, solid("b", [0.1, 0.2, 0.3, 1.], vec![new_group("fx.grain", z())])], |_, _| (), 0.), 0.6, 0.01, &mut bad);
+    let mut mv = busy(vec![]);
+    mv.motion_blur = true;
+    let p = mv.tr_mut("position");
+    p.set_key(0., Value::V3([0., 90., 0.]));
+    p.set_key(1., Value::V3([900., 60., 0.]));
+    check("motion blur", render(vec![mv], |_, _| (), 0.2), 0.6, 0.01, &mut bad);
+    let mut three = vec![];
+    for i in 0..3 {
+        let mut l = busy(vec![]);
+        l.three_d = true;
+        l.tr_mut("position").value = Value::V3([90. + 70. * i as f64, 90., 40. * i as f64 - 30.]);
+        l.tr_mut("rotation_y").value = Value::Num(35. - 20. * i as f64);
+        three.push(l);
+    }
+    for (k, pos) in [(1., [40., -60., -200.]), (2., [280., -40., -260.]), (0., [0.; 3]), (3., [0., -100., -100.])] {
+        let mut l = Layer::new("lampu", LayerKind::Light, 5., z());
+        l.tr_mut("position").value = Value::V3(pos);
+        let g = l.root.child_mut("light").unwrap();
+        g.prop_mut("type").unwrap().value = Value::Num(k);
+        g.prop_mut("intensity").unwrap().value = Value::Num(45.);
+        g.prop_mut("target").unwrap().value = Value::V3([160., 90., 0.]);
+        three.push(l);
+    }
+    check("3D + cahaya", render(three.clone(), |_, _| (), 0.), 0.6, 0.01, &mut bad);
+    let nest = |p: &mut Project, c: &mut Comp| {
+        let mut n = Comp::new(320, 180, 25., 5.);
+        n.layers = std::mem::take(&mut c.layers);
+        let id = p.add("dalam", ItemKind::Comp(n), None);
+        let mut l = Layer::new("dalam", LayerKind::Item(id), 5., z());
+        l.tr_mut("scale").value = Value::V3([45., 45., 100.]);
+        c.layers = vec![l];
+    };
+    check("nested diperkecil", render(three, nest, 0.), 0.6, 0.01, &mut bad);
+    let mut t = Layer::new("teks", LayerKind::Text, 5., z());
+    t.root.child_mut("effects").unwrap().items = vec![Node::Group(new_group("fx.shadow", z())), Node::Group(new_group("fx.outline", z())), Node::Group(new_group("fx.glow", z()))];
+    check("teks dengan efek campuran", render(vec![t, solid("b", [0.3, 0.1, 0.2, 1.], vec![])], |_, _| (), 0.), 0.6, 0.01, &mut bad);
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+#[test]
+fn small_buffers_do_not_crash() {
+    let mut l = solid("s", [1.; 4], vec![new_group("fx.glow", z()), new_group("fx.gaussian", z()).with("radius", Value::Num(400.))]);
+    l.root.child_mut("source").unwrap().prop_mut("size").unwrap().value = Value::V2([1., 3.]);
+    let r = render(vec![l], |_, _| (), 0.);
+    let _: Option<Buf> = r.map(|_| Buf::new(1, 1, 1.));
+}

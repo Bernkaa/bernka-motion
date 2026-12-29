@@ -4,7 +4,10 @@ pub mod beat;
 pub mod blend;
 pub mod buf;
 pub mod fx;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod key;
+pub mod pool;
 pub mod puppet;
 pub mod text;
 pub mod track;
@@ -42,13 +45,16 @@ impl Media for NoMedia {
 }
 
 /// Cache hasil layer (sebelum transform) yang isinya tidak berubah antar frame.
+#[allow(clippy::type_complexity)]
 pub struct ContentCache {
     m: Mutex<(HashMap<u64, (Arc<Buf>, u64)>, u64, usize)>,
+    /// Versi setengah resolusi per buffer; hilang bersama buffer asalnya.
+    mips: Mutex<HashMap<usize, (std::sync::Weak<Buf>, Arc<Buf>)>>,
     pub limit: usize,
 }
 impl Default for ContentCache {
     fn default() -> Self {
-        ContentCache { m: Mutex::default(), limit: 768 << 20 }
+        ContentCache { m: Mutex::default(), mips: Mutex::default(), limit: 768 << 20 }
     }
 }
 impl ContentCache {
@@ -82,6 +88,21 @@ impl ContentCache {
     }
     pub fn clear(&self) {
         *self.m.lock().unwrap() = Default::default();
+        self.mips.lock().unwrap().clear();
+    }
+    /// Setengah resolusi dari `b`, dihitung sekali selama `b` masih dipakai.
+    fn half(&self, b: &Arc<Buf>) -> Arc<Buf> {
+        let k = Arc::as_ptr(b) as usize;
+        if let Some((w, h)) = self.mips.lock().unwrap().get(&k) {
+            if w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, b)) {
+                return h.clone();
+            }
+        }
+        let h = Arc::new(half_aligned(b));
+        let mut m = self.mips.lock().unwrap();
+        m.retain(|_, v| v.0.strong_count() > 0);
+        m.insert(k, (Arc::downgrade(b), h.clone()));
+        h
     }
 }
 
@@ -115,6 +136,8 @@ pub struct Renderer<'r> {
     pub media: &'r dyn Media,
     pub cache: &'r ContentCache,
     pub motion_blur: bool,
+    #[cfg(feature = "gpu")]
+    pub gpu: Option<&'r gpu::Gpu>,
 }
 const MAX_DEPTH: u32 = 12;
 
@@ -128,14 +151,199 @@ struct Light {
     radius: f64,
 }
 
+#[derive(PartialEq)]
+struct Ord64(f64);
+impl Eq for Ord64 {}
+impl PartialOrd for Ord64 {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Ord64 {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&o.0)
+    }
+}
+/// Ukuran dan letak gambar, sama artinya dengan bidang di [`Buf`].
+#[derive(Clone, Copy, Debug)]
+pub struct Dim {
+    pub w: usize,
+    pub h: usize,
+    pub ox: i32,
+    pub oy: i32,
+    pub scale: f32,
+}
+impl Dim {
+    pub fn of(b: &Buf) -> Dim {
+        Dim { w: b.w, h: b.h, ox: b.ox, oy: b.oy, scale: b.scale }
+    }
+}
+/// Sumber gambar untuk [`Plan`]: buffer CPU atau GPU.
+trait Img: Clone {
+    fn dim(&self) -> Dim;
+    fn half(&self, r: &Renderer) -> Self;
+    /// Kabur di luar fokus dengan garis tengah `k` piksel.
+    fn defocus(&self, k: f32) -> Self;
+}
+impl Img for Arc<Buf> {
+    fn dim(&self) -> Dim {
+        Dim::of(self)
+    }
+    fn half(&self, r: &Renderer) -> Self {
+        r.cache.half(self)
+    }
+    fn defocus(&self, k: f32) -> Self {
+        Arc::new(buf::gauss(&self.pad((k * 1.5) as usize + 1), k / 2., k / 2., false))
+    }
+}
+
 struct Scene {
     cam: CameraView,
     lights: Vec<Light>,
 }
 
+/// Satu sampel gerak: homografi balik, dan matriks dunia untuk pencahayaan.
+struct Step {
+    inv: DMat3,
+    /// Baris ketiga homografi maju; positif berarti di depan kamera.
+    front: DVec3,
+    m: DMat4,
+    nrm: DVec3,
+    lv: usize,
+}
+/// Rencana gambar satu layer. Dipakai jalur CPU dan GPU supaya hasilnya sama.
+struct Plan<'a, I> {
+    x: i32,
+    y: i32,
+    w: usize,
+    h: usize,
+    scale: f32,
+    weight: f32,
+    steps: Vec<Step>,
+    mips: Vec<I>,
+    shade: Option<Material>,
+    scene: &'a Scene,
+}
+impl<I: Img> Plan<'_, I> {
+    /// Pergeseran piksel utuh bila layer tampil 1:1 tanpa rotasi, skala, atau perspektif.
+    fn exact(&self) -> Option<(i32, i32)> {
+        let (s, b) = (&self.steps[0], self.mips[self.steps[0].lv].dim());
+        if self.shade.is_some() {
+            return None;
+        }
+        let k = b.scale as f64;
+        let c = s.inv.to_cols_array().map(|v| v / s.inv.z_axis.z);
+        let e = 1e-4 / self.w.max(self.h) as f64;
+        if c[2].abs() > e || c[5].abs() > e || (c[1] * k).abs() > e || (c[3] * k).abs() > e || (c[0] * k - 1.).abs() > e || (c[4] * k - 1.).abs() > e {
+            return None;
+        }
+        let (x, y) = (c[6] * k - b.ox as f64 + self.x as f64, c[7] * k - b.oy as f64 + self.y as f64);
+        ((x - x.round()).abs() < 2e-3 && (y - y.round()).abs() < 2e-3).then_some((x.round() as i32, y.round() as i32))
+    }
+}
+impl Plan<'_, Arc<Buf>> {
+    fn at(&self, s: &Step, x: usize, y: usize) -> Px {
+        let v = s.inv * DVec3::new(x as f64 + 0.5 + self.x as f64, y as f64 + 0.5 + self.y as f64, 1.);
+        if v.z.abs() < 1e-12 {
+            return [0.; 4];
+        }
+        let (u, w) = (v.x / v.z, v.y / v.z);
+        // Titik yang diproyeksikan dari belakang kamera dibuang.
+        if s.front.dot(DVec3::new(u, w, 1.)) <= 1e-6 {
+            return [0.; 4];
+        }
+        let b = &self.mips[s.lv];
+        let k = b.scale as f64;
+        let q = b.sample((u * k - b.ox as f64) as f32, (w * k - b.oy as f64) as f32);
+        match &self.shade {
+            Some(mt) if q[3] > 0. => light(q, &self.scene.lights, mt, s.m.transform_point3(DVec3::new(u, w, 0.)), s.nrm, self.scene.cam.pos),
+            _ => q,
+        }
+    }
+    /// Pembaca baris sampel pertama; hanya piksel yang berisi yang dilaporkan.
+    fn sampler(&self) -> impl Fn(usize, &mut dyn FnMut(usize, Px)) + Sync + '_ {
+        let ex = self.exact();
+        move |y, f| {
+            let s = &self.steps[0];
+            if let Some((dx, dy)) = ex {
+                let b = &self.mips[s.lv];
+                let j = y as i32 + dy;
+                if j < 0 || j >= b.h as i32 {
+                    return;
+                }
+                let (a, z) = ((-dx).max(0), (b.w as i32 - dx).min(self.w as i32));
+                let r = &b.px[j as usize * b.w..(j as usize + 1) * b.w];
+                for x in a..z {
+                    let q = r[(x + dx) as usize];
+                    if q[3] > 0. || q[0] > 0. {
+                        f(x as usize, q);
+                    }
+                }
+                return;
+            }
+            for x in 0..self.w {
+                let q = self.at(s, x, y);
+                if q[3] > 0. || q[0] > 0. {
+                    f(x, q);
+                }
+            }
+        }
+    }
+    fn raster(&self) -> Buf {
+        let mut o = Buf::at(self.w, self.h, self.x, self.y, self.scale);
+        if self.steps.len() == 1 {
+            let row = self.sampler();
+            o.px.par_chunks_mut(self.w).enumerate().for_each(|(y, r)| row(y, &mut |x, q| r[x] = q));
+            return o;
+        }
+        o.map(|x, y, _| {
+            let mut a = [0f32; 4];
+            for s in &self.steps {
+                let q = self.at(s, x, y);
+                for i in 0..4 {
+                    a[i] += q[i];
+                }
+            }
+            mul(a, self.weight)
+        });
+        o
+    }
+}
+/// Setengah resolusi dengan offset yang tetap jatuh di piksel utuh.
+fn half_aligned(b: &Buf) -> Buf {
+    let (nx, ny) = (b.ox - b.ox.rem_euclid(2), b.oy - b.oy.rem_euclid(2));
+    let mut n = if (nx, ny) != (b.ox, b.oy) { b.window(nx, ny, b.w + (b.ox - nx) as usize, b.h + (b.oy - ny) as usize).half() } else { b.half() };
+    (n.ox, n.oy) = (nx / 2, ny / 2);
+    n
+}
+
 impl<'r> Renderer<'r> {
     pub fn new(proj: &'r Project, media: &'r dyn Media, cache: &'r ContentCache) -> Self {
-        Renderer { proj, media, cache, motion_blur: true }
+        Renderer { proj, media, cache, motion_blur: true, #[cfg(feature = "gpu")] gpu: None }
+    }
+    /// Pakai GPU bila tersedia dan sudah lolos pemeriksaan di mesin ini.
+    pub fn with_gpu(mut self) -> Self {
+        #[cfg(feature = "gpu")]
+        {
+            self.gpu = gpu::shared();
+        }
+        self
+    }
+    /// Frame RGBA8 siap tampil (`premul`) atau siap tulis ke berkas. GPU lebih dulu, CPU sebagai cadangan.
+    pub fn frame_rgba8(&self, cid: u64, t: f64, scale: f32, bg: bool, premul: bool) -> (usize, usize, Vec<u8>) {
+        #[cfg(feature = "gpu")]
+        if let Some(r) = self.gpu.and_then(|g| self.gpu_frame(g, cid, t, scale, bg, premul)) {
+            return r;
+        }
+        let b = self.frame(cid, t, scale, bg);
+        let v = if premul {
+            let mut o = vec![0u8; b.px.len() * 4];
+            o.par_chunks_exact_mut(4).zip(b.px.par_iter()).for_each(|(o, p)| (0..4).for_each(|k| o[k] = (p[k].clamp(0., 1.) * 255. + 0.5) as u8));
+            o
+        } else {
+            b.to_rgba8()
+        };
+        (b.w, b.h, v)
     }
     /// Frame komposisi pada resolusi `scale`; latar transparan bila `bg` salah.
     pub fn frame(&self, cid: u64, t: f64, scale: f32, bg: bool) -> Buf {
@@ -154,33 +362,32 @@ impl<'r> Renderer<'r> {
         Params { proj: self.proj, comp: c, layer: l, group: g, t }
     }
 
+    fn comp_size(c: &Comp, s: f32) -> (usize, usize) {
+        (((c.w as f32 * s).round() as usize).max(1), ((c.h as f32 * s).round() as usize).max(1))
+    }
+    fn scene(&self, c: &Comp, t: f64) -> Scene {
+        Scene { cam: camera_view(self.proj, c, t), lights: self.lights(c, t) }
+    }
+    /// Urutan gambar dari belakang ke depan; deretan layer 3D yang bersebelahan diurutkan menurut jarak.
+    fn order<'c>(&self, c: &'c Comp, t: f64, sc: &Scene) -> Vec<&'c Layer> {
+        let solo = c.layers.iter().any(|l| l.solo);
+        let mut v: Vec<&Layer> = c.layers.iter().rev().filter(|l| l.is_visual() && l.active(t) && if solo { l.solo } else { l.visible }).collect();
+        for run in v.chunk_by_mut(|a, b| [a, b].iter().all(|l| l.three_d && !l.adjustment)) {
+            if run.len() > 1 {
+                run.sort_by_cached_key(|l| std::cmp::Reverse(Ord64(self.depth(c, l, t, sc))));
+            }
+        }
+        v
+    }
     fn comp(&self, c: &Comp, t: f64, s: f32, depth: u32) -> Buf {
-        let (w, h) = (((c.w as f32 * s).round() as usize).max(1), ((c.h as f32 * s).round() as usize).max(1));
+        let (w, h) = Self::comp_size(c, s);
         let mut canvas = Buf::new(w, h, s);
         if depth > MAX_DEPTH {
             return canvas;
         }
-        let solo = c.layers.iter().any(|l| l.solo);
-        let list: Vec<&Layer> = c.layers.iter().rev().filter(|l| l.is_visual() && l.active(t) && if solo { l.solo } else { l.visible }).collect();
-        let scene = Scene { cam: camera_view(self.proj, c, t), lights: self.lights(c, t) };
-        // Deretan layer 3D yang bersebelahan diurutkan dari yang terjauh.
-        let mut i = 0;
-        while i < list.len() {
-            if list[i].three_d && !list[i].adjustment {
-                let mut j = i;
-                while j < list.len() && list[j].three_d && !list[j].adjustment {
-                    j += 1;
-                }
-                let mut run: Vec<(f64, &Layer)> = list[i..j].iter().map(|l| (self.depth(c, l, t, &scene), *l)).collect();
-                run.sort_by(|a, b| b.0.total_cmp(&a.0));
-                for (_, l) in run {
-                    self.draw(&mut canvas, c, l, t, &scene, depth);
-                }
-                i = j;
-            } else {
-                self.draw(&mut canvas, c, list[i], t, &scene, depth);
-                i += 1;
-            }
+        let sc = self.scene(c, t);
+        for l in self.order(c, t, &sc) {
+            self.draw(&mut canvas, c, l, t, &sc, depth);
         }
         canvas
     }
@@ -228,12 +435,27 @@ impl<'r> Renderer<'r> {
         if l.adjustment {
             return self.adjust(canvas, c, l, t, sc, depth, op);
         }
-        let Some(mut img) = self.placed(c, l, t, s, sc, depth, (canvas.w, canvas.h)) else { return };
+        use bm_core::Blend::*;
+        let full = matches!(l.blend, StencilAlpha | StencilLuma);
+        let Some(plan) = self.plan(c, l, t, s, sc, (canvas.w, canvas.h), |k| self.layer_content(c, l, t, k, depth, None)) else { return };
+        if l.matte.is_none() && !full && plan.steps.len() == 1 {
+            // Jalur umum: ambil sampel dan tumpuk sekaligus, tanpa buffer perantara.
+            let (m, seed, (px, py, pw, ph)) = (l.blend, l.id, (plan.x as usize, plan.y as usize, plan.w, plan.h));
+            let row = plan.sampler();
+            canvas.px.par_chunks_mut(canvas.w).skip(py).take(ph).enumerate().for_each(|(y, r)| {
+                row(y, &mut |x, q: Px| {
+                    let d = &mut r[px + x];
+                    let q = mul(q, op);
+                    *d = if m == Normal { over(q, *d) } else { blend::blend(m, *d, q, if m == Dissolve { bm_core::noise::rnd(seed, (y * 65_537 + x) as u64) as f32 } else { 0. }) };
+                });
+                debug_assert!(pw <= r.len());
+            });
+            return;
+        }
+        let mut img = plan.raster();
         if let Some(m) = l.matte {
             self.matte(&mut img, c, m, t, s, sc, depth, (canvas.w, canvas.h));
         }
-        use bm_core::Blend::*;
-        let full = matches!(l.blend, StencilAlpha | StencilLuma);
         if full {
             // Stencil memengaruhi seluruh kanvas, termasuk di luar layer.
             let (ox, oy) = (img.ox, img.oy);
@@ -277,7 +499,7 @@ impl<'r> Renderer<'r> {
         if let Some(m) = l.matte {
             self.matte(&mut cov, c, m, t, canvas.scale, sc, depth, (canvas.w, canvas.h));
         }
-        let fx = self.effects(canvas.clone(), c, l, t, depth, None);
+        let fx = self.effects(canvas.clone(), c, l, t, depth, 0..usize::MAX);
         let bm = l.blend;
         canvas.map(|x, y, d| {
             let k = cov.get(x as i32 - cov.ox, y as i32 - cov.oy)[3] * op;
@@ -289,9 +511,9 @@ impl<'r> Renderer<'r> {
         });
     }
 
-    /// Layer yang sudah ditransformasi ke ruang kanvas, terpotong ke batas kanvas.
+    /// Semua yang dibutuhkan untuk menggambar layer ke kanvas: isi, matriks per sampel gerak, batas, dan bahan.
     #[allow(clippy::too_many_arguments)]
-    fn placed(&self, c: &Comp, l: &Layer, t: f64, s: f32, sc: &Scene, depth: u32, (cw, ch): (usize, usize)) -> Option<Buf> {
+    fn plan<'a, I: Img>(&self, c: &Comp, l: &Layer, t: f64, s: f32, sc: &'a Scene, (cw, ch): (usize, usize), get: impl FnOnce(f32) -> Option<I>) -> Option<Plan<'a, I>> {
         let m = layer_matrix(self.proj, c, l, t);
         let h = self.homography(m, l, &sc.cam, s as f64);
         // Skala raster konten vektor mengikuti ukuran tampil di layar.
@@ -305,8 +527,8 @@ impl<'r> Renderer<'r> {
         } else {
             s
         };
-        let mut src = self.layer_content(c, l, t, want, depth, None)?;
-        if src.w == 0 || src.h == 0 {
+        let mut src = get(want)?;
+        if src.dim().w == 0 || src.dim().h == 0 {
             return None;
         }
         if let (Some((focus, ap)), true) = (sc.cam.dof, l.three_d) {
@@ -314,10 +536,9 @@ impl<'r> Renderer<'r> {
             if z > 1. {
                 // Lingkaran kabur dalam piksel layar, lalu dikembalikan ke piksel buffer.
                 let r = (ap * (z - focus).abs() / z * 0.5) as f32 * s;
-                let k = r * src.scale / density(h, a).max(1e-3) as f32;
+                let k = r * src.dim().scale / density(h, a).max(1e-3) as f32;
                 if k > 0.3 {
-                    let k = k.min(200.);
-                    src = Arc::new(buf::gauss(&src.pad((k * 1.5) as usize + 1), k / 2., k / 2., false));
+                    src = src.defocus(k.min(200.));
                 }
             }
         }
@@ -331,7 +552,7 @@ impl<'r> Renderer<'r> {
                 let cam = if l.three_d { camera_view(self.proj, c, tt) } else { sc.cam };
                 (self.homography(m, l, &cam, s as f64), m)
             };
-            let corners = corners(&src);
+            let corners = corners(src.dim());
             let mv = [0., 0.5].iter().map(|f| {
                 let (p, q) = (at(*f).0, at(f + 0.5).0);
                 corners.iter().map(|k| match (apply(p, *k), apply(q, *k)) { (Some(a), Some(b)) => (a[0] - b[0]).hypot(a[1] - b[1]), _ => 0. }).fold(0., f64::max)
@@ -344,7 +565,7 @@ impl<'r> Renderer<'r> {
         // Batas gabungan semua sampel.
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for h in &hs {
-            for k in corners(&src) {
+            for k in corners(src.dim()) {
                 match apply(*h, k) {
                     Some(q) => {
                         x0 = x0.min(q[0]);
@@ -362,66 +583,42 @@ impl<'r> Renderer<'r> {
         if x1 <= x0 || y1 <= y0 {
             return None;
         }
-        let mut out = Buf::at((x1 - x0) as usize, (y1 - y0) as usize, x0 as i32, y0 as i32, s);
         let lit = l.three_d && !sc.lights.is_empty();
         let mat = l.root.child("material").map(|g| self.params(c, l, g, t)).filter(|p| lit && p.b("lights"));
         let shade = mat.map(|p| Material { amb: p.f("ambient") / 100., dif: p.f("diffuse") / 100., spec: p.f("specular") / 100., shin: p.f("shininess") });
-        let k = 1. / hs.len() as f32;
-        for (h, m) in hs.iter().zip(&ms) {
+        // Tingkat resolusi dibuat sekali lalu dipakai bersama semua sampel gerak.
+        let mut mips = vec![src];
+        let steps: Vec<Step> = hs.iter().zip(&ms).filter_map(|(h, m)| {
             let inv = h.inverse();
             if !inv.is_finite() {
-                continue;
+                return None;
             }
             // Turunkan resolusi sumber bila tampil jauh lebih kecil (hindari alias).
-            let mut lv = src.clone();
-            let mut d = density(*h, a) / lv.scale as f64;
-            while d < 0.6 && lv.w.min(lv.h) > 2 {
-                let (ox, oy, os) = (lv.ox, lv.oy, lv.scale);
-                let mut n = lv.half();
-                // Simpan offset pecahan dengan menggeser ke kelipatan genap.
-                if ox % 2 != 0 || oy % 2 != 0 {
-                    let (nx, ny) = (ox - ox.rem_euclid(2), oy - oy.rem_euclid(2));
-                    n = lv.window(nx, ny, lv.w + (ox - nx) as usize, lv.h + (oy - ny) as usize).half();
-                    n.ox = nx / 2;
-                    n.oy = ny / 2;
-                } else {
-                    n.ox = ox / 2;
-                    n.oy = oy / 2;
+            let (mut n, mut d) = (0, density(*h, a) / mips[0].dim().scale as f64);
+            while d < 0.6 && mips[n].dim().w.min(mips[n].dim().h) > 2 {
+                if n + 1 == mips.len() {
+                    mips.push(mips[n].half(self));
                 }
-                n.scale = os / 2.;
-                lv = Arc::new(n);
+                n += 1;
                 d *= 2.;
             }
-            let (sc_, ox, oy) = (lv.scale as f64, lv.ox as f64, lv.oy as f64);
             let nrm = m.transform_vector3(DVec3::X).cross(m.transform_vector3(DVec3::Y)).normalize_or_zero();
-            let (bx, by) = (out.ox as f64, out.oy as f64);
-            let single = hs.len() == 1;
-            out.map(|x, y, p| {
-                let v = inv * DVec3::new(x as f64 + 0.5 + bx, y as f64 + 0.5 + by, 1.);
-                if v.z.abs() < 1e-12 {
-                    return p;
-                }
-                let (u, w) = (v.x / v.z, v.y / v.z);
-                // Titik yang diproyeksikan dari belakang kamera dibuang.
-                if h.row(2).dot(DVec3::new(u, w, 1.)) <= 1e-6 {
-                    return p;
-                }
-                let mut q = lv.sample((u * sc_ - ox) as f32, (w * sc_ - oy) as f32);
-                if q[3] <= 0. {
-                    return p;
-                }
-                if let Some(mt) = &shade {
-                    q = light(q, &sc.lights, mt, m.transform_point3(DVec3::new(u, w, 0.)), nrm, sc.cam.pos);
-                }
-                if single { q } else { std::array::from_fn(|i| p[i] + q[i] * k) }
-            });
+            Some(Step { inv, front: h.row(2), m: *m, nrm, lv: n })
+        }).collect();
+        if steps.is_empty() {
+            return None;
         }
-        Some(out)
+        Some(Plan { x: x0 as i32, y: y0 as i32, w: (x1 - x0) as usize, h: (y1 - y0) as usize, scale: s, weight: 1. / hs.len() as f32, steps, mips, shade, scene: sc })
+    }
+    /// Layer yang sudah ditransformasi ke ruang kanvas, terpotong ke batas kanvas.
+    fn placed(&self, c: &Comp, l: &Layer, t: f64, s: f32, sc: &Scene, depth: u32, size: (usize, usize)) -> Option<Buf> {
+        Some(self.plan(c, l, t, s, sc, size, |k| self.layer_content(c, l, t, k, depth, None))?.raster())
     }
 
     /// Nilai yang menentukan isi layer pada `t`; `None` bila tidak aman di-cache.
-    fn fingerprint(&self, c: &Comp, l: &Layer, t: f64, s: f32) -> Option<u64> {
+    fn fingerprint(&self, c: &Comp, l: &Layer, t: f64, s: f32, fx: usize) -> Option<u64> {
         let mut h = Hasher(l.id);
+        h.u(fx as u64);
         h.u(s.to_bits() as u64);
         h.u(l.fx_on as u64);
         match &l.kind {
@@ -439,7 +636,10 @@ impl<'r> Renderer<'r> {
         if l.adjustment {
             return None;
         }
-        for g in l.root.groups().filter(|g| matches!(g.kind.as_str(), "source" | "contents" | "text" | "animators" | "masks" | "effects")) {
+        for g in l.root.groups().filter(|g| matches!(g.kind.as_str(), "source" | "contents" | "text" | "animators" | "masks")) {
+            self.hash_group(c, l, g, t, &mut h)?;
+        }
+        for g in l.effects().take(fx) {
             self.hash_group(c, l, g, t, &mut h)?;
         }
         Some(h.0)
@@ -486,18 +686,55 @@ impl<'r> Renderer<'r> {
         if depth > MAX_DEPTH {
             return None;
         }
-        if l.fx_on {
-            if let Some(f) = fx::posterize_fps(l, |g| self.params(c, l, g, t).n("fps")) {
-                let f = f.max(0.1);
-                t = l.to_comp((l.local(t) * f + 1e-6).floor() / f);
-            }
-        }
-        let key = if until.is_none() { self.fingerprint(c, l, t, s) } else { None };
+        t = self.posterized(c, l, t);
+        let all = l.effects().count();
+        let key = if until.is_none() { self.fingerprint(c, l, t, s, all) } else { None };
         if let Some(b) = key.and_then(|k| self.cache.get(k)) {
             return Some(b);
         }
+        // Bila hanya efek belakang yang berubah tiap frame, bagian depannya tetap di-cache.
+        let head = if key.is_none() && until.is_none() && l.fx_on && !l.adjustment { l.effects().position(|e| e.enabled && fx::time_dependent(&e.kind)).unwrap_or(0) } else { 0 };
+        let hkey = if head > 0 { self.fingerprint(c, l, t, s, head) } else { None };
+        if let Some(b) = hkey.and_then(|k| self.cache.get(k)) {
+            return Some(Arc::new(self.effects((*b).clone(), c, l, t, depth, head..all)));
+        }
+        let mut b = self.source(c, l, t, s, depth)?;
+        if l.masks().any(|m| m.enabled) {
+            b = Arc::new(self.masks((*b).clone(), c, l, t));
+        }
+        if l.fx_on && !l.adjustment && l.effects().any(|e| e.enabled && !e.kind.ends_with("ctl")) {
+            let src = Arc::try_unwrap(b).unwrap_or_else(|b| (*b).clone());
+            if let Some(k) = hkey {
+                let h = Arc::new(self.effects(src, c, l, t, depth, 0..head));
+                self.cache.put(k, h.clone());
+                return Some(Arc::new(self.effects((*h).clone(), c, l, t, depth, head..all)));
+            }
+            b = Arc::new(self.effects(src, c, l, t, depth, 0..until.unwrap_or(all)));
+        }
+        if let Some(k) = key {
+            // Footage tanpa olahan sudah di-cache oleh modul media.
+            if !matches!(l.kind, LayerKind::Item(_)) || l.masks().next().is_some() || l.effects().next().is_some() {
+                self.cache.put(k, b.clone());
+            }
+        }
+        Some(b)
+    }
+    /// Waktu di dalam komposisi bersarang; `None` di luar durasinya.
+    fn nested_time(&self, c: &Comp, l: &Layer, x: &Comp, t: f64) -> Option<f64> {
+        let st = self.source_time(c, l, t);
+        // Tepat di ujung durasi tetap menampilkan frame terakhir.
+        (-1e-6..x.dur + 1e-6).contains(&st).then(|| st.min(x.dur - 0.5 / x.fps).max(0.))
+    }
+    fn posterized(&self, c: &Comp, l: &Layer, t: f64) -> f64 {
+        match fx::posterize_fps(l, |g| self.params(c, l, g, t).n("fps")).filter(|_| l.fx_on) {
+            Some(f) => l.to_comp((l.local(t) * f.max(0.1) + 1e-6).floor() / f.max(0.1)),
+            None => t,
+        }
+    }
+    /// Isi layer sebelum mask dan efek.
+    fn source(&self, c: &Comp, l: &Layer, t: f64, s: f32, depth: u32) -> Option<Arc<Buf>> {
         let grp = |k: &str| l.root.child(k).map(|g| self.params(c, l, g, t));
-        let mut b: Arc<Buf> = match &l.kind {
+        Some(match &l.kind {
             LayerKind::Item(i) => match &self.proj.item(*i)?.kind {
                 ItemKind::Footage(f) => {
                     let st = self.source_time(c, l, t);
@@ -506,14 +743,7 @@ impl<'r> Renderer<'r> {
                     }
                     self.media.frame(f, st.max(0.))?
                 }
-                ItemKind::Comp(x) => {
-                    let st = self.source_time(c, l, t);
-                    if !(-1e-6..x.dur + 1e-6).contains(&st) {
-                        return None;
-                    }
-                    // Tepat di ujung durasi tetap menampilkan frame terakhir.
-                    Arc::new(self.comp(x, st.min(x.dur - 0.5 / x.fps).max(0.), s, depth + 1))
-                }
+                ItemKind::Comp(x) => Arc::new(self.comp(x, self.nested_time(c, l, x, t)?, s, depth + 1)),
                 ItemKind::Folder => return None,
             },
             LayerKind::Solid => {
@@ -527,31 +757,17 @@ impl<'r> Renderer<'r> {
             LayerKind::Shape => Arc::new(vector::raster(&vector::shape_draws(&grp("contents")?), s)?),
             LayerKind::Text => Arc::new(text::render(&grp("text")?, l.root.child("animators"), s)?),
             _ => return None,
-        };
-        if l.masks().any(|m| m.enabled) {
-            b = Arc::new(self.masks((*b).clone(), c, l, t));
-        }
-        if l.fx_on && !l.adjustment && l.effects().any(|e| e.enabled && !e.kind.ends_with("ctl")) {
-            let src = Arc::try_unwrap(b).unwrap_or_else(|b| (*b).clone());
-            b = Arc::new(self.effects(src, c, l, t, depth, until));
-        }
-        if let Some(k) = key {
-            // Footage tanpa olahan sudah di-cache oleh modul media.
-            if !matches!(l.kind, LayerKind::Item(_)) || l.masks().next().is_some() || l.effects().next().is_some() {
-                self.cache.put(k, b.clone());
-            }
-        }
-        Some(b)
+        })
     }
-    fn effects(&self, mut b: Buf, c: &Comp, l: &Layer, t: f64, depth: u32, until: Option<usize>) -> Buf {
+    fn effects(&self, mut b: Buf, c: &Comp, l: &Layer, t: f64, depth: u32, which: std::ops::Range<usize>) -> Buf {
         let size = self.proj.layer_size(c, l);
         // Teks dan shape berpusat di titik nol; efek melihatnya di tengah bidang seukuran komposisi.
         let off = if matches!(l.kind, LayerKind::Shape | LayerKind::Text) { [size[0] / 2., size[1] / 2.].map(|v| (v as f32 * b.scale).round() as i32) } else { [0; 2] };
         b.ox += off[0];
         b.oy += off[1];
         for (i, g) in l.effects().enumerate() {
-            if until.is_some_and(|u| i >= u) {
-                break;
+            if !which.contains(&i) {
+                continue;
             }
             if g.enabled && b.w > 0 && b.h > 0 {
                 b = fx::apply(b, &self.params(c, l, g, t), &fx::Ctx { r: self, comp: c, layer: l, t, size, depth, index: i });
@@ -562,6 +778,13 @@ impl<'r> Renderer<'r> {
         b
     }
     fn masks(&self, mut b: Buf, c: &Comp, l: &Layer, t: f64) -> Buf {
+        if let Some(a) = self.mask_alpha(Dim::of(&b), c, l, t) {
+            b.px.par_iter_mut().zip(a).for_each(|(p, a)| *p = mul(*p, a));
+        }
+        b
+    }
+    /// Cakupan gabungan semua mask pada bidang `b`.
+    fn mask_alpha(&self, b: Dim, c: &Comp, l: &Layer, t: f64) -> Option<Vec<f32>> {
         let mut acc: Option<Vec<f32>> = None;
         for g in l.masks().filter(|g| g.enabled) {
             let p = self.params(c, l, g, t);
@@ -573,7 +796,7 @@ impl<'r> Renderer<'r> {
             let path = bm_core::BPath { closed: true, ..path };
             let s = b.scale;
             let (fe, ex, op, inv) = (p.f("feather") * s, p.f("expansion"), p.f("opacity") / 100., p.b("invert"));
-            let mut m = b.like();
+            let mut m = Buf::at(b.w, b.h, b.ox, b.oy, b.scale);
             if let Some(sk) = vector::to_skia(&[path]) {
                 let clip = [b.ox, b.oy, b.ox + b.w as i32, b.oy + b.h as i32];
                 let tf = Transform::from_scale(s, s);
@@ -602,16 +825,13 @@ impl<'r> Renderer<'r> {
             }
             let val = |i: usize| (if inv { 1. - m.px[i][3] } else { m.px[i][3] }) * op;
             // Mask pertama bertipe Subtract mulai dari layer penuh.
-            let a = acc.get_or_insert_with(|| vec![if mode == 0 { 0. } else { 1. }; b.px.len()]);
+            let a = acc.get_or_insert_with(|| vec![if mode == 0 { 0. } else { 1. }; b.w * b.h]);
             a.par_iter_mut().enumerate().for_each(|(i, a)| {
                 let v = val(i);
                 *a = match mode { 0 => *a + v - *a * v, 1 => *a * (1. - v), 2 => *a * v, _ => (*a - v).abs() };
             });
         }
-        if let Some(a) = acc {
-            b.px.par_iter_mut().zip(a).for_each(|(p, a)| *p = mul(*p, a));
-        }
-        b
+        acc
     }
 
     // ---------- Audio ----------
@@ -689,6 +909,11 @@ impl<'r> Renderer<'r> {
     }
 }
 
+/// Cahaya sebagai deretan angka untuk shader.
+#[cfg(feature = "gpu")]
+fn light_params(l: &Light) -> [f32; 14] {
+    [l.kind as f32, l.col[0], l.col[1], l.col[2], l.pos.x as f32, l.pos.y as f32, l.pos.z as f32, l.dir.x as f32, l.dir.y as f32, l.dir.z as f32, l.cone.0.max(l.cone.1 + 1e-4) as f32, l.cone.1 as f32, l.radius as f32, 0.]
+}
 struct Material {
     amb: f32,
     dif: f32,
@@ -726,7 +951,7 @@ fn light(q: Px, ls: &[Light], m: &Material, w: DVec3, n: DVec3, eye: DVec3) -> P
     }
     [(q[0] * d[0] + sp[0] * q[3]).clamp(0., q[3].max(1.)), (q[1] * d[1] + sp[1] * q[3]).clamp(0., q[3].max(1.)), (q[2] * d[2] + sp[2] * q[3]).clamp(0., q[3].max(1.)), q[3]]
 }
-fn corners(b: &Buf) -> [[f64; 2]; 4] {
+fn corners(b: Dim) -> [[f64; 2]; 4] {
     let s = b.scale as f64;
     let (x0, y0, x1, y1) = (b.ox as f64 / s, b.oy as f64 / s, (b.ox + b.w as i32) as f64 / s, (b.oy + b.h as i32) as f64 / s);
     [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]

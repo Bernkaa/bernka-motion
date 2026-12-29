@@ -249,7 +249,65 @@ pub fn gauss(b: &Buf, sx: f32, sy: f32, edge: bool) -> Buf {
         let k = (((1. + 12. * v).sqrt() - 1.) / 2.).floor();
         k + (2. * k + 1.) * (v - k * (k + 1.) / 3.) / (2. * ((k + 1.) * (k + 1.) - v))
     };
+    // Blur lebar tidak punya detail halus: kerjakan di resolusi kecil lalu perbesar mulus.
+    if sx.min(sy) >= 6. && b.w.min(b.h) >= 32 {
+        let k = if sx.min(sy) >= 24. { 8 } else if sx.min(sy) >= 12. { 4 } else { 2 };
+        let (sx2, sy2) = (sx * sx, sy * sy);
+        // Perkecil dan perbesar ikut mengaburkan sedikit; variansnya dikurangkan.
+        let own = (k * k) as f32 / 4. - 1. / 12.;
+        let f = |v: f32| ((v - own).max(0.25)).sqrt() / k as f32;
+        let sm = shrink(b, k, edge);
+        return grow(&box_blur(&sm, r(f(sx2)), r(f(sy2)), 3, edge), k, b);
+    }
     box_blur(b, r(sx), r(sy), 3, edge)
+}
+/// Rata-rata blok k×k; sisa di tepi diisi transparan atau diulang.
+fn shrink(b: &Buf, k: usize, edge: bool) -> Buf {
+    let (w, h) = (b.w.div_ceil(k), b.h.div_ceil(k));
+    let mut o = Buf::new(w, h, b.scale / k as f32);
+    let n = 1. / (k * k) as f32;
+    o.px.par_chunks_mut(w).enumerate().for_each(|(y, r)| {
+        for j in 0..k {
+            let j = y * k + j;
+            if j >= b.h && !edge {
+                break;
+            }
+            let s = &b.px[j.min(b.h - 1) * b.w..][..b.w];
+            for (x, o) in r.iter_mut().enumerate() {
+                let a = x * k;
+                let z = (a + k).min(b.w);
+                let mut t = s[a..z].iter().fold([0f32; 4], |t, q| std::array::from_fn(|c| t[c] + q[c]));
+                if edge && z - a < k {
+                    let q = mul(s[b.w - 1], (k - (z - a)) as f32);
+                    t = std::array::from_fn(|c| t[c] + q[c]);
+                }
+                for c in 0..4 {
+                    o[c] += t[c] * n;
+                }
+            }
+        }
+    });
+    o
+}
+fn grow(s: &Buf, k: usize, like: &Buf) -> Buf {
+    let mut o = like.like();
+    let w = o.w;
+    // Bobot kolom sama untuk semua baris.
+    let at = |x: usize, n: usize| {
+        let u = ((x as f32 + 0.5) / k as f32 - 0.5).clamp(0., n as f32 - 1.);
+        let i = (u as usize).min(n.saturating_sub(2));
+        (i, u - i as f32)
+    };
+    let cols: Vec<_> = (0..w).map(|x| at(x, s.w)).collect();
+    o.px.par_chunks_mut(w).enumerate().for_each(|(y, r)| {
+        let (j, v) = at(y, s.h);
+        let (a, b) = (&s.px[j * s.w..][..s.w], &s.px[((j + 1).min(s.h - 1)) * s.w..][..s.w]);
+        for (o, &(i, u)) in r.iter_mut().zip(&cols) {
+            let i1 = (i + 1).min(s.w - 1);
+            *o = mix(mix(a[i], a[i1], u), mix(b[i], b[i1], u), v);
+        }
+    });
+    o
 }
 
 #[cfg(test)]

@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::Ordering::Relaxed;
 
+#[global_allocator]
+static ALLOC: bm_render::pool::Pool = bm_render::pool::Pool::new();
+
 const HELP: &str = "bernka-render — render proyek Bernka Motion tanpa GUI
 
 Pemakaian:
@@ -20,6 +23,7 @@ Opsi:
   --work-area        pakai work area komposisi
   --alpha            simpan transparansi (.mov .webm .png)
   --no-audio         tanpa suara
+  --cpu              jangan pakai GPU
   --csv BERKAS       render satu video per baris; judul kolom = nama layer,
                      -o menjadi folder tujuan (tambah --format mp4|mov|webm|gif)
   --list             tampilkan daftar komposisi lalu selesai";
@@ -54,6 +58,7 @@ fn go() -> Result<(), String> {
             "--work-area" => work = true,
             "--alpha" => alpha = true,
             "--no-audio" => audio = false,
+            "--cpu" => bm_render::gpu::set_enabled(false),
             "--list" => list = true,
             s if s.starts_with('-') => return Err(format!("Opsi tidak dikenal: {s}")),
             _ => file = Some(PathBuf::from(x)),
@@ -113,7 +118,7 @@ fn go() -> Result<(), String> {
     for (f, e) in media.errors.lock().unwrap().iter() {
         eprintln!("\nPeringatan: {f}: {e}");
     }
-    eprintln!("\rSelesai dalam {:.1} dtk", t.elapsed().as_secs_f32());
+    eprintln!("\rSelesai dalam {:.1} dtk, mesin render: {}", t.elapsed().as_secs_f32(), bm_render::gpu::status());
     Ok(())
 }
 fn main() -> ExitCode {

@@ -14,6 +14,8 @@ pub const EMBER: Color32 = Color32::from_rgb(0xff, 0x8a, 0x4c);
 pub const EMBER_DIM: Color32 = Color32::from_rgb(0x5c, 0x38, 0x26);
 /// Nilai yang beranimasi.
 pub const MINT: Color32 = Color32::from_rgb(0x5f, 0xd3, 0xb3);
+/// Frame yang tersimpan di disk (hijau = sudah di memori).
+pub const SKY: Color32 = Color32::from_rgb(0x4f, 0x86, 0xd6);
 pub const ROSE: Color32 = Color32::from_rgb(0xf0, 0x6a, 0x7a);
 pub const LABELS: [Color32; 10] = [
     Color32::from_rgb(0x6b, 0x72, 0x7d), Color32::from_rgb(0x4f, 0x8f, 0xa8), Color32::from_rgb(0xb8, 0x5c, 0x5c), Color32::from_rgb(0xc7, 0x8a, 0x3f), Color32::from_rgb(0xa8, 0x68, 0x8f),

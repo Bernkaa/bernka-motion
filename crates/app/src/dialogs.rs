@@ -190,6 +190,18 @@ impl App {
                         ui.label("Preview Memory");
                         ui.add(egui::Slider::new(&mut p.cache_mb, 256..=16384).logarithmic(true).suffix(" MB"));
                         ui.end_row();
+                        ui.label("Disk Cache");
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Slider::new(&mut p.disk_gb, 0..=200).logarithmic(true).smallest_positive(1.).custom_formatter(|v, _| if v < 1. { "Off".into() } else { format!("{v:.0} GB") }));
+                            if ui.button(format!("Empty ({} MB)", self.engine.disk.bytes() >> 20)).clicked() { self.engine.disk.clear(); clear = true }
+                        });
+                        ui.end_row();
+                        ui.label("Rendering");
+                        ui.vertical(|ui| {
+                            ui.checkbox(&mut p.gpu, "GPU Acceleration").on_hover_text("Dipakai hanya bila hasilnya sama dengan CPU dan lebih cepat di komputer ini. Pemeriksaan berjalan sendiri sekali setiap aplikasi dibuka.");
+                            ui.label(RichText::new(bm_render::gpu::status()).small().color(MUTED));
+                        });
+                        ui.end_row();
                         ui.label("Auto-Save");
                         ui.add(egui::DragValue::new(&mut p.autosave_min).range(0..=60).custom_formatter(|v, _| if v == 0. { "Off".into() } else { format!("tiap {v} menit") }));
                         ui.end_row();
@@ -218,6 +230,8 @@ impl App {
                 });
                 if clear { self.engine.clear(); self.rev += 1 }
                 if serde_json::to_string(&p).ok() != serde_json::to_string(&self.prefs).ok() {
+                    if p.disk_gb != self.prefs.disk_gb { self.engine.disk.set_limit((p.disk_gb as u64) << 30) }
+                    if p.gpu != self.prefs.gpu { bm_render::gpu::set_enabled(p.gpu); self.engine.clear(); self.rev += 1 }
                     self.engine.limit.store(p.cache_mb << 20, std::sync::atomic::Ordering::Relaxed);
                     bm_media::ffmpeg::set_dir(p.ffmpeg.clone());
                     self.prefs = p;
