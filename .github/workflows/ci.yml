@@ -82,7 +82,8 @@ jobs:
           # GitHub sungguhan: harus bisa dihubungi memakai TLS milik Windows.
           $p = Start-Process "$dir\bernka-motion.exe" -ArgumentList '--perbarui' -Wait -PassThru
           Get-Content $log -Tail 2
-          if ($p.ExitCode -ne 0) { throw 'Pemeriksaan ke GitHub gagal' }
+          # Rilis yang installernya masih dibangun adalah keadaan wajar, bukan gangguan sambungan.
+          if ($p.ExitCode -ne 0 -and -not ((Get-Content $log -Tail 1) -match 'belum siap diunduh')) { throw 'Pemeriksaan ke GitHub gagal' }
           # Rilis tiruan versi 99 di komputer ini.
           $r = New-Item -ItemType Directory -Force rilis/latest/download, rilis/download/v99.0.0
           Copy-Item dist/*-Setup.exe rilis/download/v99.0.0/BernkaMotion-99.0.0-Setup.exe
