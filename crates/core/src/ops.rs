@@ -140,9 +140,17 @@ pub fn set_parent(p: &mut Project, cid: u64, child: u64, parent: Option<u64>, t:
     let old = |tt: f64| l.parent.and_then(|x| c.layer(x)).map_or(glam::DMat4::IDENTITY, |x| layer_matrix(p, c, x, tt));
     let fix = |tt: f64, v: [f64; 3]| (pm(tt).inverse() * old(tt)).transform_point3(DVec3::from_array(v)).to_array();
     let mut pos = l.tr("position").clone();
+    pos.join();
     pos.value = Value::V3(fix(t, pos.value.v3()));
     for k in &mut pos.keys {
-        k.v = Value::V3(fix(l.to_comp(k.t), k.v.v3()));
+        let (t, v) = (l.to_comp(k.t), k.v.v3());
+        let o = fix(t, v);
+        // Tangen ikut diputar dan diskalakan ke ruang induk baru.
+        for h in [&mut k.ti, &mut k.to].into_iter().flatten() {
+            let e = fix(t, std::array::from_fn(|i| v[i] + h[i]));
+            *h = std::array::from_fn(|i| e[i] - o[i]);
+        }
+        k.v = Value::V3(o);
     }
     let rel = pm(t).inverse() * world(t);
     let (s, q, _) = rel.to_scale_rotation_translation();
@@ -224,6 +232,7 @@ pub fn reverse_keys(p: &mut Prop, sel: &[usize]) {
         if let Some(k) = p.keys.get_mut(i) {
             k.t = a + b - k.t;
             std::mem::swap(&mut k.hin, &mut k.hout);
+            std::mem::swap(&mut k.ti, &mut k.to);
             k.interp = prev.unwrap_or(k.interp);
         }
     }
@@ -312,6 +321,7 @@ pub fn apply_preset(l: &mut Layer, id: &str, t: f64, size: [f64; 2]) -> bool {
     let s = l.local(t);
     let e = l.local(l.tout);
     let anim = |p: &mut Prop, ks: &[(f64, Value)], ez: EaseKind| {
+        p.join();
         for (t, v) in ks {
             p.set_key(*t, v.clone());
         }

@@ -312,7 +312,8 @@ impl App {
             if let Some(l) = c.layer_mut(layer) {
                 let lt = l.local(t);
                 if let Some(p) = l.root.find_prop_mut(prop) {
-                    f(p, lt)
+                    f(p, lt);
+                    p.retime();
                 }
             }
         });

@@ -7,6 +7,9 @@ use glam::{DMat4, DVec3};
 
 /// Nilai akhir properti pada waktu komposisi `t`. Ekspresi yang gagal jatuh ke nilai keyframe.
 pub fn eval_prop(p: &Project, c: &Comp, l: &Layer, prop: &Prop, t: f64) -> Value {
+    if let Some(s) = &prop.split {
+        return Value::V3(std::array::from_fn(|i| eval_prop(p, c, l, &s[i], t).num()));
+    }
     match (&prop.expr, prop.expr_on) {
         (Some(_), true) => eval_prop_result(p, c, l, prop, t).unwrap_or_else(|_| prop.at(l.local(t))),
         _ => prop.at(l.local(t)),
@@ -14,6 +17,13 @@ pub fn eval_prop(p: &Project, c: &Comp, l: &Layer, prop: &Prop, t: f64) -> Value
 }
 /// Sama seperti [`eval_prop`] tetapi melaporkan kesalahan ekspresi.
 pub fn eval_prop_result(p: &Project, c: &Comp, l: &Layer, prop: &Prop, t: f64) -> Result<Value, String> {
+    if let Some(s) = &prop.split {
+        let mut v = [0.; 3];
+        for i in 0..3 {
+            v[i] = eval_prop_result(p, c, l, &s[i], t)?.num();
+        }
+        return Ok(Value::V3(v));
+    }
     let base = prop.at(l.local(t));
     match (&prop.expr, prop.expr_on) {
         (Some(src), true) if !src.trim().is_empty() => expr::run(src, &expr::Env { proj: p, comp: c, layer: l, prop, t }, base),

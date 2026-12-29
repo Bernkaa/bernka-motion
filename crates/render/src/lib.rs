@@ -9,6 +9,7 @@ pub mod gpu;
 pub mod key;
 pub mod pool;
 pub mod puppet;
+pub mod retime;
 pub mod text;
 pub mod track;
 pub mod vector;
@@ -16,7 +17,7 @@ pub mod vfx;
 
 pub use buf::Buf;
 use bm_core::eval::{camera_view, layer_matrix, CameraView, Params};
-use bm_core::{Comp, Footage, Group, ItemKind, Layer, LayerKind, MatteMode, Project, Value};
+use bm_core::{Comp, Footage, FrameBlend, Group, ItemKind, Layer, LayerKind, MatteMode, Project, Value};
 use buf::{luma, mix, mul, over, Px};
 use glam::{DMat3, DMat4, DVec3, DVec4};
 use rayon::prelude::*;
@@ -50,11 +51,12 @@ pub struct ContentCache {
     m: Mutex<(HashMap<u64, (Arc<Buf>, u64)>, u64, usize)>,
     /// Versi setengah resolusi per buffer; hilang bersama buffer asalnya.
     mips: Mutex<HashMap<usize, (std::sync::Weak<Buf>, Arc<Buf>)>>,
+    flows: retime::FlowCache,
     pub limit: usize,
 }
 impl Default for ContentCache {
     fn default() -> Self {
-        ContentCache { m: Mutex::default(), mips: Mutex::default(), limit: 768 << 20 }
+        ContentCache { m: Mutex::default(), mips: Mutex::default(), flows: Default::default(), limit: 768 << 20 }
     }
 }
 impl ContentCache {
@@ -89,6 +91,7 @@ impl ContentCache {
     pub fn clear(&self) {
         *self.m.lock().unwrap() = Default::default();
         self.mips.lock().unwrap().clear();
+        self.flows.clear();
     }
     /// Setengah resolusi dari `b`, dihitung sekali selama `b` masih dipakai.
     fn half(&self, b: &Arc<Buf>) -> Arc<Buf> {
@@ -625,7 +628,11 @@ impl<'r> Renderer<'r> {
             LayerKind::Item(i) => match &self.proj.item(*i)?.kind {
                 ItemKind::Footage(f) => {
                     h.s(&f.path);
-                    if f.dur > 0. {
+                    if f.dur > 0. && l.frame_blend != FrameBlend::Off {
+                        h.u(l.frame_blend as u64);
+                        h.u(self.source_time(c, l, t).to_bits());
+                        h.u(self.source_time(c, l, t + 1. / c.fps).to_bits());
+                    } else if f.dur > 0. {
                         h.u((self.source_time(c, l, t) * f.fps.max(1.) + 1e-3).floor() as i64 as u64);
                     }
                 }
@@ -731,6 +738,29 @@ impl<'r> Renderer<'r> {
             None => t,
         }
     }
+    /// Footage pada waktu pecahan: campuran atau gerak antara dua frame sumber.
+    fn retimed(&self, c: &Comp, l: &Layer, f: &Footage, t: f64, st: f64) -> Option<Arc<Buf>> {
+        let last = (f.dur * f.fps).round().max(1.) as i64 - 1;
+        let get = |i: i64| self.media.frame(f, i.clamp(0, last) as f64 / f.fps + 1e-6);
+        let pos = (st * f.fps).max(0.);
+        // Banyaknya frame sumber yang terlewati dalam satu frame komposisi.
+        let step = (self.source_time(c, l, t + 1. / c.fps) - st) * f.fps;
+        if step.abs() > 1.5 {
+            let (a, z) = if step > 0. { (pos, pos + step) } else { (pos + step, pos) };
+            let v: Vec<_> = (a.floor() as i64..=(z.ceil() as i64 - 1).min(a.floor() as i64 + 31)).filter(|i| (0..=last).contains(i)).filter_map(|i| Some((get(i)?, ((i + 1) as f64).min(z) as f32 - (i as f64).max(a) as f32))).filter(|x| x.1 > 1e-3).collect();
+            return if v.is_empty() { get(pos as i64) } else { retime::blend(&v).map(Arc::new) };
+        }
+        let (i, u) = ((pos + 1e-4).floor() as i64, (pos - (pos + 1e-4).floor()).max(0.) as f32);
+        let a = get(i)?;
+        if u < 0.02 || i >= last {
+            return Some(a);
+        }
+        let b = get(i + 1)?;
+        if u > 0.98 {
+            return Some(b);
+        }
+        Some(Arc::new(if l.frame_blend == FrameBlend::Motion { retime::between(&self.cache.flows, &a, &b, u) } else { retime::blend(&[(a, 1. - u), (b, u)])? }))
+    }
     /// Isi layer sebelum mask dan efek.
     fn source(&self, c: &Comp, l: &Layer, t: f64, s: f32, depth: u32) -> Option<Arc<Buf>> {
         let grp = |k: &str| l.root.child(k).map(|g| self.params(c, l, g, t));
@@ -741,7 +771,11 @@ impl<'r> Renderer<'r> {
                     if f.dur > 0. && !(-1e-6..f.dur + 1e-6).contains(&st) {
                         return None;
                     }
-                    self.media.frame(f, st.max(0.))?
+                    if l.frame_blend != FrameBlend::Off && f.fps > 0. {
+                        self.retimed(c, l, f, t, st)?
+                    } else {
+                        self.media.frame(f, st.max(0.))?
+                    }
                 }
                 ItemKind::Comp(x) => Arc::new(self.comp(x, self.nested_time(c, l, x, t)?, s, depth + 1)),
                 ItemKind::Folder => return None,

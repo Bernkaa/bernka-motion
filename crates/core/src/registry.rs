@@ -279,6 +279,9 @@ pub static GROUPS: &[GSpec] = &[
         an("offset", "Offset", 0.),
         ch("mode", "Trim Multiple Shapes", 0, &["Simultaneously", "Individually"]),
     ]),
+    g("shape.merge", "Merge Paths", "Shape", &[ch("mode", "Mode", 1, &["Merge", "Add", "Subtract", "Intersect", "Exclude Intersections"])]),
+    g("shape.offset", "Offset Paths", "Shape", &[n("amount", "Amount", 10., -5000., 5000.), ch("join", "Line Join", 0, &["Miter", "Round", "Bevel"]), n("miter", "Miter Limit", 4., 1., 100.)]),
+    g("shape.round", "Round Corners", "Shape", &[n("radius", "Radius", 10., 0., 5000.)]),
     g("shape.repeater", "Repeater", "Shape", &[
         n("copies", "Copies", 3., 0., 500.),
         n("offset", "Offset", 0., -500., 500.),
@@ -527,7 +530,8 @@ pub fn group_spec(kind: &str) -> Option<&'static GSpec> {
     index().get(kind).copied()
 }
 pub fn prop_spec(kind: &str, key: &str) -> Option<&'static PSpec> {
-    group_spec(kind)?.props.iter().find(|p| p.key == key)
+    static XYZ: [PSpec; 3] = [n("position_x", "X Position", 0., -1e6, 1e6), n("position_y", "Y Position", 0., -1e6, 1e6), n("position_z", "Z Position", 0., -1e6, 1e6)];
+    group_spec(kind)?.props.iter().find(|p| p.key == key).or_else(|| XYZ.iter().find(|p| p.key == key))
 }
 /// Semua efek yang tersedia.
 pub fn effects() -> impl Iterator<Item = &'static GSpec> {

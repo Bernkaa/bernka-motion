@@ -1021,6 +1021,7 @@ impl<'a> Vm<'a> {
             "maskpath" => "path", "maskopacity" => "opacity", "maskfeather" => "feather", "maskexpansion" => "expansion", "audiolevels" => "level", "content" => "contents", x => x,
         }.to_string();
         g.items.iter().find_map(|n| match n {
+            Node::Prop(Prop { split: Some(s), .. }) if s.iter().any(|p| norm(&p.key) == k || prop_spec(&g.kind, &p.key).is_some_and(|x| norm(x.label) == k)) => s.iter().find(|p| norm(&p.key) == k || prop_spec(&g.kind, &p.key).is_some_and(|x| norm(x.label) == k)).map(|p| V::Prop(c, l, p.uid)),
             Node::Prop(p) if norm(&p.key) == k || prop_spec(&g.kind, &p.key).is_some_and(|s| norm(s.label) == k) => Some(V::Prop(c, l, p.uid)),
             Node::Group(x) if x.name == name || norm(&x.name) == k || norm(&x.kind) == k || group_spec(&x.kind).is_some_and(|s| norm(s.label) == k) => Some(V::Group(c, l, x.uid)),
             _ => None,

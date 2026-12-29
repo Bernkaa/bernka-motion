@@ -70,6 +70,9 @@ cmds! {
     TrimOut, "Layer>Time", "Trim Out Point to Current Time", k(A, Key::CloseBracket);
     MoveIn, "Layer>Time", "Move In Point to Current Time", k(N, Key::OpenBracket);
     MoveOut, "Layer>Time", "Move Out Point to Current Time", k(N, Key::CloseBracket);
+    BlendOff, "Layer>Frame Blending", "Off", None;
+    BlendMix, "Layer>Frame Blending", "Frame Mix", None;
+    BlendMotion, "Layer>Frame Blending", "Pixel Motion", None;
     Toggle3d, "Layer", "3D Layer", None;
     Marker, "Layer>Markers", "Add Marker", None;
     CompMarker, "Layer>Markers", "Add Composition Marker", None;
@@ -83,6 +86,7 @@ cmds! {
     KeyOpacity, "Animation>Add Keyframe", "Opacity", k(A, Key::T);
     Hold, "Animation", "Toggle Hold Keyframe", k(CA, Key::H);
     LinearKeys, "Animation", "Linear Keyframe", None;
+    Separate, "Animation", "Separate Dimensions", None;
     AudioKeys, "Animation>Keyframe Assistant", "Convert Audio to Keyframes", None;
     EasyEase, "Animation>Keyframe Assistant", "Easy Ease", k(N, Key::F9);
     EaseIn, "Animation>Keyframe Assistant", "Easy Ease In", k(S, Key::F9);
@@ -223,6 +227,8 @@ impl App {
             Cut | Copy => !self.sel.is_empty(),
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
             Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
+            BlendOff | BlendMix | BlendMotion => self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| blendable(&self.proj, l)),
+            Separate => !self.sel.is_empty(),
             EasyEase | EaseIn | EaseOut | Hold | LinearKeys | KeysLeft | KeysRight => !self.keys.is_empty(),
             _ => self.comp.is_some(),
         }
@@ -471,6 +477,19 @@ impl App {
                 self.add_layer(l);
             }
             Precompose => self.dialog = Some(Dialog::Precomp { name: format!("Pre-comp {}", self.proj.comps().count()) }),
+            BlendOff | BlendMix | BlendMotion => {
+                let (p, m) = (self.proj.clone(), match c { BlendOff => FrameBlend::Off, BlendMix => FrameBlend::Mix, _ => FrameBlend::Motion });
+                self.edit_layers("Frame Blending", false, &ids, |l| if blendable(&p, l) { l.frame_blend = m });
+                if m == FrameBlend::Motion { self.say("Pixel Motion menghitung gerak di antara frame. Render lebih lama, hasilnya paling mulus untuk slow motion.") }
+            }
+            Separate => {
+                let on = !ids.iter().filter_map(|i| self.layer(*i)).all(|l| l.tr("position").split.is_some());
+                self.edit_layers("Separate Dimensions", false, &ids, |l| { let q = l.tr_mut("position"); if on { q.separate([next_id(), next_id(), next_id()]) } else { q.join() } });
+                self.keys.clear();
+                self.prop = None;
+                self.tl.reveal = Some(crate::timeline::Reveal::Keys(&["position"]));
+                self.tl.open.extend(ids);
+            }
             Toggle3d => self.edit_layers("3D Layer", false, &ids, |l| if l.is_visual() || l.kind == LayerKind::Null { l.three_d = !l.three_d }),
             Remap => {
                 let p = self.proj.clone();
@@ -528,7 +547,7 @@ impl App {
             ToolPoints => { self.fxui.pts.clear(); self.set_tool(Tool::Points) }
             KeyPos | KeyScale | KeyRot | KeyOpacity => {
                 let n = match c { KeyPos => "position", KeyScale => "scale", KeyRot => "rotation", _ => "opacity" };
-                self.edit_layers("Keyframe", false, &ids, |l| { let lt = l.local(t); let p = l.tr_mut(n); match p.key_at(lt) { Some(i) => { if p.keys.len() == 1 { p.value = p.keys[0].v.clone() } p.keys.remove(i); } None => { let v = p.at(lt); p.set_key(lt, v); } } });
+                self.edit_layers("Keyframe", false, &ids, |l| { let lt = l.local(t); let off = l.tr_mut(n).parts_mut().iter().any(|p| p.key_at(lt).is_some()); for p in l.tr_mut(n).parts_mut() { match p.key_at(lt) { Some(i) if off => { if p.keys.len() == 1 { p.value = p.keys[0].v.clone() } p.keys.remove(i); p.retime(); } None if !off => { let v = p.at(lt); p.set_key(lt, v); } _ => {} } } });
                 self.reveal(match c { KeyPos => &["position"], KeyScale => &["scale"], KeyRot => &["rotation"], _ => &["opacity"] });
             }
             Play => self.toggle_play(),
@@ -667,3 +686,8 @@ impl App {
 use bm_core::Key as Key_;
 /// lebar, tinggi, nama, dipilih dari awal
 pub const FORMATS: [(u32, u32, &str, bool); 4] = [(1080, 1920, "Vertikal 9:16", true), (1080, 1350, "Feed 4:5", true), (1080, 1080, "Persegi 1:1", true), (1920, 1080, "Lebar 16:9", true)];
+
+/// Frame Blending hanya berarti untuk video dan urutan gambar.
+fn blendable(p: &Project, l: &Layer) -> bool {
+    matches!(l.kind, LayerKind::Item(i) if p.footage(i).is_some_and(|f| f.fps > 0. && f.w > 0))
+}

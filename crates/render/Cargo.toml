@@ -21,6 +21,7 @@ rustybuzz = "0.20"
 fontdb = "0.23"
 pollster = { version = "0.3", optional = true }
 wgpu = { version = "22", default-features = false, features = ["wgsl"], optional = true }
+i_overlay = "9.5.0"
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "22", default-features = false, features = ["dx12", "wgsl"], optional = true }

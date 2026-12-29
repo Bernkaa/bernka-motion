@@ -219,8 +219,7 @@ impl App {
         ui.add_space(4.);
     }
     fn prop_list(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
-        for n in &g.items {
-            let Node::Prop(q) = n else { continue };
+        for q in g.items.iter().filter_map(|n| if let Node::Prop(q) = n { Some(q.parts()) } else { None }).flatten() {
             if !visible_prop(l, g, q) { continue }
             let tall = matches!(q.value, Value::Curve(_));
             let h = if tall { 116. } else if matches!(q.value, Value::Text(_)) && q.key == "text" { 60. } else { 23. };
@@ -485,6 +484,7 @@ impl App {
             ui.menu_button(*cat, |ui| for e in effects().filter(|e| e.cat == *cat) { if ui.button(e.label).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } });
         });
         for c in [Cmd::Duplicate, Cmd::Split, Cmd::Precompose, Cmd::Toggle3d, Cmd::Remap, Cmd::Reverse, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Sequence, Cmd::Marker, Cmd::Delete] { self.item(ui, c) }
+        if self.enabled(Cmd::BlendMix) { ui.menu_button("Frame Blending", |ui| for c in [Cmd::BlendOff, Cmd::BlendMix, Cmd::BlendMotion] { self.item(ui, c) }); }
     }
     fn item(&mut self, ui: &mut Ui, c: Cmd) {
         let n = crate::cmds::ALL.iter().find(|x| x.0 == c).map_or("", |x| x.2);

@@ -55,6 +55,8 @@ enum Drag {
     PointParam { layer: u64, prop: u64 },
     Brush { add: bool, pts: Vec<[f64; 2]> },
     Pin { layer: u64, pin: u64, prop: u64 },
+    /// Keyframe (0) atau gagang masuk (1) dan keluar (2) pada lintasan gerak.
+    Path { id: u64, i: usize, part: u8, start: [f64; 2], v: [f64; 3], ti: [f64; 3], to: [f64; 3] },
     Surface { layer: u64, fx: u64, i: usize },
     Box3 { start: [f64; 2] },
     Cam { id: u64, pos: DVec3, tgt: DVec3, m: Pos2 },
@@ -86,6 +88,30 @@ impl Plane {
     }
     pub fn inv(&self, p: [f64; 2]) -> Option<[f64; 2]> {
         Self::ap(self.1, p)
+    }
+}
+
+/// Ruang tempat properti Position hidup: ruang induk, dilihat lewat kamera bila 3D.
+struct PathSpace {
+    par: DMat4,
+    cam: Option<bm_core::eval::CameraView>,
+}
+impl PathSpace {
+    fn new(p: &Project, c: &Comp, l: &Layer, t: f64) -> PathSpace {
+        PathSpace { par: l.parent.and_then(|x| c.layer(x)).map_or(DMat4::IDENTITY, |x| layer_matrix(p, c, x, t)), cam: l.is_3d().then(|| camera_view(p, c, t)) }
+    }
+    fn fwd(&self, v: [f64; 3]) -> Option<[f64; 2]> {
+        let w = self.par.transform_point3(DVec3::new(v[0], v[1], if self.cam.is_some() { v[2] } else { 0. }));
+        match &self.cam { Some(k) => k.project(w), None => Some([w.x, w.y]) }
+    }
+    /// Geser titik `v` sejauh `d` piksel komposisi; pada 3D di bidang sejajar kamera.
+    fn shift(&self, v: [f64; 3], d: [f64; 2]) -> DVec3 {
+        let mut w = DVec3::new(d[0], d[1], 0.);
+        if let Some(k) = &self.cam {
+            let z = k.view.transform_point3(self.par.transform_point3(DVec3::from_array(v))).z.max(1.);
+            w = k.view.inverse().transform_vector3(w * z / k.zoom);
+        }
+        DVec3::from_array(v) + self.par.inverse().transform_vector3(w)
     }
 }
 
@@ -361,18 +387,31 @@ impl App {
             }
             // Lintasan gerak.
             let pos = l.tr("position");
-            if pos.keys.len() > 1 && !l.is_3d() {
-                let par = l.parent.and_then(|x| c.layer(x)).map_or(DMat4::IDENTITY, |x| layer_matrix(p, c, x, t));
-                let f = |v: [f64; 3]| { let w = par.transform_point3(DVec3::new(v[0], v[1], 0.)); to([w.x, w.y]) };
-                let (a, z) = (pos.keys[0].t, pos.keys[pos.keys.len() - 1].t);
+            let (a, z) = pos.parts().iter().flat_map(|p| &p.keys).fold((f64::MAX, f64::MIN), |r, k| (r.0.min(k.t), r.1.max(k.t)));
+            if z > a {
+                let sp = PathSpace::new(p, c, l, t);
+                let f = |v: [f64; 3]| sp.fwd(v).map_or(Pos2::new(-1e4, -1e4), to);
                 let n = (((z - a) * c.fps) as usize).clamp(2, 400);
                 let line: Vec<Pos2> = (0..=n).map(|i| f(pos.at(a + (z - a) * i as f64 / n as f64).v3())).collect();
                 pt.add(egui::Shape::line(line.clone(), Stroke::new(1f32, col)));
                 if n < 200 {
                     line.iter().for_each(|q| { pt.circle_filled(*q, 1.6, col); });
                 }
-                for k in &pos.keys {
-                    pt.rect_filled(Rect::from_center_size(f(k.v.v3()), vec2(6., 6.)), 0., EMBER);
+                for (i, k) in pos.keys.iter().enumerate() {
+                    let v = k.v.v3();
+                    let on = self.keys.iter().any(|s| s.prop == pos.uid && s.t == us(k.t));
+                    if on && pos.spatial() {
+                        for out in [false, true] {
+                            let h = pos.tangent(i, out);
+                            if h != [0.; 3] {
+                                let e = f([v[0] + h[0], v[1] + h[1], v[2] + h[2]]);
+                                pt.line_segment([f(v), e], Stroke::new(1f32, EMBER));
+                                pt.circle_filled(e, 4., EMBER);
+                            }
+                        }
+                    }
+                    // Keyframe roving digambar bulat: waktunya mengikuti lintasan.
+                    if k.rove { pt.circle_filled(f(v), 4., if on { TEXT } else { EMBER }); } else { pt.rect_filled(Rect::from_center_size(f(v), if on { vec2(8., 8.) } else { vec2(6., 6.) }), 0., if on { TEXT } else { EMBER }); }
                 }
             }
             let a = Params { proj: p, comp: c, layer: l, group: l.transform(), t }.get("anchor").v3();
@@ -411,6 +450,27 @@ impl App {
                 }
             }
         }
+    }
+    /// Keyframe atau gagang lintasan gerak di bawah kursor; keyframe-nya langsung terpilih.
+    fn path_hit(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2) -> Option<(u64, usize, u8)> {
+        let (Tool::Select, [id]) = (self.tool, &self.sel[..]) else { return None };
+        let id = *id;
+        let l = c.layer(id).filter(|l| !l.lock && l.is_visual() || l.kind == LayerKind::Null)?;
+        let pos = l.tr("position");
+        if pos.keys.len() < 2 || !pos.spatial() || !self.view.overlay {
+            return None;
+        }
+        let sp = PathSpace::new(p, c, l, self.time);
+        let near = |v: [f64; 3], r: f32| sp.fwd(v).is_some_and(|q| to(q).distance(m) < r);
+        let hit = pos.keys.iter().enumerate().filter(|(_, k)| self.keys.iter().any(|s| s.prop == pos.uid && s.t == us(k.t))).find_map(|(i, k)| {
+            let v = k.v.v3();
+            [2u8, 1].into_iter().find(|part| { let h = pos.tangent(i, *part == 2); h != [0.; 3] && near([v[0] + h[0], v[1] + h[1], v[2] + h[2]], 8.) }).map(|part| (i, part))
+        }).or_else(|| pos.keys.iter().position(|k| near(k.v.v3(), 7.)).map(|i| (i, 0)))?;
+        let k = KeySel { layer: id, prop: pos.uid, t: us(pos.keys[hit.0].t) };
+        let r = (id, hit.0, hit.1);
+        self.prop = Some((id, pos.uid));
+        if !self.keys.contains(&k) { self.keys = vec![k] }
+        Some(r)
     }
     /// Path mask dan shape yang bisa disunting di viewer.
     #[allow(clippy::type_complexity)]
@@ -584,6 +644,10 @@ impl App {
                 return Some(Drag::PointParam { layer: id, prop });
             }
         }
+        if let Some((id, i, part)) = self.path_hit(p, c, m, to) {
+            let pos = c.layer(id)?.tr("position");
+            return Some(Drag::Path { id, i, part, start: q, v: pos.keys[i].v.v3(), ti: pos.tangent(i, false), to: pos.tangent(i, true) });
+        }
         if let [id] = self.sel[..] {
             let l = c.layer(id).filter(|l| !l.lock)?;
             let g = Params { proj: p, comp: c, layer: l, group: l.transform(), t };
@@ -635,17 +699,9 @@ impl App {
                 if !moved && (m - o).length() < 3. { return }
                 self.view.drag = Some(Drag::Move { start, pos: pos.clone(), moved: true });
                 if shift { if dx[0].abs() > dx[1].abs() { dx[1] = 0. } else { dx[0] = 0. } }
-                let cam = camera_view(p, c, t);
                 let new: Vec<(u64, [f64; 3])> = pos.iter().filter_map(|(id, v)| {
                     let l = c.layer(*id)?;
-                    let par = l.parent.and_then(|x| c.layer(x)).map_or(DMat4::IDENTITY, |x| layer_matrix(p, c, x, t));
-                    let mut w = DVec3::new(dx[0], dx[1], 0.);
-                    if l.is_3d() {
-                        // Geser pada bidang sejajar kamera di kedalaman layer.
-                        let z = cam.view.transform_point3(par.transform_point3(DVec3::from_array(*v))).z.max(1.);
-                        w = cam.view.inverse().transform_vector3(w * z / cam.zoom);
-                    }
-                    let k = DVec3::from_array(*v) + par.inverse().transform_vector3(w);
+                    let k = PathSpace::new(p, c, l, t).shift(*v, dx);
                     let r = |x: f64| (x * 10.).round() / 10.;
                     Some((*id, [r(k.x), r(k.y), if l.is_3d() { r(k.z) } else { v[2] }]))
                 }).collect();
@@ -740,6 +796,30 @@ impl App {
                     if let Some(q) = l.root.child_mut("camera").and_then(|g| g.prop_mut("target")) { if nt != tgt { q.set(lt, Value::V3(nt.to_array())) } }
                 });
             }
+            Drag::Path { id, i, part, start, v, ti, to } => {
+                if (m - o).length() < 3. { return }
+                let Some(l) = c.layer(id) else { return };
+                let uid = l.tr("position").uid;
+                let base = match part { 0 => v, 1 => std::array::from_fn(|k| v[k] + ti[k]), _ => std::array::from_fn(|k| v[k] + to[k]) };
+                let e = PathSpace::new(p, c, l, t).shift(base, [q[0] - start[0], q[1] - start[1]]);
+                let r = |x: f64| (x * 10.).round() / 10.;
+                let e = [r(e.x), r(e.y), if l.is_3d() { r(e.z) } else { base[2] }];
+                self.edit_prop(if part == 0 { "Move Path Keyframe" } else { "Bend Motion Path" }, true, id, uid, |pr, _| {
+                    let Some(k) = pr.keys.get_mut(i) else { return };
+                    if part == 0 {
+                        k.v = Value::V3(e);
+                        return;
+                    }
+                    let h: [f64; 3] = std::array::from_fn(|k| e[k] - v[k]);
+                    let other = if part == 1 { to } else { ti };
+                    // Tanpa Alt kedua sisi tetap segaris; panjang sisi seberang tidak berubah.
+                    let len = |a: [f64; 3]| a.iter().map(|x| x * x).sum::<f64>().sqrt();
+                    let opp = if alt || len(h) < 1e-6 { other } else { let s = -len(other) / len(h); h.map(|x| x * s) };
+                    (k.ti, k.to) = if part == 1 { (Some(h), Some(opp)) } else { (Some(opp), Some(h)) };
+                });
+                // Roving menggeser waktu keyframe, jadi pilihannya diperbarui.
+                if let Some(k) = self.layer(id).and_then(|l| l.tr("position").keys.get(i).map(|k| k.t)) { self.keys = vec![KeySel { layer: id, prop: uid, t: us(k) }] }
+            }
             Drag::Pin { layer, pin, prop } => self.drag_pin(layer, pin, prop, q),
             Drag::Surface { layer, fx, i } => self.drag_surface(layer, fx, i, q),
             Drag::Draw { .. } | Drag::Brush { .. } | Drag::Box3 { .. } => ui.ctx().request_repaint(),
@@ -810,6 +890,7 @@ impl App {
     }
     fn click(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool) {
         let (t, q) = (self.time, from(m));
+        if self.path_hit(p, c, m, to).is_some() { return }
         match self.tool {
             Tool::Select | Tool::Rotate | Tool::Anchor => match self.hit(q) {
                 Some(h) => self.select(h, shift),

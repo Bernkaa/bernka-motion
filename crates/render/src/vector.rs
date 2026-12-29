@@ -228,8 +228,107 @@ pub fn trim(paths: &[BPath], start: f64, end: f64, off: f64, individually: bool)
     out
 }
 
+/// Poligon dengan jarak titik mengikuti panjang kurva; segmen lurus tetap dua titik.
+fn poly(p: &BPath) -> Vec<[f64; 2]> {
+    let mut v: Vec<[f64; 2]> = vec![];
+    for s in p.segments() {
+        let d = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let n = if s[0] == s[1] && s[2] == s[3] { 1 } else { ((d(s[0], s[1]) + d(s[1], s[2]) + d(s[2], s[3])) / 2.5).ceil().clamp(8., 96.) as usize };
+        v.extend((0..n).map(|k| cubic(&s, k as f64 / n as f64)));
+    }
+    if !p.closed {
+        v.extend(p.pts.last().map(|q| q.p));
+    }
+    v.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+    v
+}
+fn from_shapes(v: Vec<Vec<Vec<[f64; 2]>>>) -> Vec<BPath> {
+    v.into_iter().flatten().filter(|c| c.len() > 2).map(|c| BPath { pts: c.into_iter().map(|q| BPt::corner(q[0], q[1])).collect(), closed: true }).collect()
+}
+/// Merge Paths. `parts` = indeks awal tiap operan.
+pub fn merge(paths: &[BPath], parts: &[usize], mode: usize) -> Vec<BPath> {
+    use i_overlay::core::{fill_rule::FillRule as F, overlay_rule::OverlayRule as O};
+    use i_overlay::float::single::SingleFloatOverlay;
+    if mode == 0 || paths.is_empty() {
+        return paths.to_vec();
+    }
+    let rule = [O::Union, O::Union, O::Difference, O::Intersect, O::Xor][mode.min(4)];
+    let ends = parts.iter().skip(1).copied().chain([paths.len()]);
+    let mut ops = parts.iter().zip(ends).map(|(a, b)| paths[*a..b].iter().map(poly).filter(|c| c.len() > 2).collect::<Vec<_>>()).filter(|o| !o.is_empty());
+    let Some(first) = ops.next() else { return vec![] };
+    // Tumpang tindih di dalam satu operan dibersihkan lebih dulu.
+    let mut acc: Vec<Vec<Vec<[f64; 2]>>> = first.overlay(&Vec::<Vec<[f64; 2]>>::new(), O::Subject, F::NonZero);
+    for o in ops {
+        acc = acc.overlay(&o, rule, F::NonZero);
+    }
+    from_shapes(acc)
+}
+/// Offset Paths: positif melebar, negatif menyusut.
+pub fn offset(paths: &[BPath], amount: f64, join: usize, miter: f64) -> Vec<BPath> {
+    use i_overlay::core::{fill_rule::FillRule as F, overlay_rule::OverlayRule as O};
+    use i_overlay::float::single::SingleFloatOverlay;
+    use i_overlay::mesh::float::{outline::offset::OutlineOffset, style::{LineJoin as J, OutlineStyle}};
+    if amount.abs() < 1e-3 {
+        return paths.to_vec();
+    }
+    let j = match join { 0 => J::Miter(2. * (1. / miter.max(1.)).min(1.).asin()), 1 => J::Round(0.1), _ => J::Bevel };
+    let closed: Vec<Vec<[f64; 2]>> = paths.iter().filter(|p| p.closed).map(poly).filter(|c| c.len() > 2).collect();
+    let mut out = vec![];
+    if !closed.is_empty() {
+        let s: Vec<Vec<Vec<[f64; 2]>>> = closed.overlay(&Vec::<Vec<[f64; 2]>>::new(), O::Subject, F::NonZero);
+        let mut st = OutlineStyle::new(amount);
+        st.join = j;
+        out = from_shapes(s.outline(&st));
+    }
+    // Path terbuka digeser sejajar.
+    for p in paths.iter().filter(|p| !p.closed) {
+        let v = poly(p);
+        let nrm = |a: [f64; 2], b: [f64; 2]| { let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9); [(b[1] - a[1]) / l, -(b[0] - a[0]) / l] };
+        let pts = (0..v.len()).filter(|_| v.len() > 1).map(|i| {
+            let a = nrm(v[i.max(1) - 1], v[i.max(1)]);
+            let b = nrm(v[i.min(v.len() - 2)], v[i.min(v.len() - 2) + 1]);
+            let m = [a[0] + b[0], a[1] + b[1]];
+            let k = (2. / (m[0] * m[0] + m[1] * m[1]).max(1e-6)).min(miter);
+            BPt::corner(v[i][0] + m[0] * k * amount, v[i][1] + m[1] * k * amount)
+        }).collect();
+        out.push(BPath { pts, closed: false });
+    }
+    out
+}
+/// Round Corners: sudut antara dua tepi lurus diganti busur.
+pub fn round(paths: &[BPath], r: f64) -> Vec<BPath> {
+    paths.iter().map(|p| {
+        let n = p.pts.len();
+        if n < 3 || r < 1e-6 {
+            return p.clone();
+        }
+        let mut pts = vec![];
+        for i in 0..n {
+            let q = p.pts[i];
+            let end = !p.closed && (i == 0 || i == n - 1);
+            if end || q.i != [0.; 2] || q.o != [0.; 2] {
+                pts.push(q);
+                continue;
+            }
+            let (a, b) = (p.pts[(i + n - 1) % n], p.pts[(i + 1) % n]);
+            let cut = |o: &BPt| {
+                let d = [o.p[0] - q.p[0], o.p[1] - q.p[1]];
+                let l = d[0].hypot(d[1]).max(1e-9);
+                let k = r.min(l / 2.);
+                ([q.p[0] + d[0] / l * k, q.p[1] + d[1] / l * k], [-d[0] / l * k * KAPPA, -d[1] / l * k * KAPPA])
+            };
+            let ((pa, ta), (pb, tb)) = (cut(&a), cut(&b));
+            pts.push(BPt { p: pa, i: [0.; 2], o: ta });
+            pts.push(BPt { p: pb, i: tb, o: [0.; 2] });
+        }
+        BPath { pts, closed: p.closed }
+    }).collect()
+}
+
 fn modify(p: &Params, paths: &mut Vec<BPath>) {
     match p.group.kind.as_str() {
+        "shape.offset" => *paths = offset(paths, p.n("amount"), p.i("join"), p.n("miter")),
+        "shape.round" => *paths = round(paths, p.n("radius")),
         "shape.trim" => *paths = trim(paths, p.n("start") / 100., p.n("end") / 100., p.n("offset") / 360., p.i("mode") == 1),
         "shape.wiggle" => {
             let (sz, det, seed) = (p.n("size"), p.n("detail").clamp(1., 50.) as usize, p.n("seed") as u32);
@@ -297,6 +396,8 @@ pub fn tf2(p: &Params) -> Transform {
 
 fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
     let (mut paths, mut draws): (Vec<BPath>, Vec<Draw>) = (vec![], vec![]);
+    // Awal tiap operan Merge Paths: satu bentuk, atau satu grup dengan semua lubangnya.
+    let mut parts: Vec<usize> = vec![];
     let mut own = (Transform::identity(), 1f32);
     for n in &g.items {
         let Node::Group(c) = n else { continue };
@@ -308,8 +409,13 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
             "shape.transform" => own = (tf2(&p), p.f("opacity") / 100.),
             "shape.group" => {
                 let (a, b) = walk(base, c);
+                parts.push(paths.len());
                 paths.extend(a);
                 draws.extend(b);
+            }
+            "shape.merge" => {
+                paths = merge(&paths, &parts, p.i("mode"));
+                parts = vec![0];
             }
             "shape.fill" | "shape.gfill" => {
                 if let Some(path) = to_skia(&paths) {
@@ -359,7 +465,19 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
                     draws.extend(sd.iter().map(|d| Draw { t: d.t.post_concat(t), opacity: d.opacity * o, ..d.clone() }));
                 }
             }
-            _ => match shape_paths(&p) { Some(v) => paths.extend(v), None => modify(&p, &mut paths) },
+            _ => match shape_paths(&p) {
+                Some(v) => {
+                    parts.push(paths.len());
+                    paths.extend(v);
+                }
+                None => {
+                    let n = paths.len();
+                    modify(&p, &mut paths);
+                    if paths.len() != n {
+                        parts = (0..paths.len()).collect();
+                    }
+                }
+            },
         }
     }
     for p in &mut paths {
@@ -437,6 +555,42 @@ pub fn paint(out: &mut Buf, d: &Draw) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn area(p: &[BPath]) -> f64 {
+        p.iter().map(|p| { let v = poly(p); (0..v.len()).map(|i| { let (a, b) = (v[i], v[(i + 1) % v.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>() / 2. }).sum::<f64>().abs()
+    }
+    #[test]
+    fn merge_modes_have_exact_areas() {
+        // Dua kotak 100x100 yang bertumpuk 50x100.
+        let p = [BPath::rect(0., 0., 100., 100.), BPath::rect(50., 0., 100., 100.)];
+        for (m, want) in [(1, 15_000.), (2, 5_000.), (3, 5_000.), (4, 10_000.)] {
+            let a = area(&merge(&p, &[0, 1], m));
+            assert!((a - want).abs() < 1., "mode {m}: {a}");
+        }
+        // Lubang di dalam operan tetap lubang, dan lingkaran tetap bulat.
+        let mut hole = BPath::ellipse(50., 50., 20., 20.);
+        hole.pts.reverse();
+        hole.pts.iter_mut().for_each(|q| std::mem::swap(&mut q.i, &mut q.o));
+        let a = area(&merge(&[p[0].clone(), hole, BPath::rect(300., 0., 10., 10.)], &[0, 2], 1));
+        assert!((a - (10_000. - std::f64::consts::PI * 400. + 100.)).abs() < 3., "{a}");
+        assert!(merge(&p, &[0, 1], 0).len() == 2 && merge(&[], &[], 2).is_empty());
+    }
+    #[test]
+    fn offset_grows_shrinks_and_vanishes() {
+        let p = [BPath::rect(0., 0., 100., 100.)];
+        assert!((area(&offset(&p, 10., 0, 4.)) - 14_400.).abs() < 1.);
+        assert!((area(&offset(&p, 10., 1, 4.)) - (14_400. - 400. + std::f64::consts::PI * 100.)).abs() < 3.);
+        assert!((area(&offset(&p, -10., 0, 4.)) - 6_400.).abs() < 1.);
+        assert!(offset(&p, -60., 0, 4.).is_empty());
+        let l = BPath { pts: vec![BPt::corner(0., 0.), BPt::corner(100., 0.)], closed: false };
+        assert_eq!(offset(&[l], 5., 0, 4.)[0].pts[1].p, [100., -5.]);
+    }
+    #[test]
+    fn round_corners_keep_edges() {
+        let r = round(&[BPath::rect(0., 0., 100., 100.)], 20.);
+        assert_eq!(r[0].pts.len(), 8);
+        assert!((area(&r) - (10_000. - (4. - std::f64::consts::PI) * 400.)).abs() < 5.);
+        assert!((area(&round(&[BPath::rect(0., 0., 100., 100.)], 500.)) - std::f64::consts::PI * 2_500.).abs() < 5.);
+    }
     #[test]
     fn trim_lengths() {
         let c = BPath::ellipse(0., 0., 100., 100.);

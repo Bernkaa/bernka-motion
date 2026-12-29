@@ -70,7 +70,10 @@ impl Group {
     pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Group, &'a Prop)) {
         for n in &self.items {
             match n {
-                Node::Prop(p) => f(self, p),
+                Node::Prop(p) => match &p.split {
+                    Some(s) => s.iter().for_each(|p| f(self, p)),
+                    None => f(self, p),
+                },
                 Node::Group(g) => g.visit(f),
             }
         }
@@ -78,7 +81,7 @@ impl Group {
     pub fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Prop)) {
         for n in &mut self.items {
             match n {
-                Node::Prop(p) => f(p),
+                Node::Prop(p) => p.parts_mut().into_iter().for_each(&mut *f),
                 Node::Group(g) => g.visit_mut(f),
             }
         }
@@ -87,6 +90,11 @@ impl Group {
         for n in &self.items {
             match n {
                 Node::Prop(p) if p.uid == uid => return Some((self, p)),
+                Node::Prop(Prop { split: Some(s), .. }) => {
+                    if let Some(p) = s.iter().find(|p| p.uid == uid) {
+                        return Some((self, p));
+                    }
+                }
                 Node::Group(g) => {
                     if let Some(r) = g.find_prop(uid) {
                         return Some(r);
@@ -100,13 +108,19 @@ impl Group {
     pub fn find_prop_mut(&mut self, uid: u64) -> Option<&mut Prop> {
         for n in &mut self.items {
             match n {
-                Node::Prop(p) if p.uid == uid => return Some(p),
+                Node::Prop(p) => {
+                    if p.uid == uid {
+                        return Some(p);
+                    }
+                    if let Some(p) = p.split.iter_mut().flat_map(|s| s.iter_mut()).find(|p| p.uid == uid) {
+                        return Some(p);
+                    }
+                }
                 Node::Group(g) => {
                     if let Some(r) = g.find_prop_mut(uid) {
                         return Some(r);
                     }
                 }
-                _ => {}
             }
         }
         None
@@ -145,13 +159,16 @@ impl Group {
         self.uid = next_id();
         for n in &mut self.items {
             match n {
-                Node::Prop(p) => p.uid = next_id(),
+                Node::Prop(p) => {
+                    p.uid = next_id();
+                    p.split.iter_mut().flat_map(|s| s.iter_mut()).for_each(|p| p.uid = next_id());
+                }
                 Node::Group(g) => g.renew(),
             }
         }
     }
     fn max_id(&self) -> u64 {
-        self.items.iter().map(|n| match n { Node::Prop(p) => p.uid, Node::Group(g) => g.max_id() }).max().unwrap_or(0).max(self.uid)
+        self.items.iter().map(|n| match n { Node::Prop(p) => p.split.iter().flat_map(|s| s.iter()).map(|p| p.uid).fold(p.uid, u64::max), Node::Group(g) => g.max_id() }).max().unwrap_or(0).max(self.uid)
     }
 }
 
@@ -202,6 +219,21 @@ pub enum LayerKind {
     Light,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FrameBlend {
+    #[default]
+    Off,
+    /// Campuran frame terdekat.
+    Mix,
+    /// Gerak antara dari aliran optik.
+    Motion,
+}
+impl FrameBlend {
+    fn is_off(&self) -> bool {
+        *self == FrameBlend::Off
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
     pub t: f64,
@@ -230,6 +262,9 @@ pub struct Layer {
     pub adjustment: bool,
     #[serde(default)]
     pub remap: bool,
+    /// Frame di antara frame saat video diperlambat, dipercepat, atau beda fps.
+    #[serde(default, skip_serializing_if = "FrameBlend::is_off")]
+    pub frame_blend: FrameBlend,
     pub blend: Blend,
     pub matte: Option<Matte>,
     pub parent: Option<u64>,
@@ -264,7 +299,7 @@ impl Layer {
         let color = match kind { LayerKind::Item(_) => 1, LayerKind::Solid => 2, LayerKind::Shape => 3, LayerKind::Text => 4, LayerKind::Null => 5, LayerKind::Camera => 6, LayerKind::Light => 7 };
         let mut l = Layer {
             id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false,
-            lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, blend: Blend::Normal,
+            lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, frame_blend: FrameBlend::Off, blend: Blend::Normal,
             matte: None, parent: None, color, markers: vec![], root,
         };
         l.tr_mut("position").value = Value::V3([c[0], c[1], 0.]);
@@ -401,8 +436,8 @@ pub struct Item {
     pub kind: ItemKind,
 }
 
-/// 2 = memuat hasil pelacakan dan seleksi.
-pub const FORMAT: u32 = 2;
+/// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah.
+pub const FORMAT: u32 = 3;
 
 /// Proyek. Item dibungkus `Arc` sehingga snapshot undo dan thread render murah.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

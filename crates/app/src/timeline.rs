@@ -62,7 +62,7 @@ impl App {
             let open = self.tl.open.contains(&l.id);
             if let Some(r) = self.tl.reveal.as_ref().filter(|_| open && q.is_empty()) {
                 l.root.visit(&mut |g, p| {
-                    let ok = match r { Reveal::Keys(k) => g.kind == "transform" && k.contains(&p.key.as_str()) || (g.kind == "mask" && k.contains(&g.kind.as_str())), Reveal::Animated => p.animated() || p.expr.is_some() };
+                    let ok = match r { Reveal::Keys(k) => g.kind == "transform" && k.iter().any(|k| p.key == *k || bm_core::anim::SPLIT.contains(&p.key.as_str()) && *k == "position") || (g.kind == "mask" && k.contains(&g.kind.as_str())), Reveal::Animated => p.animated() || p.expr.is_some() };
                     if ok && visible_prop(l, g, p) {
                         sub.push(Row::Prop(l, g, p, 1));
                     }
@@ -87,6 +87,7 @@ impl App {
     fn tree<'a>(&self, l: &'a Layer, g: &'a Group, d: usize, v: &mut Vec<Row<'a>>) {
         for n in &g.items {
             match n {
+                Node::Prop(Prop { split: Some(s), .. }) => v.extend(s.iter().filter(|p| visible_prop(l, g, p)).map(|p| Row::Prop(l, g, p, d))),
                 Node::Prop(p) if visible_prop(l, g, p) => v.push(Row::Prop(l, g, p, d)),
                 Node::Group(x) => {
                     let empty = x.items.is_empty();
@@ -740,6 +741,10 @@ impl App {
                 ui.close_menu();
             }
         }
+        let dims = q.key == "position" && matches!(q.value, Value::V3(_)) || bm_core::anim::SPLIT.contains(&q.key.as_str());
+        if dims && l.root.find_prop(q.uid).is_some_and(|(g, _)| g.kind == "transform") {
+            if ui.selectable_label(q.key != "position", "Separate Dimensions").clicked() { if !self.sel.contains(&l.id) { self.select(l.id, false) } self.run(Cmd::Separate, ui.ctx()); ui.close_menu() }
+        }
         ui.separator();
         if ui.button("Copy with Property Links").clicked() {
             if let Some((g, _)) = l.root.find_prop(q.uid) {
@@ -751,8 +756,8 @@ impl App {
         }
         if ui.button("Reset").clicked() {
             let s = self.size();
-            if let Some(v) = l.root.find_prop(q.uid).and_then(|(g, _)| new_group(&g.kind, s).prop(&q.key).map(|p| p.value.clone())) {
-                let v = if q.key == "position" && matches!(v, Value::V3(_)) { Value::V3([s[0] / 2., s[1] / 2., 0.]) } else { v };
+            if let Some(v) = l.root.find_prop(q.uid).and_then(|(g, _)| new_group(&g.kind, s).prop(if q.key.starts_with("position_") { "position" } else { &q.key }).map(|p| p.value.clone())) {
+                let v = if let Some(i) = bm_core::anim::SPLIT.iter().position(|k| *k == q.key) { Value::Num([s[0] / 2., s[1] / 2., 0.][i]) } else if q.key == "position" && matches!(v, Value::V3(_)) { Value::V3([s[0] / 2., s[1] / 2., 0.]) } else { v };
                 self.set_prop(l.id, q.uid, v);
             }
             ui.close_menu();
@@ -826,6 +831,7 @@ impl App {
             all.extend(mv);
             all.sort_by(|a, b| a.t.total_cmp(&b.t));
             pr.keys = all;
+            pr.retime();
         });
         if !sel.is_empty() { self.keys = sel }
     }
@@ -845,6 +851,7 @@ impl App {
                 if let Some(p) = c.layer_mut(k.layer).and_then(|l| l.root.find_prop_mut(k.prop)) {
                     let ix: Vec<usize> = p.keys.iter().enumerate().filter(|(_, x)| ks.iter().any(|s| s.prop == p.uid && s.t == us(x.t))).map(|x| x.0).collect();
                     f(p, &ix);
+                    p.retime();
                 }
             }
         });
@@ -854,7 +861,31 @@ impl App {
             if ui.button(n).clicked() { self.on_keys("Keyframe Interpolation", |p, i| ops::apply_ease(p, i, e)); ui.close_menu() }
         }
         ui.separator();
-        if ui.button("Toggle Auto Bezier Path").clicked() { self.on_keys("Spatial Interpolation", |p, i| { let on = !i.iter().all(|i| p.keys[*i].smooth); i.iter().for_each(|i| p.keys[*i].smooth = on) }); ui.close_menu() }
+        let cur = self.keys.first().and_then(|k| Some((*k, self.layer(k.layer)?.root.find_prop(k.prop)?.1))).filter(|(_, p)| p.spatial());
+        let now = cur.and_then(|(k, p)| { let k = p.keys.iter().find(|x| us(x.t) == k.t)?; Some((if k.ti.is_some() || k.to.is_some() { 2 } else { k.smooth as usize }, k.rove)) });
+        if let Some((mode, rove)) = now {
+            ui.menu_button("Spatial Interpolation", |ui| for (m, n) in ["Linear", "Auto Bezier", "Bezier"].into_iter().enumerate() {
+                if ui.selectable_label(m == mode, n).clicked() {
+                    self.on_keys("Spatial Interpolation", |p, i| for &i in i {
+                        // Bezier memulai dari bentuk lintasan yang sedang tampil supaya tidak melompat.
+                        let auto = { let was = p.keys[i].smooth; p.keys[i].smooth = true; let t = (p.tangent(i, false), p.tangent(i, true)); p.keys[i].smooth = was; t };
+                        let k = &mut p.keys[i];
+                        match m { 0 => { k.smooth = false; k.ti = None; k.to = None } 1 => { k.smooth = true; k.ti = None; k.to = None } _ => { k.ti = Some(auto.0); k.to = Some(auto.1) } }
+                    });
+                    if m == 2 { self.say("Seret gagang di viewer untuk melengkungkan lintasan. Tahan Alt untuk memisahkan kedua sisi.") }
+                    ui.close_menu()
+                }
+            });
+            if ui.selectable_label(rove, "Rove Across Time").clicked() {
+                let mut picked = vec![];
+                self.on_keys("Rove Across Time", |p, i| { i.iter().for_each(|i| p.keys[*i].rove = !rove); p.retime(); picked.push((p.uid, i.iter().map(|i| us(p.keys[*i].t)).collect::<Vec<_>>())) });
+                // Waktu keyframe berubah; pilihannya ikut pindah.
+                let ly = self.keys[0].layer;
+                self.keys = picked.into_iter().flat_map(|(u, t)| t.into_iter().map(move |t| KeySel { layer: ly, prop: u, t })).collect();
+                ui.close_menu()
+            }
+            ui.separator();
+        }
         if ui.button("Time-Reverse Keyframes").clicked() { self.on_keys("Time-Reverse Keyframes", |p, i| ops::reverse_keys(p, i)); ui.close_menu() }
         if ui.button("Delete Keyframes").clicked() { self.run(Cmd::Delete, ui.ctx()); ui.close_menu() }
     }
@@ -906,7 +937,7 @@ pub fn removable(k: &str) -> bool {
 pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
     match g.kind.as_str() {
         "transform" => match p.key.as_str() {
-            "orientation" | "rotation_x" | "rotation_y" => l.is_3d(),
+            "orientation" | "rotation_x" | "rotation_y" | "position_z" => l.is_3d(),
             "anchor" | "scale" | "opacity" => !matches!(l.kind, LayerKind::Camera | LayerKind::Light),
             _ => true,
         },

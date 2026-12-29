@@ -24,7 +24,21 @@ pub fn reformat(p: &mut Project, cid: u64, w: u32, h: u32, name: &str, bounds: &
     (out.w, out.h) = (w, h);
     let shift = [(n[0] - o[0]) / 2., (n[1] - o[1]) / 2.];
     let each = |q: &mut Prop, f: &dyn Fn([f64; 3]) -> [f64; 3]| {
+        if let Some(s) = &mut q.split {
+            // Pengubahannya terpisah per sumbu, jadi cukup diterapkan ke tiap anak.
+            for (i, p) in s.iter_mut().enumerate() {
+                let g = |v: &Value| { let mut a = [0.; 3]; a[i] = v.num(); Value::Num(f(a)[i]) };
+                p.value = g(&p.value);
+                p.keys.iter_mut().for_each(|k| k.v = g(&k.v));
+            }
+            return;
+        }
         let g = |v: &Value| { let k = f(v.v3()); v.with_comps(&k) };
+        let o = f([0.; 3]);
+        for h in q.keys.iter_mut().flat_map(|k| [&mut k.ti, &mut k.to]).flatten() {
+            let e = f(*h);
+            *h = std::array::from_fn(|i| e[i] - o[i]);
+        }
         q.value = g(&q.value);
         q.keys.iter_mut().for_each(|k| k.v = g(&k.v));
     };
