@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+// Shader juga harus lolos FXC (DirectX): jangan menulis komponen vektor dengan indeks dinamis, pakai `select`.
 const LIB: &str = include_str!("gpu.wgsl");
 
 type Free = Mutex<HashMap<u64, Vec<wgpu::Buffer>>>;
@@ -69,6 +70,8 @@ pub struct Gpu {
     dead: Arc<AtomicBool>,
     /// Diagnosa: `BERNKA_GPU_JEJAK=1`.
     trace: bool,
+    /// Satu frame dalam satu waktu: DirectX 12 bisa memutus perangkat bila pratinjau dan ekspor memakainya bersamaan.
+    turn: Mutex<()>,
 }
 
 /// 0 = otomatis, 1 = mati, 2 = paksa (termasuk adaptor perangkat lunak, untuk pengujian).
@@ -199,7 +202,7 @@ impl Gpu {
         let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[st(0, true), st(1, true), st(2, false), st(3, true), wgpu::BindGroupLayoutEntry { ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, ..st(4, true) }] });
         let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&layout], push_constant_ranges: &[] });
         let zero = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: 256, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
-        Ok(Gpu { dev, queue, layout, pl, pipes: Mutex::default(), enc: Mutex::default(), free: Arc::default(), up: Mutex::default(), cache: Mutex::default(), zero, limit: 1 << 30, name: format!("{} ({:?})", info.name, info.backend), dead, trace: std::env::var_os("BERNKA_GPU_JEJAK").is_some() })
+        Ok(Gpu { dev, queue, layout, pl, pipes: Mutex::default(), enc: Mutex::default(), free: Arc::default(), up: Mutex::default(), cache: Mutex::default(), zero, limit: 1 << 30, name: format!("{} ({:?})", info.name, info.backend), dead, trace: std::env::var_os("BERNKA_GPU_JEJAK").is_some(), turn: Mutex::default() })
     }
     /// Matikan perangkat secara paksa, untuk menguji jalur cadangan.
     #[doc(hidden)]
@@ -483,6 +486,7 @@ impl<'r> Renderer<'r> {
     /// Pustaka GPU panik bila perangkat hilang di tengah kerja (driver diperbarui, dimuat ulang, atau rusak).
     /// Panik itu ditangkap di sini dan GPU tidak dipakai lagi sampai aplikasi dibuka ulang.
     pub(crate) fn gpu_frame(&self, g: &'r Gpu, cid: u64, t: f64, scale: f32, bg: bool, premul: bool) -> Option<(usize, usize, Vec<u8>)> {
+        let _turn = g.turn.lock().unwrap_or_else(|e| e.into_inner());
         if g.dead.load(Relaxed) {
             return None;
         }
@@ -853,7 +857,7 @@ fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
             let l = |k: &str| if let Value::Curve(c) = p.get(k) { fx::curve_lut(&c) } else { fx::curve_lut(&[]) };
             let v: Vec<f32> = ["rgb", "r", "g", "b"].iter().flat_map(|k| l(k)).collect();
             Some(g.map("fx.curves", "if (q.w <= 0.0) { return q; } let c = clamp(q.xyz / max(q.w, 1e-5), vec3<f32>(0.0), vec3<f32>(1.0)); var r: vec3<f32>;
-                for (var i = 0; i < 3; i++) { let f = c[i] * 1023.0; let j = min(i32(f), 1022); let b = (i + 1) * 1024; let u = sat1(mix(P[b + j], P[b + j + 1], f - f32(j))) * 1023.0; let m = min(i32(u), 1022); r[i] = mix(P[m], P[m + 1], u - f32(m)); }
+                for (var i = 0; i < 3; i++) { let f = c[i] * 1023.0; let j = min(i32(f), 1022); let b = (i + 1) * 1024; let u = sat1(mix(P[b + j], P[b + j + 1], f - f32(j))) * 1023.0; let m = min(i32(u), 1022); r = select(r, vec3<f32>(mix(P[m], P[m + 1], u - f32(m))), vec3<i32>(0, 1, 2) == vec3<i32>(i)); }
                 return vec4<f32>(max(r, vec3<f32>(0.0)) * q.w, q.w);", b, None, b.dim(), &v))
         }
         "fx.brightness" => {
@@ -1006,7 +1010,7 @@ fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
             let mc = if c[1] >= c[2] && c[1] >= c[0] { 1 } else if c[2] >= c[0] { 2 } else { 0 };
             map!(b, "fx.chroma", "if (q.w <= 0.0) { return q; } var c = unmul(q); let w = vec3<f32>(0.299, 0.587, 0.114); let ky = dot(vec3<f32>(P[0], P[1], P[2]), w); let k = vec2<f32>((P[2] - ky) * 0.565, (P[0] - ky) * 0.713); let kl = max(length(k), 1e-4);
                 let l = dot(c.xyz, w); let u = vec2<f32>((c.z - l) * 0.565, (c.x - l) * 0.713); let m = sm(P[3] * 0.6, P[3] * 0.6 + P[4], length(u - k)); if (P[6] > 0.5) { return vec4<f32>(m, m, m, 1.0); }
-                let al = max(dot(u, k) / kl, 0.0) / kl; let mc = i32(P[7]); var lim = 0.0; for (var i = 0; i < 3; i++) { if (i != mc) { lim = max(lim, c[i]); } } if (c[mc] > lim) { c[mc] = mix(c[mc], lim, min(P[5] * (0.4 + al), 1.0)); } let a = q.w * m; return vec4<f32>(c.xyz * a, a);",
+                let al = max(dot(u, k) / kl, 0.0) / kl; let mc = i32(P[7]); var lim = 0.0; for (var i = 0; i < 3; i++) { if (i != mc) { lim = max(lim, c[i]); } } var o = c.xyz; if (c[mc] > lim) { o = select(o, vec3<f32>(mix(c[mc], lim, min(P[5] * (0.4 + al), 1.0))), vec3<i32>(0, 1, 2) == vec3<i32>(mc)); } let a = q.w * m; return vec4<f32>(o * a, a);",
                 c[0], c[1], c[2], pc("tol"), pc("soft").max(0.002), pc("spill"), p.i("view"), mc)
         }
         "fx.luma" => {
