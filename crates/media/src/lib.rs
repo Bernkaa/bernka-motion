@@ -3,6 +3,8 @@
 pub mod disk;
 pub mod export;
 pub mod ffmpeg;
+pub mod psd;
+pub mod svg;
 
 use bm_core::{Footage, FootageKind};
 use bm_render::{Audio, Buf, Media};
@@ -13,6 +15,16 @@ use std::sync::{Arc, Mutex};
 pub const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "tga", "hdr", "exr"];
 pub const VIDEO_EXT: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mpg", "mpeg", "ts", "wmv", "flv", "gif"];
 pub const AUDIO_EXT: &[&str] = &["wav", "mp3", "aac", "m4a", "flac", "ogg", "opus", "wma"];
+
+/// Berkas yang menjadi komposisi berisi banyak layer.
+pub const SCENE_EXT: &[&str] = &["svg", "svgz", "psd", "psb"];
+pub fn is_scene(p: &Path) -> bool {
+    SCENE_EXT.contains(&ext(p).as_str())
+}
+/// Impor berkas berlapis sebagai komposisi.
+pub fn scene(p: &Path) -> Result<svg::Scene, String> {
+    if ext(p).starts_with("svg") { svg::import(p) } else { psd::import(p) }
+}
 
 fn ext(p: &Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
@@ -28,6 +40,10 @@ pub fn probe(path: &Path) -> Result<Footage, String> {
     if IMAGE_EXT.contains(&e.as_str()) {
         let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.into_dimensions().map_err(|e| format!("Gambar tidak bisa dibaca: {e}"))?;
         return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false });
+    }
+    if e == "psd" || e == "psb" {
+        let p = psd::read(path)?;
+        return Ok(Footage { path: ps, kind: FootageKind::Psd { layer: None }, w: p.w as u32, h: p.h as u32, fps: 0., dur: 0., has_audio: false });
     }
     if e == "wav" {
         if let Ok(r) = hound::WavReader::open(path) {
@@ -88,13 +104,15 @@ pub struct MediaStore {
     cache: Mutex<Cache>,
     audio: Mutex<HashMap<String, Option<Arc<Audio>>>>,
     readers: Mutex<HashMap<String, ffmpeg::Reader>>,
+    /// PSD terakhir yang dibuka; layernya biasanya dibaca berurutan.
+    psd: Mutex<Option<(String, Arc<psd::Psd>)>>,
     /// Kesalahan pertama per berkas, untuk ditampilkan di GUI.
     pub errors: Mutex<HashMap<String, String>>,
     pub limit: usize,
 }
 impl Default for MediaStore {
     fn default() -> Self {
-        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), errors: Mutex::default(), limit: 1 << 30 }
+        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), errors: Mutex::default(), limit: 1 << 30 }
     }
 }
 impl MediaStore {
@@ -102,6 +120,7 @@ impl MediaStore {
         *self.cache.lock().unwrap() = Cache::default();
         self.audio.lock().unwrap().clear();
         self.readers.lock().unwrap().clear();
+        *self.psd.lock().unwrap() = None;
         self.errors.lock().unwrap().clear();
     }
     fn get(&self, k: &(String, i64)) -> Option<Arc<Buf>> {
@@ -128,6 +147,16 @@ impl MediaStore {
             }
         }
     }
+    fn psd_layer(&self, path: &str, layer: Option<u32>) -> Result<Buf, String> {
+        let mut g = self.psd.lock().unwrap();
+        if g.as_ref().is_none_or(|p| p.0 != path) {
+            *g = None;
+            *g = Some((path.into(), Arc::new(psd::read(Path::new(path))?)));
+        }
+        let Some((_, p)) = g.clone() else { return Err("PSD tidak terbaca".into()) };
+        drop(g);
+        match layer { Some(i) if i & psd::MASK != 0 => p.mask_image((i & !psd::MASK) as usize), Some(i) => p.pixels(i as usize), None => p.composite() }
+    }
     fn fail(&self, path: &str, e: String) {
         self.errors.lock().unwrap().entry(path.into()).or_insert(e);
     }
@@ -140,6 +169,7 @@ impl Media for MediaStore {
             FootageKind::Image => (f.path.clone(), 0),
             FootageKind::Sequence { files } => (files.get(i as usize)?.clone(), 0),
             FootageKind::Video => (f.path.clone(), i),
+            FootageKind::Psd { layer } => (f.path.clone(), -1 - layer.map_or(0, |l| l as i64 + 1)),
             FootageKind::Audio => return None,
         };
         let k = (path, idx);
@@ -150,7 +180,7 @@ impl Media for MediaStore {
             return None;
         }
         if f.kind != FootageKind::Video {
-            return match load_image(&k.0) {
+            return match if let FootageKind::Psd { layer } = f.kind { self.psd_layer(&k.0, layer) } else { load_image(&k.0) } {
                 Ok(b) => {
                     let b = Arc::new(b);
                     self.put(k, b.clone());

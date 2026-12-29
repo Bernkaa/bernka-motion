@@ -55,8 +55,8 @@ pub fn coverage(path: &Path, rule: FillRule, t: Transform, clip: Option<[i32; 4]
 #[derive(Clone, Debug)]
 pub enum Paint {
     Solid(Px),
-    /// radial, titik awal, titik akhir, warna, transform balik ke ruang gradien
-    Grad { radial: bool, a: [f32; 2], b: [f32; 2], c0: Px, c1: Px },
+    /// Titik awal dan akhir dalam ruang path; `stops` terurut dari 0 ke 1.
+    Grad { radial: bool, a: [f32; 2], b: [f32; 2], stops: std::sync::Arc<Vec<(f32, Px)>> },
 }
 /// Satu isian siap raster; `t` memetakan ruang path ke ruang layer.
 #[derive(Clone)]
@@ -386,6 +386,24 @@ fn modify(p: &Params, paths: &mut Vec<BPath>) {
     }
 }
 
+/// Warna tengah gradien: "25% #ff8800, 60% #ffffff80". Bagian yang salah tulis dilewati.
+pub fn parse_stops(s: &str) -> Vec<(f32, Px)> {
+    s.split([',', ';']).filter_map(|x| {
+        let (a, c) = x.trim().split_once(char::is_whitespace)?;
+        let at = a.trim_end_matches('%').parse::<f32>().ok()? / 100.;
+        let h = c.trim().strip_prefix('#').filter(|h| h.is_ascii() && (h.len() == 6 || h.len() == 8))?;
+        let v = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok().map(|v| v as f32 / 255.);
+        Some((at.clamp(0., 1.), [v(0)?, v(2)?, v(4)?, if h.len() == 8 { v(6)? } else { 1. }]))
+    }).collect()
+}
+fn gradient(p: &Params) -> Paint {
+    let f = |k: &str| p.v2(k).map(|v| v as f32);
+    let mut stops = vec![(0., p.c("color1"))];
+    stops.extend(parse_stops(p.get("stops").text()));
+    stops.push((1., p.c("color2")));
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Paint::Grad { radial: p.i("type") == 1, a: f("start"), b: f("end"), stops: std::sync::Arc::new(stops) }
+}
 pub fn tf2(p: &Params) -> Transform {
     let (a, o, s) = (p.v2("anchor"), p.v2("position"), p.v2("scale"));
     Transform::from_translate(-a[0] as f32, -a[1] as f32)
@@ -422,27 +440,27 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
                     let paint = if c.kind == "shape.fill" {
                         Paint::Solid(p.c("color"))
                     } else {
-                        let f = |k: &str| p.v2(k).map(|v| v as f32);
-                        Paint::Grad { radial: p.i("type") == 1, a: f("start"), b: f("end"), c0: p.c("color1"), c1: p.c("color2") }
+                        gradient(&p)
                     };
-                    let rule = if c.kind == "shape.fill" && p.i("rule") == 1 { FillRule::EvenOdd } else { FillRule::Winding };
+                    let rule = if p.i("rule") == 1 { FillRule::EvenOdd } else { FillRule::Winding };
                     draws.push(Draw { path, rule, t: Transform::identity(), paint, opacity: p.f("opacity") / 100. });
                 }
             }
-            "shape.stroke" => {
+            "shape.stroke" | "shape.gstroke" => {
                 let w = p.f("width");
                 if w > 0. {
                     if let Some(path) = to_skia(&paths) {
                         let (d, gap) = (p.f("dash"), p.f("gap"));
                         let st = Stroke {
                             width: w,
-                            miter_limit: 4.,
+                            miter_limit: p.f("miter").max(1.),
                             line_cap: [LineCap::Butt, LineCap::Round, LineCap::Square][p.i("cap").min(2)],
                             line_join: [LineJoin::Miter, LineJoin::Round, LineJoin::Bevel][p.i("join").min(2)],
                             dash: if d > 0. { StrokeDash::new(vec![d, gap.max(0.01)], p.f("dash_offset")) } else { None },
                         };
                         if let Some(path) = stroke(&path, &st) {
-                            draws.push(Draw { path, rule: FillRule::Winding, t: Transform::identity(), paint: Paint::Solid(p.c("color")), opacity: p.f("opacity") / 100. });
+                            let paint = if c.kind == "shape.stroke" { Paint::Solid(p.c("color")) } else { gradient(&p) };
+                            draws.push(Draw { path, rule: FillRule::Winding, t: Transform::identity(), paint, opacity: p.f("opacity") / 100. });
                         }
                     }
                 }
@@ -538,13 +556,18 @@ pub fn paint(out: &mut Buf, d: &Draw) {
             let k = c as f32 / 255. * o;
             let s = match &d.paint {
                 Paint::Solid(c) => premul(*c, k),
-                Paint::Grad { radial, a, b, c0, c1 } => {
+                Paint::Grad { radial, a, b, stops } => {
                     let (px, py) = ((ox + i as i32) as f32 + 0.5, (y + j as i32) as f32 + 0.5);
                     let q = [inv.sx * px + inv.kx * py + inv.tx, inv.ky * px + inv.sy * py + inv.ty];
                     let (u, v) = ([b[0] - a[0], b[1] - a[1]], [q[0] - a[0], q[1] - a[1]]);
                     let l2 = (u[0] * u[0] + u[1] * u[1]).max(1e-9);
                     let f = if *radial { (v[0] * v[0] + v[1] * v[1]).sqrt() / l2.sqrt() } else { (u[0] * v[0] + u[1] * v[1]) / l2 };
-                    premul(crate::buf::mix(*c0, *c1, f.clamp(0., 1.)), k)
+                    let i = stops.partition_point(|s| s.0 <= f);
+                    let c = if i == 0 { stops[0].1 } else if i == stops.len() { stops[i - 1].1 } else {
+                        let (p, q) = (&stops[i - 1], &stops[i]);
+                        crate::buf::mix(p.1, q.1, (f - p.0) / (q.0 - p.0).max(1e-6))
+                    };
+                    premul(c, k)
                 }
             };
             *p = over(s, *p);
@@ -557,6 +580,13 @@ mod tests {
     use super::*;
     fn area(p: &[BPath]) -> f64 {
         p.iter().map(|p| { let v = poly(p); (0..v.len()).map(|i| { let (a, b) = (v[i], v[(i + 1) % v.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>() / 2. }).sum::<f64>().abs()
+    }
+    #[test]
+    fn gradient_stops_text() {
+        let v = parse_stops("25% #ff0000, 60 #00ff0080; salah, 70% #12");
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].0, v[0].1), (0.25, [1., 0., 0., 1.]));
+        assert!((v[1].1[3] - 0.502).abs() < 0.01);
     }
     #[test]
     fn merge_modes_have_exact_areas() {

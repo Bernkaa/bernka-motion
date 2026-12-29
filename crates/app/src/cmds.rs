@@ -373,7 +373,7 @@ impl App {
             Save => { self.save(false); }
             SaveAs => { self.save(true); }
             Import => {
-                let all: Vec<&str> = [bm_media::IMAGE_EXT, bm_media::VIDEO_EXT, bm_media::AUDIO_EXT].concat();
+                let all: Vec<&str> = [bm_media::IMAGE_EXT, bm_media::VIDEO_EXT, bm_media::AUDIO_EXT, bm_media::SCENE_EXT].concat();
                 if let Some(f) = rfd::FileDialog::new().add_filter("Media", &all).pick_files() { self.import(f, false) }
             }
             ImportSeq => if let Some(f) = rfd::FileDialog::new().add_filter("Gambar", bm_media::IMAGE_EXT).set_title("Pilih satu gambar dari urutan").pick_file() { self.import(vec![f], true) },

@@ -411,6 +411,8 @@ pub enum FootageKind {
     Sequence { files: Vec<String> },
     Video,
     Audio,
+    /// Satu layer dari berkas PSD; `None` = gambar gabungannya.
+    Psd { layer: Option<u32> },
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Footage {

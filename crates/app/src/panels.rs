@@ -79,7 +79,7 @@ impl App {
         if let Some(it) = self.items.first().and_then(|i| p.item(*i)) {
             let d = match &it.kind {
                 ItemKind::Comp(c) => format!("{}x{}, {} fps, {:.2} dtk", c.w, c.h, c.fps, c.dur),
-                ItemKind::Footage(f) => match f.kind { FootageKind::Audio => format!("Audio, {:.2} dtk", f.dur), FootageKind::Image => format!("{}x{}", f.w, f.h), _ => format!("{}x{}, {:.3} fps, {:.2} dtk", f.w, f.h, f.fps, f.dur) },
+                ItemKind::Footage(f) => match f.kind { FootageKind::Audio => format!("Audio, {:.2} dtk", f.dur), FootageKind::Image | FootageKind::Psd { .. } => format!("{}x{}", f.w, f.h), _ => format!("{}x{}, {:.3} fps, {:.2} dtk", f.w, f.h, f.fps, f.dur) },
                 ItemKind::Folder => format!("{} item", p.items.iter().filter(|x| x.folder == Some(it.id)).count()),
             };
             ui.label(RichText::new(&it.name).strong());

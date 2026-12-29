@@ -626,7 +626,7 @@ impl App {
                 // Modifier diletakkan setelah path tetapi sebelum fill/stroke.
                 let shape = matches!(k, "shape.rect" | "shape.ellipse" | "shape.star" | "shape.path" | "shape.group");
                 self.edit_layers("Add", false, &[layer], |l| if let Some(g) = l.root.find_group_mut(gu) {
-                    let at = if shape { 0 } else { g.items.iter().position(|n| matches!(n, Node::Group(g) if matches!(g.kind.as_str(), "shape.fill" | "shape.gfill" | "shape.stroke" | "shape.transform"))).unwrap_or(g.items.len()) };
+                    let at = if shape { 0 } else { g.items.iter().position(|n| matches!(n, Node::Group(g) if matches!(g.kind.as_str(), "shape.fill" | "shape.gfill" | "shape.stroke" | "shape.gstroke" | "shape.transform"))).unwrap_or(g.items.len()) };
                     let at = if k == "animator" { g.items.len() } else if k == "shape.repeater" { g.items.iter().position(|n| matches!(n, Node::Group(g) if g.kind == "shape.transform")).unwrap_or(g.items.len()) } else { at };
                     g.items.insert(at, Node::Group(n.clone()))
                 });

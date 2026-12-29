@@ -628,6 +628,9 @@ impl<'r> Renderer<'r> {
             LayerKind::Item(i) => match &self.proj.item(*i)?.kind {
                 ItemKind::Footage(f) => {
                     h.s(&f.path);
+                    if let bm_core::FootageKind::Psd { layer } = f.kind {
+                        h.u(layer.map_or(0, |l| l as u64 + 1));
+                    }
                     if f.dur > 0. && l.frame_blend != FrameBlend::Off {
                         h.u(l.frame_blend as u64);
                         h.u(self.source_time(c, l, t).to_bits());

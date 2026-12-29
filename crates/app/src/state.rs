@@ -224,7 +224,7 @@ impl App {
         };
         let auto = autosave_path();
         if let Some(p) = open {
-            a.open(&p);
+            if bm_media::is_scene(&p) { a.import(vec![p], false) } else { a.open(&p); }
         } else if auto.is_file() {
             // Autosave hanya tersisa bila sesi sebelumnya tidak ditutup normal.
             a.dialog = Some(Dialog::Recover(auto));
@@ -437,6 +437,15 @@ impl App {
         let tx = self.tx.clone();
         self.pending += 1;
         std::thread::spawn(move || {
+            let (deep, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| !seq && bm_media::is_scene(f));
+            for f in deep {
+                let n = f.file_name().and_then(|n| n.to_str()).unwrap_or("Berkas").to_string();
+                let r = std::panic::catch_unwind(|| bm_media::scene(&f)).unwrap_or_else(|_| Err("Berkas ini tidak bisa dibaca".into()));
+                let _ = tx.send(Msg::Do(Box::new(move |a| {
+                    a.pending += 1;
+                    match r { Ok(s) => a.add_scene(&n, s, folder), Err(e) => a.err(format!("{n}: {e}")) }
+                })));
+            }
             let r = files.iter().map(|f| {
                 let n = f.file_name().and_then(|n| n.to_str()).unwrap_or("Footage").to_string();
                 let x = if seq { bm_media::sequence(f, fps) } else { bm_media::probe(f) };
@@ -444,6 +453,15 @@ impl App {
             }).collect();
             let _ = tx.send(Msg::Import(r, folder));
         });
+    }
+    /// Gabungkan hasil impor berlapis lalu buka komposisinya.
+    fn add_scene(&mut self, name: &str, s: bm_media::svg::Scene, folder: Option<u64>) {
+        let (root, n) = (s.root, s.items.iter().find_map(|i| if let ItemKind::Comp(c) = &i.2 { (i.0 == s.root).then_some(c.layers.len()) } else { None }).unwrap_or(0));
+        self.edit("Import", false, |p| p.items.extend(s.items.into_iter().map(|(id, name, kind, f)| Arc::new(Item { id, name, folder: f.or(folder), kind }))));
+        self.open_comp(root);
+        self.items = vec![root];
+        self.left = LeftTab::Project;
+        self.say(if s.notes.is_empty() { format!("{name}: {n} layer siap disunting") } else { format!("{name}: {n} layer. Catatan: {}.", s.notes.join("; ")) });
     }
     pub fn poll(&mut self) {
         while let Ok(m) = self.rx.try_recv() {
