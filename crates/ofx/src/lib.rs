@@ -208,6 +208,10 @@ pub fn scan(cache: &Path, mut known: Vec<Found>, left: &[PathBuf]) -> Vec<Found>
     }
     c.files
 }
+/// Periksa bahwa program pemuat plugin ada dan menjawab.
+pub fn host_ok() -> Result<(), String> {
+    match examine(Path::new("tidak-ada.ofx")) { Err(e) if e.starts_with("tidak bisa dimuat") => Ok(()), Err(e) => Err(e), Ok(_) => Ok(()) }
+}
 /// Pencarian lengkap sekaligus, untuk baris perintah.
 pub fn init() -> Vec<Found> {
     let c = cache_file();

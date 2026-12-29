@@ -10,6 +10,10 @@
 | GPU | `crates/render/tests/gpu.rs` | Hasil GPU sama dengan CPU untuk setiap efek, blend, matte, dan 3D; dilewati bila tidak ada adaptor. Di CI Windows Server 2025 berjalan di DirectX 12 perangkat lunak (WARP); WARP di Server 2022 rusak, jadi di sana yang diuji adalah aplikasi tetap selesai saat GPU mati |
 | GPU hilang | `crates/render/tests/gpu_hilang.rs` | Perangkat yang diputus di tengah kerja tidak menghentikan render |
 | Ruang 3D | `crates/media/tests/ruang.rs` | Perpotongan, letak bayangan, urutan dan bayangan model |
+| Benda padat | `crates/media/tests/padat.rs` | Siluet bentuk 3D, celah, kesamaan muka teks 3D dengan teks datar |
+| Efek 0.10 | `crates/render/tests/efek_baru.rs` | Respons EQ, waktu delay dan reverb, pembersihan bintik |
+| Plugin | `crates/ofx-host/tests` | Plugin contoh lewat proses terpisah: arah sumbu, frame lain, nilai beranimasi, plugin rusak, plugin tidak terpasang |
+| Plugin sungguhan | contoh `coba` di `crates/ofx` | Memindai folder plugin dan merender tiap efek sekali |
 | Visual | contoh `lembar_efek` | Lembar kontak semua efek, diperiksa mata |
 | Manual | Daftar di bawah | GUI |
 

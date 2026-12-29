@@ -1,5 +1,5 @@
 ; Jalankan installer/ambil-ffmpeg.py sekali sebelumnya untuk mengisi installer/ffmpeg/ffmpeg.exe.
-; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.9.1 -DBIN=<folder exe> installer/installer.nsi
+; Installer per pengguna (tanpa hak admin). Jalankan: makensis -DVERSION=0.12.0 -DBIN=<folder exe> installer/installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
 !include MUI2.nsh
@@ -58,6 +58,7 @@ Section
   SetOutPath "$INSTDIR"
   File "${BIN}\bernka-motion.exe"
   File "${BIN}\bernka-render.exe"
+  File "${BIN}\bernka-ofx.exe"
   File "..\LICENSE"
   SetOutPath "$INSTDIR\ffmpeg"
   File "ffmpeg\ffmpeg.exe"
@@ -71,6 +72,11 @@ Section
   WriteRegStr HKCU "Software\Classes\BernkaMotion.Project" "" "Proyek Bernka Motion"
   WriteRegStr HKCU "Software\Classes\BernkaMotion.Project\DefaultIcon" "" "$INSTDIR\bernka-motion.exe,0"
   WriteRegStr HKCU "Software\Classes\BernkaMotion.Project\shell\open\command" "" '"$INSTDIR\bernka-motion.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\.bmtemplate" "" "BernkaMotion.Library"
+  WriteRegStr HKCU "Software\Classes\.bmpreset" "" "BernkaMotion.Library"
+  WriteRegStr HKCU "Software\Classes\BernkaMotion.Library" "" "Template atau preset Bernka Motion"
+  WriteRegStr HKCU "Software\Classes\BernkaMotion.Library\DefaultIcon" "" "$INSTDIR\bernka-motion.exe,0"
+  WriteRegStr HKCU "Software\Classes\BernkaMotion.Library\shell\open\command" "" '"$INSTDIR\bernka-motion.exe" "%1"'
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Bernka Motion"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
@@ -83,6 +89,7 @@ SectionEnd
 Section "Uninstall"
   Delete "$INSTDIR\bernka-motion.exe"
   Delete "$INSTDIR\bernka-render.exe"
+  Delete "$INSTDIR\bernka-ofx.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\ffmpeg\ffmpeg.exe"
   Delete "$INSTDIR\ffmpeg\LISENSI-GPLv3.txt"
@@ -96,4 +103,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "${KEY}"
   DeleteRegKey HKCU "Software\Classes\.bmotion"
   DeleteRegKey HKCU "Software\Classes\BernkaMotion.Project"
+  DeleteRegKey HKCU "Software\Classes\.bmtemplate"
+  DeleteRegKey HKCU "Software\Classes\.bmpreset"
+  DeleteRegKey HKCU "Software\Classes\BernkaMotion.Library"
 SectionEnd

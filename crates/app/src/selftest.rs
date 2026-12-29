@@ -129,6 +129,42 @@ impl App {
             },
             18 if t.frames > 5 => snap("3-render"),
             19 => {
+                t.log.push(match bm_ofx::host_ok() { Ok(()) => "OK program plugin menjawab".into(), Err(e) => format!("GAGAL program plugin: {e}") });
+                self.show_queue = false;
+                self.open_sample();
+                self.run(Cmd::New3dText, ctx);
+                self.run(Cmd::NewTorus, ctx);
+                self.set_time(2.9);
+                next = true;
+            }
+            20 if ready && t.frames > 5 => snap("5-3d"),
+            21 => {
+                // Simpan sebagai template lalu pakai lagi dengan teks lain.
+                if let Some(c) = self.comp { let f = bm_media::template::fields(&self.proj, c); self.save_template(c, "Uji Mandiri", "", f) }
+                next = true;
+            }
+            22 if self.pending == 0 && t.frames > 5 => {
+                let f = self.lib.templates.iter().find(|x| x.1.starts_with("Uji Mandiri")).map(|x| x.0.clone());
+                let n = self.proj.comps().count();
+                if let Some(f) = f {
+                    self.open_template(&f);
+                    if let Some(Dialog::UseTemplate { meta, .. }) = self.dialog.take() {
+                        let mut v = meta.fields;
+                        if let Some(x) = v.first_mut() { x.value = "Teks Pengganti".into() }
+                        self.place_template(&f, &v, false);
+                    }
+                }
+                t.log.push(format!("{} simpan template ({n} komposisi)", if self.pending > 0 { "OK" } else { "GAGAL" }));
+                next = true;
+            }
+            23 if self.pending == 0 && ready && t.frames > 5 => {
+                // Baru dihapus setelah selesai dibongkar.
+                for f in self.lib.templates.iter().filter(|x| x.1.starts_with("Uji Mandiri")) { let _ = std::fs::remove_file(&f.0); }
+                let ok = self.proj.comps().any(|(_, _, c)| c.layers.iter().filter_map(|l| l.root.child("text")?.prop("text")).any(|p| p.value.text() == "Teks Pengganti"));
+                t.log.push(format!("{} pakai template", if ok { "OK" } else { "GAGAL" }));
+                next = true;
+            }
+            24 => {
                 let bad = t.log.iter().any(|l| l.starts_with("GAGAL"));
                 let s = format!("Bernka Motion {}\ngrafis: {}\nrender: {}\n{}\n", env!("CARGO_PKG_VERSION"), self.title_gfx(), bm_render::gpu::status(), t.log.join("\n"));
                 let _ = std::fs::write(t.dir.join("hasil.txt"), &s);

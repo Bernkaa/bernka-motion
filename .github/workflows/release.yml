@@ -19,7 +19,7 @@ jobs:
           [ "v$V" = "$TAG" ] || { echo "Tag $TAG tidak cocok dengan versi $V"; exit 1; }
           echo "V=$V" >> "$GITHUB_ENV"
       - run: cargo test --workspace --release --locked
-      - run: cargo build --release --locked -p bm-app -p bm-cli
+      - run: cargo build --release --locked -p bm-app -p bm-cli -p bm-ofx-host
       - run: choco install nsis -y --no-progress
       - run: python installer/ambil-ffmpeg.py
       - name: Buat installer

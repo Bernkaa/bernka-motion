@@ -1,6 +1,6 @@
 # Kesetaraan dengan After Effects
 
-Status per 0.9. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 0.12. **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
@@ -11,24 +11,28 @@ Status per 0.9. **Ada** berarti berfungsi, bukan berarti identik.
 | Parenting, track matte alpha/luma, mode blend | Ada | 31 mode |
 | Mask bezier: feather, expansion, mode, animasi path | Ada | Tanpa feather per titik |
 | Shape: rect, elips, polystar, path, fill, gradien, stroke, trim, merge, offset, round, repeater, wiggle, zig zag, pucker | Ada | |
-| Animator teks per karakter, kata, baris | Ada | Termasuk teks di sepanjang path; tanpa karakter 3D |
+| Animator teks per karakter, kata, baris | Ada | Termasuk teks di sepanjang path; karakter tidak berputar sendiri-sendiri di ruang 3D |
 | 3D: kamera, orbit, cahaya ambient/point/spot/parallel, depth of field, bayangan, layer berpotongan | Ada | Tanpa cahaya lingkungan dari HDRI |
+| Bentuk 3D, teks dan shape berketebalan | Ada | Tujuh bentuk dasar; bevel, bahan metalik, tekstur dari layer |
 | Model 3D | Sebagian | glTF dan GLB, animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek langsung pada model |
 | Motion blur, time remap, stretch, mundur | Ada | Termasuk Frame Mix dan Pixel Motion |
 | Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
-| Efek | Sebagian | 89 efek dan 6 kontrol; After Effects punya ratusan |
+| Efek | Sebagian | 101 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
 | Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
 | Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, koreksi lensa, dan penghapusan objek |
 | Pelacak kamera 3D | Sebagian | Fokus otomatis atau manual, kamera tripod; tanpa zoom berubah, distorsi lensa kuat, dan bidang tanah |
-| Audio: level, pan, spektrum, waveform, audio ke keyframe | Ada | |
+| Audio: level, pan, EQ, delay, reverb, spektrum, waveform, audio ke keyframe | Ada | |
 | RAM preview | Ada | Dengan cache disk |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
-| Akselerasi GPU | Sebagian | 60 dari 89 efek; model, bayangan, dan perpotongan dihitung CPU |
+| Akselerasi GPU | Sebagian | 60 dari 101 efek; model, bayangan, dan perpotongan dihitung CPU |
 | Seleksi objek (Roto Brush) | Sebagian | Coretan, penerusan dua arah, koreksi, tepi halus; tanpa model AI, jadi butuh coretan lebih banyak pada latar yang mirip |
 | Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
 | Content-Aware Fill | Belum | |
-| Plugin, skrip ExtendScript, template MOGRT | Belum | |
+| Template yang bisa dibagikan | Ada | Format sendiri `.bmtemplate`; berkas MOGRT tidak bisa dibuka |
+| Preset sendiri | Ada | Efek, animator teks, dan keyframe transform |
+| Plugin | Sebagian | Standar OpenFX, hanya CPU. Tanpa kendali di viewer milik plugin dan plugin khusus GPU. Plugin After Effects (`.aex`) tidak bisa dipakai |
+| Skrip ExtendScript | Belum | |
 | Impor PSD/PSB berlapis | Sebagian | Tanpa Layer Style, adjustment layer, isian pola, dan teks yang bisa diketik ulang |
 | Impor SVG menjadi shape | Sebagian | Tanpa filter, pola, dan gambar tertanam; gradien elips dibulatkan |
 | Buka `.aep`, impor AI berlapis | Belum | |

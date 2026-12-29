@@ -20,6 +20,10 @@ Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C
 
 **Model 3D.** Impor berkas `.glb` atau `.gltf` seperti media lain, lalu seret ke timeline. Animasi di dalamnya berjalan otomatis dan berulang. Model tidak menerima efek dan mask secara langsung; pakai **Layer > Pre-compose** dulu.
 
+**Bentuk 3D.** Layer > New 3D Shape. Warna, Metallic, Roughness, dan Texture Layer ada di panel Properties.
+
+**Teks dan shape 3D.** Pilih **3D Text** di menu yang sama, atau nyalakan ikon kubus pada layer teks atau shape lalu isi **Geometry Options > Extrusion Depth**. Bevel Depth menghaluskan tepinya, Side Color membedakan warna sisinya. Tanpa cahaya, benda memakai pencahayaan studio bawaan.
+
 **Bayangan** butuh dua sakelar, sama seperti di After Effects:
 1. Pada layer cahaya: **Casts Shadows**. Shadow Diffusion melembutkan tepinya. Cahaya Ambient tidak punya bayangan.
 2. Pada layer yang menghalangi: **Material Options > Casts Shadows**. Pilihan Only menyembunyikan layernya dan menyisakan bayangannya.
@@ -32,6 +36,21 @@ Pilih layer yang Position-nya punya keyframe. Titik dan gagangnya tampil di view
 
 ## Impor SVG dan Photoshop
 Impor `.svg`, `.psd`, atau `.psb` seperti media lain. Hasilnya komposisi dengan layer yang terpisah. Bila ada bagian yang tidak bisa dibawa, pesannya muncul setelah impor. Teks Photoshop masuk sebagai gambar.
+
+## Template dan preset sendiri
+**Menyimpan preset:** pilih layer, lalu **Animation > Save Animation Preset**. Efek, animator teks, dan keyframe transform bisa dipilih.
+
+**Menyimpan template:** buka komposisinya, lalu **File > Templates > Save Composition as Template**. Centang teks dan media yang boleh diganti orang lain. Frame yang sedang tampil menjadi gambar pratinjaunya, dan semua medianya ikut dikemas.
+
+Keduanya muncul paling atas di panel Effects & Presets. Klik kanan > **Show in Folder** untuk mengambil berkasnya dan membagikannya. Penerima cukup menyeret berkas itu ke jendela aplikasi. Font tidak ikut dikemas; nama font yang tidak ada akan disebutkan.
+
+## Plugin OpenFX
+Pasang plugin versi **OpenFX** (sering ditulis "OFX" atau "untuk Resolve, Nuke, Vegas"), lalu buka ulang aplikasi. Folder yang dicari:
+- `C:\Program Files\Common Files\OFX\Plugins`
+- `%APPDATA%\BernkaMotion\Plugins`, tidak butuh hak admin
+- folder di variabel `OFX_PLUGIN_PATH`
+
+Efeknya ada di menu Effect dengan nama "OpenFX: ...". Statusnya ada di **Effect > Manage Plugins**. Plugin After Effects (`.aex`) tidak bisa dipakai. Pasang hanya plugin dari sumber yang Anda percaya: program terpisah melindungi aplikasi dari plugin yang rusak, bukan dari plugin yang berniat jahat.
 
 ## Ekspresi
 Klik kanan properti, pilih Tambah ekspresi. Hasil dan galat tampil langsung.

@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "bm-app"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "bm-core",
  "bm-media",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "bm-cli"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "bm-core",
  "bm-media",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "bm-core"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "glam",
  "serde",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "bm-media"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "bm-core",
  "bm-render",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "bm-ofx"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "bm-core",
  "bm-ofx-host",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "bm-ofx-host"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "bm-core",
  "bm-ofx",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "bm-render"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "bm-core",
  "bm-vision",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "bm-vision"
-version = "0.9.1"
+version = "0.12.0"
 dependencies = [
  "glam",
  "rayon",

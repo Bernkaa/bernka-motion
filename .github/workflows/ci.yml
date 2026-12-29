@@ -50,7 +50,7 @@ jobs:
       - run: cargo test --workspace --release --locked
         env:
           BERNKA_GPU: ${{ matrix.os == 'windows-2022' && '0' || '' }}
-      - run: cargo build --release --locked -p bm-app -p bm-cli
+      - run: cargo build --release --locked -p bm-app -p bm-cli -p bm-ofx-host
       - run: choco install nsis -y --no-progress
       - name: Buat installer
         shell: bash

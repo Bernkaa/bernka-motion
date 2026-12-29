@@ -10,6 +10,8 @@ bm-app (GUI egui)      bm-cli (bernka-render)
          bm-core   (model, animasi, ekspresi, operasi edit)
 ```
 
+`bm-ofx` duduk di antara aplikasi dan `bm-render`: ia mencari plugin OpenFX, mendaftarkan parameternya ke `registry.rs`, dan berbicara dengan program `bernka-ofx` (`bm-ofx-host`) yang memuat plugin.
+
 Ketergantungan hanya mengalir ke bawah. `bm-core` tidak mengenal piksel atau GUI.
 
 ## Model data
@@ -39,8 +41,14 @@ Piksel berformat RGBA f32 premultiplied. Pembauran dilakukan di ruang sRGB.
 | Bayangan dengan sinar, bukan shadow map | Tepi tepat, tidak perlu setelan resolusi | Berat bila cahayanya lebar |
 | Mesin ekspresi sendiri | Akses langsung ke proyek, batas langkah dan rekursi, tanpa mesin JS besar | Hanya subset JavaScript |
 | FFmpeg sebagai proses terpisah | Codec lengkap; kode aplikasi tetap MIT | Installer membawa `ffmpeg.exe` GPL v3 beserta lisensi dan tautan sumbernya |
+| Plugin OpenFX di proses terpisah | Plugin rusak atau macet tidak menutup aplikasi | Piksel disalin lewat pipa; plugin yang hanya berjalan di GPU tidak didukung |
 | Undo dengan snapshot `Arc` | Sederhana dan sulit salah | Memori naik untuk komposisi sangat besar |
 | Proyek berformat JSON | Bisa dibaca, di-diff, dan dibuat skrip | Lebih besar dari biner |
+
+## Plugin OpenFX
+Satu proses `bernka-ofx` memuat satu berkas plugin. Aplikasi mengirim pekerjaan (waktu, skala, nilai parameter), lalu proses itu meminta gambar yang dibutuhkannya: clip mana, pada frame berapa. Dengan begitu efek yang membaca frame lain berjalan tanpa cara khusus. Bila semua proses sedang sibuk, proses baru dibuka; aplikasi tidak pernah menunggu giliran, supaya efek bersarang tidak saling mengunci.
+
+Hasil pindai disimpan per ukuran dan tanggal berkas. Frame yang dirender saat plugin gagal tidak disimpan ke cache disk.
 
 ## Pelacakan dan seleksi
 Hasil hitungan berat disimpan di proyek sebagai `Value::Data`, sehingga render tetap murni fungsi dari proyek dan waktu, dan urungkan bekerja seperti biasa. Isinya dibungkus `Arc`, jadi snapshot tetap murah.

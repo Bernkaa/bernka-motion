@@ -1,5 +1,26 @@
 # Catatan perubahan
 
+## 0.12.0 (29 Desember 2026)
+Fokus: plugin.
+- **Plugin OpenFX**: efek dari plugin yang terpasang muncul di menu Effect dan panel Effects & Presets, dengan parameter, keyframe, ekspresi, dan layer tambahan (misalnya Merge dan Matte)
+- Plugin berjalan di program terpisah (`bernka-ofx`). Bila plugin rusak atau macet, efeknya dilewati, pesannya ditampilkan, dan aplikasi tetap terbuka
+- Effect > Manage Plugins: daftar plugin, alasan yang dilewati, pindai ulang, dan folder plugin sendiri tanpa hak admin
+- Proyek yang memakai plugin tetap bisa dibuka di komputer tanpa plugin itu; pengaturannya tidak hilang
+- `bernka-render` juga menjalankan plugin
+
+## 0.11.0
+Fokus: template dan 3D.
+- **Template sendiri** (`.bmtemplate`): simpan komposisi beserta medianya, tentukan teks dan media yang boleh diganti, bagikan sebagai satu berkas, impor dengan menyeretnya ke jendela
+- **Bentuk 3D**: bola, kubus, silinder, kerucut, torus, kapsul, bidang; dengan warna, tekstur dari layer lain, metalik, kekasaran, dan emisi
+- **Teks dan shape 3D**: Geometry Options pada layer 3D memberi ketebalan, bevel, dan warna sisi
+- Preset bawaan bertambah dari 63 menjadi 170
+- Format proyek 4; proyek lama tetap terbuka, proyek baru butuh versi 0.11 ke atas
+
+## 0.10.0
+Fokus: efek.
+- **12 efek baru**: Color Grade, Colorama, Mesh Warp, Stroke, Roughen Edges, Lightning, Shatter, Card Wipe, Remove Grain, serta efek suara EQ, Delay, dan Reverb
+- **Preset sendiri** (`.bmpreset`): Animation > Save Animation Preset, muncul di My Presets dan bisa dibagikan
+
 ## 0.9.1 (29 Desember 2026)
 Perbaikan GPU di Windows, ditemukan lewat uji pertama di DirectX 12.
 - Aplikasi tidak lagi bermasalah bila kartu grafis terputus di tengah render; pekerjaan dilanjutkan CPU
