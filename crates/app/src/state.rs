@@ -58,10 +58,12 @@ pub struct Prefs {
     pub version: String,
     /// Versi yang sedang dicoba dipasang dan berapa kali.
     pub update_try: Option<(String, u32)>,
+    /// Preset yang diberi bintang, ditulis `jenis/nama`.
+    pub stars: Vec<String>,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![] }
     }
 }
 pub fn config_dir() -> PathBuf {

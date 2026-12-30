@@ -211,7 +211,7 @@ fn streak(b: Buf, p: &Params, ana: bool) -> Buf {
     let decay = (-4.5f32 / len).exp();
     let run = |src: &Buf, sg: f32| { let mut q = src.clone(); for m in 0..pass { let st = 4f32.powi(m); q = q.gen(|x, y| { let mut s = [0f32; 4]; for j in 0..4 { let d = j as f32 * st; let w = decay.powf(d); if w > 1e-3 { s = add(s, mul(q.sample(x - cs * d * sg, y - sn * d * sg), w)) } } s }) } q };
     let (f, r) = rayon::join(|| (dir != 1).then(|| run(&q, 1.)), || (dir != 2).then(|| run(&q, -1.)));
-    let norm = k * (1. - decay) * if f.is_some() && r.is_some() { 1. } else { 2. } * 4.;
+    let norm = k * (1. - decay) * if f.is_some() && r.is_some() { 1. } else { 2. } * 1.6;
     q.map(|x, y, _| { let i = y * b.w + x; let g = |o: &Option<Buf>| o.as_ref().map_or([0.; 4], |o| o.px[i]); mul(add(g(&f), g(&r)), norm) });
     let mut o = if only { b.like() } else { b };
     let w = o.w;
@@ -538,8 +538,9 @@ fn grunge(mut b: Buf, p: &Params) -> Buf {
         let mut m = smooth(0.56 - k, 0.56 + k, v) * a;
         // Goresan: garis tipis searah yang terputus-putus oleh derau.
         for i in 0..3u32 { let t = 0.35 + i as f32 * 0.9; let (sn, cs) = t.sin_cos(); let (g, h) = (nx * cs + ny * sn, -nx * sn + ny * cs); let l = noise3(g * 15., h * 0.4, sd as f32 + i as f32, 20 + i); let br = noise3(g * 2., h * 1.1, 3., 30 + i); m += smooth(0.66, 0.8, l) * smooth(0.05, 0.4, br) * sc * 0.8 }
-        let q = noise3(nx * 24., ny * 24., sd as f32, 40);
-        m += smooth(0.62, 0.72, q) * sk * smooth(-0.2, 0.4, noise3(nx * 3., ny * 3., 1., 41));
+        let (rx, ry) = rot2(nx * 22. + w * 4., ny * 22. - w * 3., 0.63);
+        let q = noise3(rx, ry, sd as f32, 40) * 0.75 + noise3(ry * 2.3, rx * 2.3, sd as f32, 42) * 0.45;
+        m += smooth(0.6, 0.8, q) * 0.8 * sk * smooth(-0.2, 0.4, noise3(nx * 3., ny * 3., 1., 41));
         m.clamp(0., 1.)
     };
     b.map(|x, y, q| {

@@ -225,18 +225,41 @@ impl App {
             ui.label(RichText::new(if self.scanning { "Plugin sedang dicari...".into() } else { format!("Plugin {} tidak terpasang di komputer ini. Pengaturannya tetap tersimpan di proyek.", g.kind.trim_start_matches(bm_core::registry::PLUGIN)) }).color(ROSE));
             return;
         }
-        if crate::designer::designable(&g.kind) && ui.add_sized([ui.available_width(), 26.], egui::Button::new(format!("{}  Open Designer", ic::MAGIC_WAND))).clicked() { self.open_designer(l.id, g.uid) }
+        if crate::designer::designable(&g.kind) && ui.add_sized([ui.available_width(), 26.], egui::Button::new(format!("{}  {}", ic::MAGIC_WAND, crate::designer::label(&g.kind)))).clicked() { self.open_designer(l.id, g.uid) }
         self.prop_list(ui, p, c, l, g);
         ui.add_space(4.);
-        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.")) {
+        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("part.")) {
             ui.horizontal(|ui| { ui.add_space(12.); ui.vertical(|ui| self.group_box(ui, p, c, l, x)) });
         }
     }
     pub fn prop_list(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
+        self.prop_part(ui, p, c, l, g, None)
+    }
+    /// Daftar parameter; `only` membatasi ke satu bagian ("" = sebelum bagian pertama).
+    pub fn prop_part(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group, only: Option<&str>) {
+        let (mut part, mut shown, mut head, mut first) = ("", true, None, true);
         for q in g.items.iter().filter_map(|n| if let Node::Prop(q) = n { Some(q.parts()) } else { None }).flatten() {
+            if let Some(s) = bm_core::extra::section(&g.kind, &q.key) { part = s; head = Some(s) }
             if !visible_prop(l, g, q) { continue }
-            let tall = matches!(q.value, Value::Curve(_));
-            let h = if tall { 116. } else if matches!(q.value, Value::Text(_)) && q.key == "text" { 60. } else { 23. };
+            if let Some(o) = only { if o != part { continue } }
+            else {
+                if let Some(s) = head.take() {
+                    // Judul bagian bisa dilipat, seperti segitiga di Effect Controls.
+                    let id = egui::Id::new(("bagian", g.uid, s));
+                    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(first);
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.), Sense::click());
+                    if resp.hovered() { ui.painter().rect_filled(r, 3., HOVER); }
+                    ui.painter().text(r.left_center() + vec2(2., 0.), Align2::LEFT_CENTER, if open { ic::CARET_DOWN } else { ic::CARET_RIGHT }, sans(11.), MUTED);
+                    ui.painter().text(r.left_center() + vec2(18., 0.), Align2::LEFT_CENTER, s, sans(12.5), TEXT);
+                    if resp.clicked() { open = !open; ui.data_mut(|d| d.insert_temp(id, open)) }
+                    shown = open;
+                    first = false;
+                }
+                if !shown { continue }
+            }
+            let kind = prop_spec(&g.kind, &q.key).map(|s| s.kind);
+            let tall = matches!(q.value, Value::Curve(_)) || matches!(kind, Some(PKind::Wheel | PKind::Gradient));
+            let h = match kind { Some(PKind::Wheel) => 84., Some(PKind::Gradient) => 66., _ if tall => if q.key.ends_with("_curve") { 138. } else { 116. }, _ if matches!(q.value, Value::Text(_)) && q.key == "text" => 60., _ => 23. };
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
             if self.prop == Some((l.id, q.uid)) { ui.painter().rect_filled(r, 3., EMBER_DIM.gamma_multiply(0.5)); }
             self.key_controls(ui, c, l, q, Rect::from_min_size(r.min, vec2(18., 23.)));
@@ -244,7 +267,7 @@ impl App {
             ui.painter_at(Rect::from_min_size(r.min, vec2(20. + w - 4., h))).text(r.min + vec2(20., 11.5), Align2::LEFT_CENTER, label(g, q), sans(12.), if q.expr.is_some() { EMBER } else if q.animated() { MINT } else { TEXT });
             if resp.clicked() { self.prop = Some((l.id, q.uid)) }
             resp.context_menu(|ui| self.prop_menu(ui, l, q));
-            let mut u = ui.new_child(egui::UiBuilder::new().id_salt(("pl", q.uid)).max_rect(Rect::from_min_max(egui::pos2(r.left() + 20. + w, r.top() + 1.), r.max)).layout(if tall || h > 30. { egui::Layout::top_down(egui::Align::LEFT) } else { egui::Layout::left_to_right(egui::Align::Center) }));
+            let mut u = ui.new_child(egui::UiBuilder::new().id_salt(("pl", q.uid)).max_rect(Rect::from_min_max(egui::pos2(r.left() + 20. + w, r.top() + 1.), r.max)).layout(if tall && kind != Some(PKind::Wheel) || h > 30. && !tall { egui::Layout::top_down(egui::Align::LEFT) } else { egui::Layout::left_to_right(egui::Align::Center) }));
             if q.key == "text" && matches!(q.value, Value::Text(_)) {
                 self.text_box(&mut u, l, q);
             } else {
@@ -303,6 +326,9 @@ impl App {
         ui.label(RichText::new(if self.sel.len() > 1 { format!("{} Layers Selected", self.sel.len()) } else { l.name.clone() }).strong());
         self.align(ui);
         for k in ["text", "source", "mesh", "camera", "light"] {
+            if k == "mesh" {
+                if let Some(g) = l.root.child(k) { ui.add_space(6.); if ui.add_sized([ui.available_width(), 28.], egui::Button::new(format!("{}  Scene Setup", ic::CUBE))).on_hover_text("Susun banyak objek, grup, dan bahan").clicked() { self.open_designer(l.id, g.uid) } }
+            }
             if let Some(g) = l.root.child(k) { self.section(ui, &p, c, l, g) }
         }
         self.section(ui, &p, c, l, l.transform());

@@ -48,8 +48,11 @@ pub fn load(g: &mut Group, i: usize, size: [f64; 2]) -> Result<(), String> {
     let mut q = parse(e.0, e.3, size)?;
     let own = e.3.split('|').next().unwrap_or("");
     let named: Vec<&str> = own.split_whitespace().filter_map(|a| a.split_once('=')).map(|a| a.0).collect();
+    // Preset bahan hanya menyentuh bahannya; letak dan ukuran objek tetap.
+    let part = e.0.starts_with("obj.");
     for n in &mut g.items {
         if let Node::Prop(p) = n {
+            if part && !named.contains(&p.key.as_str()) { continue }
             if keep(&p.key) && !named.contains(&p.key.as_str()) { continue }
             if let Some(q) = q.prop(&p.key) { p.value = q.value.clone(); p.keys.clear(); p.expr = None }
         }
@@ -64,10 +67,12 @@ mod tests {
     #[test]
     fn every_entry_loads() {
         let mut seen = std::collections::HashSet::new();
+        let mut bad = vec![];
         for (i, e) in GALLERY.iter().enumerate() {
             let mut g = new_group(e.0, [1920., 1080.]);
-            load(&mut g, i, [1920., 1080.]).unwrap_or_else(|x| panic!("{} / {}: {x}", e.0, e.2));
+            if let Err(x) = load(&mut g, i, [1920., 1080.]) { bad.push(format!("{}: {x}", e.2)) }
             assert!(seen.insert((e.0, e.2)), "ganda: {} {}", e.0, e.2);
         }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }

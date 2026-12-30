@@ -282,9 +282,11 @@ impl<'r> Renderer<'r> {
     }
     fn environ(&self, c: &Comp, l: &Layer, t: f64, s: f32) -> Option<mesh::Env> {
         let p = self.fx3d(c, l, "fx.environ", t).last()?;
-        let x = c.layer(p.n("layer") as u64).filter(|x| x.id != l.id)?;
+        let (rot, k, blur) = (p.f("rotate") / 360., p.f("intensity") / 100., p.f("blur") / 100.);
+        let map = p.n("map") as usize;
+        let Some(x) = c.layer(p.n("layer") as u64).filter(|x| x.id != l.id && map == 0) else { return Some(mesh::Env::preset(map, rot, k, blur)) };
         let b = self.layer_content(c, x, t, s.clamp(0.25, 1.), 1, None)?;
-        Some(mesh::Env::new(&b, p.f("rotate") / 360., p.f("intensity") / 100., p.f("blur") / 100.))
+        Some(mesh::Env::new(&b, rot, k, blur))
     }
     /// Pose model setelah 3D Deform dan 3D Replicator.
     fn posed(&self, c: &Comp, l: &Layer, m: &Arc<Model>, t: f64) -> Arc<Posed> {

@@ -467,6 +467,39 @@ impl Model {
         Surf { base: c.truncate(), alpha, metal, rough: rough.clamp(0.04, 1.), ao: tx(3).map_or(1., |q| q.x), emit, n, unlit: m.unlit }
     }
 }
+/// Panorama buatan: `u` keliling, `v` dari atas ke bawah.
+fn scenery(kind: usize, u: f32, v: f32) -> [f32; 3] {
+    let st = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t);
+    // Jarak melingkar supaya sambungan kiri dan kanan tidak terlihat.
+    let du = |c: f32| { let d = (u - c).abs(); d.min(1. - d) };
+    let panel = |c: f32, w: f32, t: f32, b: f32| (1. - st(w * 0.8, w, du(c))) * st(t - 0.015, t, v) * (1. - st(b, b + 0.015, v));
+    let disc = |c: f32, y: f32, r: f32| { let k = (std::f32::consts::PI * (v - 0.5)).cos(); 1. - st(r * 0.7, r, ((du(c) * 2. * k).powi(2) + (v - y).powi(2)).sqrt()) };
+    match kind {
+        2 => {
+            let c = if v < 0.5 { mix([0.16, 0.36, 0.85], [0.78, 0.88, 1.], st(0., 0.5, v).powf(1.4)) } else { mix([0.5, 0.48, 0.42], [0.2, 0.18, 0.15], st(0.5, 0.75, v)) };
+            let s = disc(0.62, 0.24, 0.03) * 30. + disc(0.62, 0.24, 0.3) * 0.7;
+            [c[0] + s, c[1] + s * 0.95, c[2] + s * 0.85]
+        }
+        3 => {
+            let c = if v < 0.5 { mix([0.05, 0.07, 0.24], [1.3, 0.5, 0.18], st(0.08, 0.5, v).powi(2)) } else { mix([0.18, 0.09, 0.07], [0.03, 0.025, 0.03], st(0.5, 0.62, v)) };
+            let s = if v < 0.5 { disc(0.58, 0.46, 0.028) * 18. + disc(0.58, 0.46, 0.35) * 1.1 } else { 0. };
+            [c[0] + s, c[1] + s * 0.55, c[2] + s * 0.22]
+        }
+        4 => {
+            let mut c = mix([0.02, 0.025, 0.05], [0.07, 0.05, 0.12], st(0.1, 0.55, v));
+            for (p, w, t, b, k) in [(0.12, 0.035, 0.2, 0.62, [4., 0.4, 2.4]), (0.4, 0.05, 0.3, 0.4, [0.3, 2.4, 4.5]), (0.66, 0.02, 0.15, 0.7, [0.5, 1.2, 5.]), (0.86, 0.06, 0.42, 0.5, [5., 2., 0.4])] { let a = panel(p, w, t, b); for i in 0..3 { c[i] += k[i] * a } }
+            c
+        }
+        // Studio: ruang abu gelap, kotak lampu besar di kiri atas, strip di kanan, dan lampu atap.
+        _ => {
+            let mut c = if v < 0.52 { mix([0.15, 0.155, 0.17], [0.08, 0.08, 0.09], st(0., 0.52, v)) } else { mix([0.22, 0.22, 0.23], [0.08, 0.08, 0.08], st(0.52, 0.8, v)) };
+            let a = panel(0.38, 0.075, 0.16, 0.42) * 3.8 + panel(0.7, 0.022, 0.12, 0.6) * 3.4 + (1. - st(0.05, 0.1, v)) * 1.4 + panel(0.05, 0.12, 0.25, 0.45) * 0.6;
+            for (i, k) in [1., 0.98, 0.95].iter().enumerate() { c[i] += a * k }
+            c
+        }
+    }
+}
 /// Panorama 360 derajat (equirectangular) sebagai sumber pantulan.
 pub struct Env {
     /// Rantai resolusi dalam warna linear; indeks 0 paling tajam.
@@ -482,6 +515,15 @@ impl Env {
     pub fn new(b: &crate::Buf, rot: f32, k: f32, blur: f32) -> Env {
         let mut q = b.gen_size(512, 256);
         q.map(|x, y, _| { let c = b.sample_clamp((x as f32 + 0.5) * b.w as f32 / 512., (y as f32 + 0.5) * b.h as f32 / 256.); [lin(c[0]), lin(c[1]), lin(c[2]), 1.] });
+        Env::raw(q, rot, k, blur)
+    }
+    /// Studio, langit siang, senja, atau kota malam buatan sendiri; nilainya boleh di atas 1 seperti HDR.
+    pub fn preset(kind: usize, rot: f32, k: f32, blur: f32) -> Env {
+        let mut q = crate::Buf::new(512, 256, 1.);
+        q.map(|x, y, _| { let c = scenery(kind, (x as f32 + 0.5) / 512., (y as f32 + 0.5) / 256.); [c[0], c[1], c[2], 1.] });
+        Env::raw(q, rot, k, blur)
+    }
+    fn raw(q: crate::Buf, rot: f32, k: f32, blur: f32) -> Env {
         let mut mips = vec![q];
         // Tiap tingkat dikaburkan melingkar secara mendatar supaya sambungan tidak terlihat.
         while mips[mips.len() - 1].w > 8 {

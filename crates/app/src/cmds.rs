@@ -61,6 +61,7 @@ cmds! {
     NewNull, "Layer>New", "Null Object", k(CS, Key::Y);
     NewShape, "Layer>New", "Shape Layer", None;
     NewAdjust, "Layer>New", "Adjustment Layer", k(CA, Key::Y);
+    NewScene, "Layer>New 3D Shape", "3D Scene...", None;
     New3dText, "Layer>New 3D Shape", "3D Text", None;
     NewSphere, "Layer>New 3D Shape", "Sphere", None;
     NewCube, "Layer>New 3D Shape", "Cube", None;
@@ -503,6 +504,26 @@ impl App {
                 if !matches!(c, NewSphere | NewPlane) { l.tr_mut("rotation_x").value = Value::Num(-20.); l.tr_mut("rotation_y").value = Value::Num(30.) }
                 self.add_layer(l);
                 self.right = RightTab::Props;
+            }
+            NewScene => {
+                let mut l = Layer::new("3D Scene", LayerKind::Mesh, dur, size);
+                let e = (size[0].min(size[1]) * 0.35).round();
+                let mut id = 0;
+                if let Some(g) = l.root.child_mut("mesh") {
+                    id = g.uid;
+                    if let Some(p) = g.prop_mut("size") { p.value = Value::V3([e; 3]) }
+                    let mut o = new_group("obj.model", size);
+                    o.name = "Cube".into();
+                    if let Some(p) = o.prop_mut("shape") { p.value = Value::Num(1.) }
+                    g.items.push(Node::Group(o));
+                }
+                if let Some(g) = l.root.child_mut("effects") { g.items.push(Node::Group(crate::designer::studio_env())) }
+                l.tr_mut("anchor").value = Value::V3([e / 2., e / 2., 0.]);
+                l.tr_mut("rotation_x").value = Value::Num(18.);
+                l.tr_mut("rotation_y").value = Value::Num(28.);
+                let u = l.id;
+                self.add_layer(l);
+                self.open_designer(u, id);
             }
             SyncAudio => self.sync_audio(),
             NewNull => { let mut l = Layer::new("Null", LayerKind::Null, dur, size); l.tr_mut("anchor").value = Value::V3([50., 50., 0.]); self.add_layer(l); }
