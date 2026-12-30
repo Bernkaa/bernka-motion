@@ -161,7 +161,7 @@ const SG_TR: &[PSpec] = &[
 
 /// Parameter satu sistem partikel; sistem tambahan memakai daftar yang sama.
 const EMIT: &[PSpec] = &[
-    ch("emitter", "Emitter Type", 0, &["Point", "Box", "Sphere", "Ring", "Layer", "Lights", "Masks", "Layer Grid", "3D Model Surface"]), ly("layer", "Emitter Layer"), pt("pos", "Position", 0.5, 0.5), n("z", "Position Z", 0., -20000., 20000.), p3("area", "Emitter Size", 400., 400., 400.), n("rate", "Particles per Second", 400., 0., 20000.), n("warm", "Pre Run (sec)", 0., 0., 60.), ch("dir", "Direction", 1, &["Uniform", "Directional", "Outwards"]), an("yaw", "Direction X", 0.), an("pitch", "Direction Z", 0.), n("spread", "Spread Angle", 60., 0., 360.), n("speed", "Velocity", 520., 0., 20000.), pc("speed_r", "Velocity Random", 40., 0., 100.), pc("inherit", "Velocity from Motion", 0., -200., 200.),
+    ch("behave", "Emitter Behavior", 0, &["Continuous", "Explode"]),    ch("emitter", "Emitter Type", 0, &["Point", "Box", "Sphere", "Ring", "Layer", "Lights", "Masks", "Layer Grid", "3D Model Surface"]), ly("layer", "Emitter Layer"), pt("pos", "Position", 0.5, 0.5), n("z", "Position Z", 0., -20000., 20000.), p3("area", "Emitter Size", 400., 400., 400.), n("rate", "Particles per Second", 400., 0., 20000.), n("warm", "Pre Run (sec)", 0., 0., 60.), ch("dir", "Direction", 1, &["Uniform", "Directional", "Outwards", "Bi-Directional", "Disc", "Inwards"]), an("yaw", "Direction X", 0.), an("pitch", "Direction Z", 0.), n("spread", "Spread Angle", 60., 0., 360.), n("speed", "Velocity", 520., 0., 20000.), pc("speed_r", "Velocity Random", 40., 0., 100.), pc("inherit", "Velocity from Motion", 0., -200., 200.),
     n("life", "Life (sec)", 2.5, 0.03, 60.), pc("life_r", "Life Random", 30., 0., 100.), ch("shape", "Particle Type", 0, &["Glow Sphere", "Sphere", "Square", "Star", "Streaklet", "Cloudlet", "Sprite Layer"]), ly("sprite", "Sprite Layer"), ck("tint", "Tint Sprite", false), n("size", "Size", 14., 0.1, 2000.), pc("size_r", "Size Random", 60., 0., 100.), pc("opacity", "Opacity", 100., 0., 100.), n("spin", "Rotation Speed", 0., -3600., 3600.), ch("color_mode", "Set Color", 0, &["Over Life", "Random", "From Emitter", "By Speed", "Gradient Over Life", "Random from Gradient"]), co("c1", "Birth Color", 1., 0.93, 0.7), co("c2", "Middle Color", 1., 0.5, 0.2), co("c3", "Death Color", 0.7, 0.1, 0.35),
     ch("size_life", "Size over Life", 0, &["Constant", "Shrink", "Grow", "Bell", "Pop In and Out", "Fast Shrink", "Curve"]), cv("size_curve", "Size Curve"), ch("op_life", "Opacity over Life", 4, &["Constant", "Fade Out", "Fade In", "Bell", "Fade In and Out", "Fast Fade", "Curve"]), cv("op_curve", "Opacity Curve"), gr("grad", "Color Gradient", "0:fff4c8 0.35:ff9a3c 0.7:e0304a 1:3a1a6a"),
     n("gravity", "Gravity", 200., -10000., 10000.), n("drag", "Air Resistance", 0.4, 0., 20.), p3("wind", "Wind", 0., 0., 0.), ch("turb_type", "Turbulence Type", 0, &["Random Push", "Fluid Swirl"]), n("turb", "Turbulence", 140., 0., 10000.), n("turb_size", "Turbulence Scale", 260., 1., 10000.), n("turb_speed", "Turbulence Evolution", 0.4, 0., 20.), ck("floor", "Bounce on Floor", false), n("floor_y", "Floor Position", 900., -10000., 10000.), pc("bounce", "Bounciness", 50., 0., 100.),
@@ -580,7 +580,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.contour", "Contour Lines", STY, &[n("count", "Levels", 10., 1., 100.), n("width", "Line Width", 1.5, 0.2, 50.), n("smooth", "Smoothing", 4., 0., 100.), an("phase", "Phase", 0.), ch("mode", "Style", 0, &["Lines on Color", "Lines over Original", "Original Color Lines"]), co("color", "Line Color", 0.4, 0.95, 0.8), co("back", "Background Color", 0.04, 0.05, 0.09)]),
     g("fx.blockglitch", "Block Glitch", STY, &[pc("amount", "Amount", 50., 0., 100.), n("w", "Block Width", 120., 4., 2000.), n("h", "Block Height", 28., 2., 2000.), n("offset", "Displacement", 90., 0., 2000.), pc("smear", "Smear", 35., 0., 100.), n("split", "RGB Split", 14., 0., 300.), n("speed", "Changes per Second", 12., 0., 60.), n("seed", "Random Seed", 0., 0., 1000.)]),
     g("fx.twitch", "Twitch", STY, &[
-        pc("amount", "Amount", 100., 0., 200.), n("speed", "Twitches per Second", 6., 0.1, 60.), pc("chance", "Probability", 70., 0., 100.), ch("trigger", "Trigger", 0, &["Speed", "Composition Markers", "Manual Keyframes"]), pc("pulse", "Twitch Now", 0., 0., 400.),
+        pc("amount", "Amount", 100., 0., 200.), n("speed", "Twitches per Second", 6., 0.1, 60.), pc("chance", "Probability", 70., 0., 100.), ch("trigger", "Trigger", 0, &["Speed", "Composition Markers", "Manual"]), pc("pulse", "Twitch Now", 0., 0., 400.),
         n("attack", "Ease In", 0., 0., 1.), n("decay", "Ease Out", 0.8, 0.05, 1.), ch("border", "Border", 0, &["Transparent", "Repeat Edges", "Mirror Edges", "Wrap Around"]), n("seed", "Random Seed", 0., 0., 1000.),
         ck("on_blur", "Blur", true), ck("on_color", "Color", true), ck("on_light", "Light", true), ck("on_scale", "Scale", true), ck("on_slide", "Slide", true), ck("on_time", "Time", true),
         pc("speed_blur", "Blur Speed", 100., 1., 1000.), n("blur", "Blur Amount", 12., 0., 300.), ch("blur_dir", "Blur Direction", 0, &["Horizontal", "Vertical", "Both"]), ch("blur_mode", "Transfer Mode", 0, &["Normal", "Add", "Screen", "Lighten"]), pc("blur_op", "Blur Opacity", 100., 0., 100.), n("seed_blur", "Blur Seed", 0., 0., 1000.),
@@ -848,6 +848,13 @@ pub fn effects() -> impl Iterator<Item = &'static GSpec> {
 /// Kata lain yang biasa dipakai orang untuk mencari efek ini.
 pub fn aliases(kind: &str) -> &'static str {
     match kind {
+        "fx.symbols" => "ascii huruf teks simbol karakter matrix",
+        "fx.holo" => "hologram holomatrix fiksi ilmiah sci-fi proyeksi",
+        "fx.hud" => "antarmuka progress bar loading radar bidikan progresso sci-fi",
+        "fx.lightwrap" => "supercomp rembesan cahaya tepi composite menyatu",
+        "fx.clone" => "spot clone tracker hapus noda tambal stempel stamp",
+        "fx.unmult" => "hitam tembus hilangkan hitam alpha remove black",
+        "fx.muzzle" => "tembakan pistol senjata api kilat",
         "fx.input" => "log slog s-log vlog clog hlg aces film kamera color space konversi",
         "fx.swarm" => "flock boids kawanan burung ikan trapcode tao",
         "fx.reflect3d" => "pantulan cermin raytrace reflection element 3d",

@@ -4,6 +4,7 @@ pub mod beat;
 pub mod blend;
 pub mod buf;
 mod fx8;
+mod fx9;
 pub use fx3::twitches;
 pub mod formula;
 pub mod fx;

@@ -82,7 +82,7 @@ pub fn load(path: &Path) -> Result<Model, String> {
             tex: [p.base_color_texture().map(|t| ti(t.texture())), p.metallic_roughness_texture().map(|t| ti(t.texture())), x.normal_texture().map(|t| ti(t.texture())), x.occlusion_texture().map(|t| ti(t.texture())), x.emissive_texture().map(|t| ti(t.texture()))],
             normal_scale: x.normal_texture().map_or(1., |t| t.scale()),
             alpha: match x.alpha_mode() { ::gltf::material::AlphaMode::Opaque => 0, ::gltf::material::AlphaMode::Mask => 1, ::gltf::material::AlphaMode::Blend => 2 },
-            cutoff: x.alpha_cutoff().unwrap_or(0.5), two_sided: x.double_sided(), unlit: false,
+            cutoff: x.alpha_cutoff().unwrap_or(0.5), two_sided: x.double_sided(), unlit: false, ..Default::default()
         });
     }
     let plain = m.mats.len();

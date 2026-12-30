@@ -71,6 +71,8 @@ pub fn material(p: &Params) -> Mat {
     let a = (p.f("opacity") / 100.).clamp(0., 1.);
     let mut m = Mat { color: color(p.c("color"), a), metal: p.f("metal") / 100., rough: p.f("rough") / 100., alpha: if a < 0.999 { 2 } else { 0 }, ..Default::default() };
     m.emissive = (color(p.c("emit"), 1.) * (p.f("glow") / 100.)).truncate();
+    if let Some(k) = p.group.prop("sss").map(|_| p.f("sss") / 100.).filter(|k| *k > 0.) { m.sss = color(p.c("sss_color"), 1.).truncate() * k }
+    if p.group.prop("wire").is_some() { m.wire = p.f("wire"); if m.wire > 0. { m.alpha = 1 } }
     m
 }
 /// Peta ketinggian (terang gambar) menjadi peta normal.

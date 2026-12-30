@@ -227,7 +227,7 @@ fn push(a: &Buf, b: &Buf, fl: &(Flow, Flow), k: [f32; 2], u: f32, back: &Buf, le
     }
     let mut o = back.clone();
     let w = o.w;
-    o.map(|x, y, q| { let d = acc[y * w + x]; if d[4] < 1e-4 { return q } mix(q, [d[0] / d[4], d[1] / d[4], d[2] / d[4], d[3] / d[4]], smooth(0.05, 0.45, d[4])) });
+    o.map(|x, y, q| { let d = acc[y * w + x]; if d[4] < 1e-4 { return q } mix(q, [d[0] / d[4], d[1] / d[4], d[2] / d[4], d[3] / d[4]], if lead > 0. { smooth(0.002, 0.02, d[4]) } else { smooth(0.05, 0.45, d[4]) }) });
     o
 }
 /// Gambar pada waktu `u` (0..1) di antara `a` dan `b`.

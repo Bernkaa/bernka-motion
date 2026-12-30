@@ -239,6 +239,8 @@ impl Media for MediaStore {
             self.fail(&f.path, e.clone());
         }
         let a = r.ok().map(Arc::new);
+        // Urutan model yang panjang tidak boleh menghabiskan memori.
+        if m.len() >= 160 { m.clear() }
         m.insert(f.path.clone(), a.clone());
         a
     }

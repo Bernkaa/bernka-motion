@@ -8,7 +8,7 @@ Daftar ini sama dengan **Effect > Manage Plugins > Included**. Semua efek dituli
 
 Look sinematik siap pakai, rantai alat kamera sampai film, dan scope.
 
-Effect Stack, Film Look, 4-Way Color, Color Grade, Blockbuster Grade, Film Curve, Selective Color, Photo Filter, Vintage Color Process, Bleach Bypass, Halation, Optical Diffusion, Haze, Anamorphic Streak, Edge Softness, Tilt-Shift, Graduated Filter, Spot Exposure, Shadow/Highlight, Shutter Streak, Telecine Net, Duotone, Skin Retouch, Apply Color LUT.
+Effect Stack, Input Transform, Film Look, 4-Way Color, Color Grade, Blockbuster Grade, Film Curve, Selective Color, Photo Filter, Vintage Color Process, Bleach Bypass, Halation, Optical Diffusion, Haze, Anamorphic Streak, Edge Softness, Tilt-Shift, Graduated Filter, Spot Exposure, Shadow/Highlight, Shutter Streak, Telecine Net, Duotone, Skin Retouch, Apply Color LUT.
 
 ### Twitch (seperti Twitch)
 
@@ -20,7 +20,7 @@ Twitch, Strobe Light, Flashbulbs, Camera Shake.
 
 Partikel 3D berlapis, grid, permukaan, garis 3D, sinar, dan cahaya volumetrik.
 
-Particle Studio, Particle Grid, 3D Surface, 3D Stroke, Star Glow, Edge Rays, Volumetric Lights, Sky Dome, Node Network, Wave Lines, Sparkles, Audio Spectrum.
+Particle Studio, Swarm, Particle Grid, 3D Surface, 3D Stroke, Star Glow, Edge Rays, Volumetric Lights, Sky Dome, Node Network, Wave Lines, Sparkles, Audio Spectrum.
 
 ### Flare Designer (seperti Optical Flares)
 
@@ -32,7 +32,7 @@ Flare Studio, Lens Flare, Light Leak, Bokeh Lights, Spotlight Beam.
 
 Banyak objek, teks tebal, bahan, penggandaan, dan pantulan di layer 3D.
 
-3D Replicator, 3D Deform, 3D Environment, 3D Ambient Occlusion, 3D Part Transform.
+3D Replicator, 3D Deform, 3D Environment, 3D Reflections, 3D Ambient Occlusion, 3D Part Transform.
 
 ### Motion Retime (seperti Twixtor)
 
@@ -44,13 +44,13 @@ Motion Retime, Vector Motion Blur, Echo, Posterize Time, Time Displacement, Seam
 
 Cahaya, glow, gaya gambar, distorsi, dan transisi bergaya film.
 
-Deep Glow, Glow, Spectral Glow, Dark Glow, Light Rays, Caustics, Aurora, Cloud Sky, Star Field, Fire, Plasma Stripes, Sketch, Etching, Oil Paint, Cartoon, Zebra Bands, Solarize, Prism Lens, Spectral Warp, Kaleidoscope, Infinite Zoom, Rain on Lens, Heat Haze, Pixel Mosh, Compression Damage, Band Pass, Grunge, Effect Dissolve, Light Transition, Camera Lens Blur, Depth of Field, Luminance Color.
+Deep Glow, Glow, Spectral Glow, Dark Glow, Light Rays, Caustics, Aurora, Cloud Sky, Star Field, Fire, Plasma Stripes, Sketch, Etching, Oil Paint, Cartoon, Zebra Bands, Solarize, Symbol Mosaic, Hologram, HUD Elements, Muzzle Flash, Prism Lens, Spectral Warp, Kaleidoscope, Infinite Zoom, Rain on Lens, Heat Haze, Pixel Mosh, Compression Damage, Band Pass, Grunge, Effect Dissolve, Light Transition, Camera Lens Blur, Depth of Field, Luminance Color.
 
 ### Complete Toolkit (seperti Continuum (BCC))
 
 Perbaikan gambar, film, glitch, perspektif, dan transisi untuk pekerjaan sehari-hari.
 
-Film Damage, Tape Look, Scanlines / CRT, Glitch, Block Glitch, Chromatic Aberration, Stone Mosaic, Glass Relief, Magnifier, Parallax Strips, Page Turn, Sphere Wrap, Basic 3D, Floor Reflection, Cylinder Wrap, Pattern Wipe, Motion Transition, Card Wipe, Shatter, Advanced Lightning, Snow & Rain, Particle World, Remove Grain, Flicker Removal, Color Match, Clarity & Dehaze, Smart Blur, Soft Shadow, Long Shadow, Outline, Bevel Alpha, Beam.
+Film Damage, Clone Patch, Light Wrap, Unmultiply Black, Tape Look, Scanlines / CRT, Glitch, Block Glitch, Chromatic Aberration, Stone Mosaic, Glass Relief, Magnifier, Parallax Strips, Page Turn, Sphere Wrap, Basic 3D, Floor Reflection, Cylinder Wrap, Pattern Wipe, Motion Transition, Card Wipe, Shatter, Advanced Lightning, Snow & Rain, Particle World, Remove Grain, Flicker Removal, Color Match, Clarity & Dehaze, Smart Blur, Soft Shadow, Long Shadow, Outline, Bevel Alpha, Beam.
 
 ## Paket lainnya
 
@@ -58,7 +58,7 @@ Film Damage, Tape Look, Scanlines / CRT, Glitch, Block Glitch, Chromatic Aberrat
 
 Green screen, seleksi objek, dan perapian tepi.
 
-Green Screen Pro, Chroma Key, Luma Key, Color Range, Advanced Spill Suppressor, Simple Choker, Roto Brush & Refine Edge, Set Matte.
+Green Screen Pro, Chroma Key, Luma Key, Color Range, Advanced Spill Suppressor, Simple Choker, Light Wrap, Unmultiply Black, Roto Brush & Refine Edge, Set Matte.
 
 ### Tracking & Warp (seperti Mocha, Puppet)
 

@@ -18,8 +18,9 @@
 | 0.14 | 46 efek baru termasuk partikel 3D, flare, retime, dan replikator 3D; penyelaras suara | Selesai |
 | 0.15 | Flare Designer, Effect Stack, OBJ/STL, ambient occlusion, retime dengan matte, benda 3D dan partikel di GPU | Selesai; kecepatan di kartu grafis sungguhan belum diukur |
 | 0.16 | Perancang look, flare, partikel, dan adegan 3D; 59 efek baru; 356 preset bergambar; retime berpemandu | Selesai; efek baru masih dihitung CPU |
-| **0.17** | Manage Plugins baru: paket bawaan, plugin buatan pengguna, Pixel Formula | Selesai |
-| 0.18 | Efek 0.16 di GPU, Roto Brush berbasis model AI, manajemen warna | |
+| 0.17 | Manage Plugins baru: paket bawaan, plugin buatan pengguna, Pixel Formula | Selesai |
+| **0.18** | Menutup selisih plugin acuan: input log, mask per efek, partikel, pantulan 3D, retime, 10 efek baru, 19 efek lagi di GPU | Selesai |
+| 0.19 | Sisa efek di GPU, Roto Brush berbasis model AI, manajemen warna | |
 | 1.0 | Stabil: manajemen warna, format proyek dibekukan | Tidak ada bug kehilangan data yang terbuka |
 
 Urutan bisa berubah menurut masukan pengguna.

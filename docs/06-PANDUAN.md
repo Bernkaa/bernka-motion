@@ -114,7 +114,17 @@ Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk me
 - Bila tepi objek yang bergerak cepat tampak menyeret latar, isi **Foreground Matte Layer** di Motion Retime dengan layer berisi bentuk objeknya, misalnya salinan klip yang sudah diberi Roto Brush.
 - Bila benda melompat terlalu jauh antarframe, set **Display** ke Source, naikkan **Tracking Points Used**, lalu beri keyframe pada Point 1 supaya mengikuti benda itu di gambar asli. Kembalikan Display ke Retimed Output. **Motion Vectors** dan **Confidence** memperlihatkan bagian yang masih meragukan.
 - **3D Replicator** pada 3D Shape, model, atau teks 3D. Animasikan **Reveal** dari 0 ke 100 supaya salinan muncul bergantian.
+- **Twitch: Convert to Keyframes** di Effect Controls mengubah hentakan otomatis menjadi keyframe pada **Twitch Now**. Geser, hapus, atau ubah nilainya di timeline.
+- **Partikel dari model 3D**: Emitter Type **3D Model Surface**, lalu pilih layer 3D-nya. **Emitter Behavior: Explode** melepas semua partikel sekaligus. **Turbulence Type: Fluid Swirl** membuat aliran seperti asap, dan **Self Shadow** memberi kedalaman.
+- **Vektor gerak dari luar**: pilih layernya di **Motion Vector Layer** pada Motion Retime, lalu isi **Vector Displacement** dengan jarak terjauh dalam piksel. Merah berarti ke kanan, abu-abu berarti diam.
 - **Twitch** dengan Trigger **Composition Markers** menghentak tepat di marker, misalnya setelah **Ctrl+Alt+B**.
+
+## Membatasi efek dan menyatukan gambar
+- **Mask, matte, atau opasitas pada satu efek**: klik kanan nama efek, lalu **Compositing Options**. Setel mode mask ke **None** bila mask itu hanya untuk efeknya.
+- **Footage log kamera** (S-Log3, LogC, V-Log, C-Log3): pasang **Input Transform** di paling atas dan pilih kameranya.
+- **Light Wrap**: isi **Background Layer** dengan layer latar supaya cahayanya merembes ke tepi objek.
+- **Clone Patch** menutup noda dengan bagian gambar lain. Beri keyframe pada Source Point dan Target Point bila gambarnya bergerak.
+- **Pantulan antarobjek 3D**: centang **Reflections** di Scene Setup.
 
 ## Merancang look, flare, partikel, dan adegan 3D
 Tombol di bagian atas efek pada Effect Controls membuka jendela perancang. Kiri berisi preset, tengah pratinjau, kanan pengaturan. **OK** menyimpan, **Cancel** mengembalikan semuanya. Klik bintang pada preset untuk menyimpannya di Favorites.

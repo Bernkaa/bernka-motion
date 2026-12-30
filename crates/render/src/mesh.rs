@@ -52,10 +52,14 @@ pub struct Mat {
     pub cutoff: f32,
     pub two_sided: bool,
     pub unlit: bool,
+    /// Cahaya yang menembus bahan; nol = padat.
+    pub sss: Vec3,
+    /// Lebar garis kawat dalam satuan model; nol = permukaan penuh.
+    pub wire: f32,
 }
 impl Default for Mat {
     fn default() -> Self {
-        Mat { color: Vec4::ONE, metal: 0., rough: 0.8, emissive: Vec3::ZERO, tex: [None; 5], normal_scale: 1., alpha: 0, cutoff: 0.5, two_sided: true, unlit: false }
+        Mat { color: Vec4::ONE, metal: 0., rough: 0.8, emissive: Vec3::ZERO, tex: [None; 5], normal_scale: 1., alpha: 0, cutoff: 0.5, two_sided: true, unlit: false, sss: Vec3::ZERO, wire: 0. }
     }
 }
 pub struct Prim {
@@ -467,6 +471,7 @@ pub struct Surf {
     pub emit: Vec3,
     pub n: Vec3,
     pub unlit: bool,
+    pub sss: Vec3,
 }
 impl Model {
     /// Baca bahan di titik barisentris `b` pada segitiga; `nrm` mengubah normal ke ruang dunia.
@@ -474,6 +479,12 @@ impl Model {
         let m = &self.mats[t.mat as usize];
         let uv = t.uv[0] * b.x + t.uv[1] * b.y + t.uv[2] * b.z;
         let tx = |i: usize| m.tex[i].and_then(|i| self.texs.get(i)).map(|x| x.at(uv, texels(x)));
+        if m.wire > 0. {
+            // Jarak ke sisi segitiga terdekat; di luar garis kawat bahannya kosong.
+            let a = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).length();
+            let d = [(b.x, t.p[2] - t.p[1]), (b.y, t.p[0] - t.p[2]), (b.z, t.p[1] - t.p[0])].iter().map(|(b, e)| b * a / e.length().max(1e-9)).fold(f32::MAX, f32::min);
+            if d > m.wire * 0.5 { return Surf { base: Vec3::ZERO, alpha: 0., metal: 0., rough: 1., ao: 1., emit: Vec3::ZERO, n: Vec3::Y, unlit: true, sss: Vec3::ZERO } }
+        }
         let mut c = m.color;
         if let Some(q) = tx(0) { c *= Vec4::new(lin(q.x), lin(q.y), lin(q.z), q.w) }
         let (mut metal, mut rough) = (m.metal, m.rough);
@@ -498,7 +509,7 @@ impl Model {
         let mut emit = m.emissive;
         if let Some(q) = tx(4) { emit *= Vec3::new(lin(q.x), lin(q.y), lin(q.z)) }
         let alpha = match m.alpha { 0 => 1., 1 => if c.w >= m.cutoff { 1. } else { 0. }, _ => c.w };
-        Surf { base: c.truncate(), alpha, metal, rough: rough.clamp(0.04, 1.), ao: tx(3).map_or(1., |q| q.x), emit, n, unlit: m.unlit }
+        Surf { base: c.truncate(), alpha, metal, rough: rough.clamp(0.04, 1.), ao: tx(3).map_or(1., |q| q.x), emit, n, unlit: m.unlit, sss: m.sss }
     }
 }
 /// Panorama buatan: `u` keliling, `v` dari atas ke bawah.
@@ -610,8 +621,10 @@ pub fn mirror(s: &Surf, v: Vec3, e: Option<&Env>) -> (Vec3, Vec3, Vec3) {
 /// Cahaya langsung dari arah `l`; hasil belum dikali warna cahaya.
 pub fn direct(s: &Surf, v: Vec3, l: Vec3) -> Vec3 {
     let nl = s.n.dot(l);
+    // Tembus cahaya: terang melewati batas bayangan, dan tepi menyala bila cahayanya dari belakang.
+    let deep = if s.sss == Vec3::ZERO { s.sss } else { s.sss * s.base * (((nl + 0.6) / 1.6).max(0.).powi(2) * 0.5 + v.dot(-(l + s.n * 0.35).normalize_or_zero()).max(0.).powi(3) * 0.9) };
     if nl <= 0. {
-        return Vec3::ZERO;
+        return deep;
     }
     let (h, nv) = ((l + v).normalize_or_zero(), s.n.dot(v).max(1e-3));
     let (nh, vh) = (s.n.dot(h).max(0.), v.dot(h).max(0.));
@@ -621,7 +634,7 @@ pub fn direct(s: &Surf, v: Vec3, l: Vec3) -> Vec3 {
     let g = 1. / ((nv * (1. - k) + k) * (nl * (1. - k) + k) * 4.);
     let f0 = Vec3::splat(0.04).lerp(s.base, s.metal);
     let f = f0 + (Vec3::ONE - f0) * (1. - vh).powi(5);
-    (s.base * (1. - s.metal) * (Vec3::ONE - f) + f * (d * g * std::f32::consts::PI).min(40.)) * nl
+    (s.base * (1. - s.metal) * (Vec3::ONE - f) + f * (d * g * std::f32::consts::PI).min(40.)) * nl + deep
 }
 
 #[cfg(test)]

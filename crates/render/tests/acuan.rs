@@ -226,3 +226,38 @@ fn reflections_show_the_neighbour_in_the_mirror() {
     assert!(red(&b) > red(&a) + 50.);
     assert!(a.px.iter().zip(&b.px).all(|(a, b)| (a[3] - b[3]).abs() < 1e-4 && b.iter().all(|v| v.is_finite())));
 }
+
+#[test]
+fn everyday_compositing_tools_do_their_job() {
+    // Unmult: hitam menjadi tembus, hasil di atas hitam tetap sama.
+    let b = see(vec![solid([0.5, 0.25, 0., 1.], vec![fx("fx.unmult", &[])]), solid([0., 0., 1., 1.], vec![])], 0.);
+    let q = at(&b, 160, 90);
+    assert!((q[0] - 0.5).abs() < 0.01 && (q[2] - 0.5).abs() < 0.01, "{q:?}");
+    // Tambal klon: noda di tujuan tertutup isi dari asal.
+    let spot = fx("fx.circle", &[("radius", n(12.)), ("center", Value::V2([220., 90.])), ("over", n(1.)), ("color", Value::Color([1., 0., 0., 1.]))]);
+    let fix = fx("fx.clone", &[("from", Value::V2([100., 90.])), ("to", Value::V2([220., 90.])), ("size", n(40.)), ("feather", n(20.)), ("match", n(0.))]);
+    let (a, b) = (see(vec![solid(GREY, vec![spot.clone()])], 0.), see(vec![solid(GREY, vec![spot, fix])], 0.));
+    assert!(at(&a, 220, 90)[0] > 0.9 && (at(&b, 220, 90)[0] - 0.4).abs() < 0.02 && (at(&b, 20, 20)[0] - 0.4).abs() < 1e-3);
+    // Light wrap: tepi objek menerima cahaya latar, tengahnya tidak.
+    let back = solid([1.; 4], vec![]);
+    let mk = |on: bool| {
+        let mut l = solid([0.1, 0.1, 0.1, 1.], if on { vec![fx("fx.lightwrap", &[("back", n(back.id as f64)), ("width", n(5.))])] } else { vec![] });
+        l.root.child_mut("masks").unwrap().items.push(Node::Group(fx("mask", &[("path", Value::Path(BPath::rect(80., 30., 160., 120.)))])));
+        see(vec![l, back.clone()], 0.)
+    };
+    let (a, b) = (mk(false), mk(true));
+    println!("tepi {} -> {}, tengah {} -> {}", at(&a, 82, 90)[0], at(&b, 82, 90)[0], at(&a, 160, 90)[0], at(&b, 160, 90)[0]);
+    assert!(at(&b, 82, 90)[0] > at(&a, 82, 90)[0] + 0.15 && (at(&b, 160, 90)[0] - at(&a, 160, 90)[0]).abs() < 0.01);
+}
+#[test]
+fn explode_emits_once_and_wire_is_hollow() {
+    let e = |t: f64| { let b = see(vec![solid(GREY, vec![fx("fx.emitter", &[("behave", n(1.)), ("rate", n(300.)), ("dir", n(0.)), ("speed", n(60.)), ("gravity", n(0.)), ("turb", n(0.)), ("life", n(1.)), ("life_r", n(0.)), ("size", n(3.)), ("op_life", n(0.)), ("over", n(0.))])])], t); b.px.iter().filter(|q| q[0] > 0.05).count() };
+    println!("ledakan {} {} {}", e(0.1), e(0.8), e(1.1));
+    assert!(e(0.8) > 150 && e(1.1) == 0);
+    let m = |set: &[(&str, Value)]| { let mut l = cube(160., 90., 0., [90.; 3]); let mut v = vec![("size", Value::V3([90.; 3])), ("shape", n(0.))]; v.extend_from_slice(set); l.root.child_mut("mesh").unwrap().items.push(Node::Group(fx("obj.model", &v))); see(vec![l], 0.) };
+    let full = |b: &Buf| b.px.iter().map(|q| q[0].min(1.) as f64).sum::<f64>();
+    let (a, w, s) = (m(&[]), m(&[("wire", n(1.)), ("detail", n(12.))]), m(&[("sss", n(200.))]));
+    println!("penuh {} kawat {}", full(&a), full(&w));
+    assert!(full(&w) < full(&a) * 0.7 && full(&w) > 10.);
+    assert!(s.px.iter().flatten().all(|v| v.is_finite()));
+}

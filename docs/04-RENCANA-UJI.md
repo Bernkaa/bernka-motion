@@ -15,6 +15,7 @@
 | Efek kreatif | `crates/render/tests/efek_kreatif.rs` | Sambungan putaran, arah blur gerak, kedip, warna acuan, terang rata-rata dither, posisi gema teks |
 | Plugin | `crates/ofx-host/tests` | Plugin contoh lewat proses terpisah: arah sumbu, frame lain, nilai beranimasi, plugin rusak, plugin tidak terpasang |
 | Efek unggulan | `crates/render/tests/unggulan.rs` | Gambar antara Motion Retime terhadap gambar sebenarnya, laju beranimasi, gravitasi dan perspektif partikel, letak dan penghalang flare, jumlah salinan 3D, warna lingkungan, tekstur kulit, hentakan di marker |
+| Fitur 0.18 | `crates/render/tests/acuan.rs` | Mask dan matte per efek, Twitch manual, emitter permukaan model, kawanan, urutan OBJ, garis pemandu dan vektor gerak, pantulan, light wrap, tambal klon |
 | Efek 0.16 | `crates/render/tests/baru.rs` | Semua efek baru di ukuran apa pun, preset pustaka di GPU dan CPU, partikel anak, grup adegan, titik pemandu |
 | Plugin buatan pengguna | `crates/core/src/plugin.rs`, `crates/render/tests/plugin_sendiri.rs` | Gambar plugin sama dengan efek penyusunnya, berkas rusak ditolak, plugin hilang dilewati, rumus salah tidak menghentikan aplikasi |
 | Plugin sungguhan | contoh `coba` di `crates/ofx` | Memindai folder plugin dan merender tiap efek sekali |

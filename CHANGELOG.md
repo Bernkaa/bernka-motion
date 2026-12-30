@@ -1,5 +1,17 @@
 # Catatan perubahan
 
+## 0.18.0 (30 Desember 2026)
+Fokus: menutup selisih dengan plugin After Effects yang paling banyak dipakai.
+- **Compositing Options**: klik kanan efek apa pun untuk membatasinya dengan mask, layer matte, atau opasitas
+- **Input Transform** membuka footage S-Log3, LogC3, LogC4, V-Log, C-Log3, dan HLG. Look Designer kini punya lima tahap, dan titik alatnya bisa digeser langsung di pratinjau
+- **Twitch**: Convert to Keyframes mengubah hentakan otomatis menjadi keyframe yang bisa diatur satu per satu
+- **Partikel**: ledakan sekali, arah cakram, dua arah, dan ke dalam, aliran fluida, bayangan antarpartikel, serta permukaan model 3D sebagai sumber. **Swarm** membuat kawanan burung atau ikan
+- **Adegan 3D**: benda saling memantulkan, bahan tembus cahaya, bahan kawat, dan urutan model OBJ bernomor
+- **Motion Retime**: mask sebagai garis pemandu, dan vektor gerak dari layer lain
+- **Efek baru lainnya**: Hologram, HUD Elements, Symbol Mosaic, Light Wrap, Clone Patch, Unmultiply Black, Muzzle Flash
+- 39 preset baru, termasuk 16 flare
+- 19 efek lagi dihitung di GPU, terutama alat warna Look Designer
+
 ## 0.17.0 (30 Desember 2026)
 Fokus: plugin.
 - **Manage Plugins** baru dengan tiga tab. **Included** menampilkan semua efek bawaan dalam 15 paket beserta pratinjaunya, dimulai dari delapan paket yang alurnya mengikuti Magic Bullet Looks, Twitch, Trapcode, Optical Flares, Element 3D, Twixtor, Sapphire, dan Continuum. Paket yang tidak dipakai bisa disembunyikan

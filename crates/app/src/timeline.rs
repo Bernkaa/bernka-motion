@@ -974,7 +974,8 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
                 "pos" => own && !matches!(e as u32, 4..=8),
                 "z" => own && e != 5. && e != 8.,
                 "area" => own && matches!(e as u32, 1..=4 | 6),
-                "yaw" | "pitch" | "spread" => n("dir") == 1.,
+                "yaw" | "pitch" => n("dir") == 1. || n("dir") == 3. || n("dir") == 4.,
+                "spread" => n("dir") == 1. || n("dir") == 3.,
                 "sprite" | "tint" => sh == 6.,
                 "size_curve" => n("size_life") == 6.,
                 "op_curve" => n("op_life") == 6.,
@@ -999,7 +1000,7 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
                 "seq_fps" | "seq_loop" => s == 1. && n("seq") > 0.5,
                 "layer" | "depth" | "bevel" | "bevel_size" => s == 2.,
                 "own" => s != 0.,
-                "color" | "metal" | "rough" | "opacity" | "emit" | "glow" | "texture" | "bump" | "bump_amt" => own,
+                "color" | "metal" | "rough" | "opacity" | "emit" | "glow" | "sss" | "sss_color" | "wire" | "texture" | "bump" | "bump_amt" => own,
                 _ => true,
             }
         }
@@ -1009,6 +1010,7 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
             match p.key.as_str() { "group" | "position" | "rotation_x" | "rotation_y" | "rotation_z" | "size" | "array" => p.key != "group", "nx" | "ny" | "nz" => on && m == 0., "spacing" => on && (m == 0. || m == 3.), "count" => on && m != 0., "radius" | "face" => on && m > 0. && m < 4., _ => on }
         }
         "fx.formula" => p.key != "code",
+        "fx.symbols" => p.key != "ink" || g.prop("color").is_some_and(|p| p.value.num() == 1.),
         "fx.swarm" => p.key != "sprite" || g.prop("shape").is_some_and(|p| p.value.num() == 2.),
         "opt.mask" => p.key != "matte_from" || g.prop("matte").is_some_and(|p| p.value.num() > 0.),
         "fx.twitch" => { let m = g.prop("trigger").is_some_and(|p| p.value.num() == 2.); match p.key.as_str() { "pulse" => m, k => !m || !(matches!(k, "speed" | "chance" | "attack" | "decay") || k.starts_with("speed_")) } }

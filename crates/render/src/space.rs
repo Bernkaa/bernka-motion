@@ -789,7 +789,7 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
         }
     });
     let at = |i: usize| ((x0 as usize + i % w) as f32 + 0.5, (y0 as usize + i / w) as f32 + 0.5);
-    let has_cut = m.mats.iter().any(|m| m.alpha == 1);
+    let has_cut = m.mats.iter().any(|m| m.alpha == 1 || m.sss != glam::Vec3::ZERO);
     let done = gpu.filter(|_| !has_cut).and_then(|g| g(&vis, [x0, y0, w as i32, h as i32]));
     if let Some(px) = done {
         out.px = px;

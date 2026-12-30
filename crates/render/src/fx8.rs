@@ -245,13 +245,13 @@ pub(crate) fn swarm(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
     out
 }
 pub(crate) fn time_dependent(k: &str) -> bool {
-    k == "fx.swarm"
+    k == "fx.swarm" || crate::fx9::time_dependent(k)
 }
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     match p.group.kind.as_str() {
         "fx.input" => { let mut b = b; let q = input(p); b.map_rgb(|c| q.one(c)); b }
         "fx.swarm" => crate::fx4::draw(b, p, cx, swarm),
-        _ => b,
+        _ => crate::fx9::apply(b, p, cx),
     }
 }
 

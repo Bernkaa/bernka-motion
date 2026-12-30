@@ -144,6 +144,8 @@ struct System {
     /// Titik acak di permukaan model 3D: letak, arah luar, warna bahan.
     skin: Vec<(Vec3, Vec3, [f32; 3])>,
     fluid: bool,
+    /// Semua partikel lahir bersamaan di awal layer.
+    burst: bool,
     shift: [f32; 2],
     warm: f64,
     /// Letak pemancar tiap 1/60 detik sejak `t0`; beberapa pemancar bila sumbernya cahaya.
@@ -158,6 +160,10 @@ struct System {
     births: Option<Vec<Birth>>,
     /// Bagian warna anak yang diambil dari induknya.
     c_mix: f32,
+}
+/// Menyebar rata pada bidang tegak lurus arah pemancar.
+fn around(u: Vec3, w: Vec3, a: f32) -> Vec3 {
+    u * a.cos() + w * a.sin()
 }
 impl System {
     fn new(p: &Params, cx: &Ctx, s: f32) -> Option<System> {
@@ -180,7 +186,9 @@ impl System {
         if kind == 8 && skin.is_empty() { return None }
         let (first, last) = (((lt - life * (1. + lr as f64)) * rate).floor().max((-warm * rate).floor()) as i64, (lt * rate).floor() as i64);
         let first = first.max(last - 60_000);
-        let t0 = first as f64 / rate.max(1e-6);
+        let burst = p.i("behave") == 1;
+        let (first, last) = if burst { if lt > life * (1. + lr as f64) + 1e-6 { return None } (0, rate.min(60_000.) as i64 - 1) } else { (first, last) };
+        let t0 = if burst { 0. } else { first as f64 / rate.max(1e-6) };
         let steps = ((lt - t0).max(0.) * 60.).ceil() as usize + 1;
         // Posisi pemancar berubah saat dianimasikan; dihitung per 1/60 detik lalu dipakai bersama.
         let track = if kind == 5 {
@@ -207,7 +215,7 @@ impl System {
             force: Vec3::new(w[0] as f32, w[1] as f32 + p.f("gravity"), w[2] as f32), drag: p.f("drag").max(0.), turb: [p.f("turb"), p.f("turb_size").max(1.), p.f("turb_speed")],
             floor: p.b("floor").then(|| (p.f("floor_y"), p.f("bounce") / 100.)),
             field: p.b("field").then(|| (v3("f_pos"), p.f("f_radius").max(1.), p.f("f_force"), p.f("f_swirl"), p.b("f_hard"))),
-            grain, skin, fluid: p.i("turb_type") == 1, shift, warm, track, t0, inherit: p.f("inherit") / 100., c, cm: p.i("color_mode"), grad: bm_core::value::gradient(p.get("grad").text()), first, last, births: None, c_mix: 0.,
+            grain, skin, fluid: p.i("turb_type") == 1, burst, shift, warm, track, t0, inherit: p.f("inherit") / 100., c, cm: p.i("color_mode"), grad: bm_core::value::gradient(p.get("grad").text()), first, last, births: None, c_mix: 0.,
         })
     }
     fn place(&self, k: usize, t: f64) -> Vec3 {
@@ -227,7 +235,7 @@ impl System {
         (self.life as f32 * (1. - self.lr * rnd(id, 0) as f32)).max(0.03)
     }
     fn born(&self, i: i64) -> f64 {
-        self.births.as_ref().map_or_else(|| i as f64 / self.rate, |b| b[i as usize].t)
+        self.births.as_ref().map_or_else(|| if self.burst { 0. } else { i as f64 / self.rate }, |b| b[i as usize].t)
     }
     /// Letak, laju, dan warna saat lahir.
     fn start(&self, i: i64, id: u64) -> (Vec3, Vec3, [f32; 3]) {
@@ -252,6 +260,7 @@ impl System {
         } };
         let dir = match self.dirm {
             0 => { let (z, a) = (r2(11), r(12) * TAU); let k = (1. - z * z).max(0.).sqrt(); Vec3::new(k * a.cos(), k * a.sin(), z) }
+            5 => -out.normalize_or(Vec3::new(r2(11), r2(12), r2(13)).normalize_or(Vec3::Y)),
             2 => out.normalize_or(Vec3::new(r2(11), r2(12), r2(13)).normalize_or(Vec3::Y)),
             _ => {
                 // Kerucut di sekitar arah; sebaran merata di permukaan bola.
@@ -260,7 +269,7 @@ impl System {
                 let (z, a) = (lerp(self.cone.cos(), 1., r(11)), r(12) * TAU);
                 let u = f.any_orthonormal_vector();
                 let w = f.cross(u);
-                f * z + (u * a.cos() + w * a.sin()) * (1. - z * z).max(0.).sqrt()
+                if self.dirm == 4 { around(u, w, a) } else { (if self.dirm == 3 && r(13) < 0.5 { -1. } else { 1. }) * (f * z + (u * a.cos() + w * a.sin()) * (1. - z * z).max(0.).sqrt()) }
             }
         };
         let mut v = dir * self.sp * (1. - self.spr * r(14));
@@ -347,7 +356,7 @@ impl System {
     fn children(&self, how: usize, per: usize, sd: u64, life: f64, vel: f32) -> Vec<Birth> {
         if self.rate <= 0. { return vec![] }
         let reach = life + self.life * (1. + self.lr as f64);
-        let first = (((self.lt - reach) * self.rate).floor().max((-self.warm * self.rate).floor()) as i64).max(self.last - 20_000);
+        let first = if self.burst { 0 } else { (((self.lt - reach) * self.rate).floor().max((-self.warm * self.rate).floor()) as i64).max(self.last - 20_000) };
         let mut v: Vec<Birth> = (first..=self.last).into_par_iter().flat_map_iter(|i| {
             let id = self.id(i);
             let (span, born) = (self.span(id), self.born(i));
