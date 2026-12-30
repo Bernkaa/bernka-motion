@@ -12,7 +12,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 pub fn time_dependent(k: &str) -> bool {
-    matches!(k, "fx.emitter" | "fx.flares" | "fx.retimer" | "fx.leak" | "fx.edgerays" | "fx.lighttrans") || crate::fx5::time_dependent(k)
+    matches!(k, "fx.formula" | "fx.emitter" | "fx.flares" | "fx.retimer" | "fx.leak" | "fx.edgerays" | "fx.lighttrans") || crate::fx5::time_dependent(k)
 }
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let lt = cx.layer.local(cx.t);
@@ -21,6 +21,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.flares" => crate::flare::draw(b, p, cx, lt),
         "fx.retimer" => retimer(b, p, cx),
         "fx.stack" => stack(b, p, cx),
+        "fx.formula" => crate::formula::apply(b, p, cx),
         "fx.starglow" => starglow(b, p),
         "fx.spectral" => spectral(b, p),
         "fx.edgerays" => edgerays(b, p, lt),
@@ -492,11 +493,20 @@ fn sprites(b: &mut Buf, t: &Arc<Buf>, v: &[Quad], add_: bool) {
 
 // ---------- Effect Stack ----------
 fn stack(b: Buf, p: &Params, cx: &Ctx) -> Buf {
+    through(b, p, cx, p.group.groups())
+}
+/// Efek buatan pengguna: rangkaiannya dibangun dengan nilai kendali saat ini.
+pub fn mine(b: Buf, p: &Params, cx: &Ctx) -> Buf {
+    let Some(e) = bm_core::plugin::find(&p.group.kind) else { return b };
+    let v = e.build(cx.size, &|k| p.group.prop(k).map(|_| p.get(k)));
+    through(b, p, cx, v.iter())
+}
+fn through<'g>(b: Buf, p: &Params, cx: &Ctx, v: impl Iterator<Item = &'g bm_core::Group>) -> Buf {
     let mix_ = p.f("mix") / 100.;
     let src = (mix_ < 1.).then(|| b.clone());
     if mix_ <= 0. { return b }
     let mut o = b;
-    for g in p.group.groups().filter(|g| g.enabled && g.kind.starts_with("fx.") && !crate::fx::inert(&g.kind)) {
+    for g in v.filter(|g| g.enabled && g.kind.starts_with("fx.") && !crate::fx::inert(&g.kind)) {
         o = crate::fx::apply(o, &Params { group: g, ..*p }, cx);
     }
     if let Some(s) = src {

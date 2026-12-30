@@ -220,7 +220,7 @@ pub fn init() -> Vec<Found> {
 }
 /// Efek plugin di proyek yang tidak terpasang di komputer ini.
 pub fn missing(p: &bm_core::Project) -> Vec<String> {
-    let mut v: Vec<String> = p.comps().flat_map(|(_, _, c)| &c.layers).flat_map(|l| l.effects()).filter(|g| g.kind.starts_with(registry::PLUGIN) && registry::group_spec(&g.kind).is_none()).map(|g| g.name.clone()).collect();
+    let mut v: Vec<String> = p.comps().flat_map(|(_, _, c)| &c.layers).flat_map(|l| l.effects()).filter(|g| registry::outside(&g.kind) && registry::group_spec(&g.kind).is_none()).map(|g| g.name.clone()).collect();
     v.sort();
     v.dedup();
     v

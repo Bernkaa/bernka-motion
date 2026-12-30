@@ -108,6 +108,7 @@ Section
   WriteRegStr HKCU "Software\Classes\BernkaMotion.Project\shell\open\command" "" '"$INSTDIR\bernka-motion.exe" "%1"'
   WriteRegStr HKCU "Software\Classes\.bmtemplate" "" "BernkaMotion.Library"
   WriteRegStr HKCU "Software\Classes\.bmpreset" "" "BernkaMotion.Library"
+  WriteRegStr HKCU "Software\Classes\.bmplugin" "" "BernkaMotion.Library"
   WriteRegStr HKCU "Software\Classes\BernkaMotion.Library" "" "Template atau preset Bernka Motion"
   WriteRegStr HKCU "Software\Classes\BernkaMotion.Library\DefaultIcon" "" "$INSTDIR\bernka-motion.exe,0"
   WriteRegStr HKCU "Software\Classes\BernkaMotion.Library\shell\open\command" "" '"$INSTDIR\bernka-motion.exe" "%1"'
@@ -144,5 +145,6 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Classes\BernkaMotion.Project"
   DeleteRegKey HKCU "Software\Classes\.bmtemplate"
   DeleteRegKey HKCU "Software\Classes\.bmpreset"
+  DeleteRegKey HKCU "Software\Classes\.bmplugin"
   DeleteRegKey HKCU "Software\Classes\BernkaMotion.Library"
 SectionEnd

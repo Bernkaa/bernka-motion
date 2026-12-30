@@ -66,8 +66,9 @@ fn go() -> Result<(), String> {
     }
     let file = file.ok_or(HELP)?;
     let mut p = Project::from_json(&std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?)?;
-    if p.comps().flat_map(|(_, _, c)| &c.layers).flat_map(|l| l.effects()).any(|g| g.kind.starts_with(bm_core::registry::PLUGIN)) {
+    if p.comps().flat_map(|(_, _, c)| &c.layers).flat_map(|l| l.effects()).any(|g| bm_core::registry::outside(&g.kind)) {
         // Pencarian plugin hanya dilakukan bila proyeknya memang memakai plugin.
+        bm_core::plugin::load(&bm_ofx::own_folder());
         bm_ofx::init();
         let m = bm_ofx::missing(&p);
         if !m.is_empty() { eprintln!("Peringatan: plugin tidak terpasang, efeknya dilewati: {}", m.join(", ")) }

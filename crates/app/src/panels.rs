@@ -221,11 +221,12 @@ impl App {
         if resp.clicked() { self.group = Some(g.uid) }
         resp.context_menu(|ui| self.group_menu(ui, l.id, g));
         if !open { return }
-        if g.kind.starts_with(bm_core::registry::PLUGIN) && group_spec(&g.kind).is_none() {
-            ui.label(RichText::new(if self.scanning { "Plugin sedang dicari...".into() } else { format!("Plugin {} tidak terpasang di komputer ini. Pengaturannya tetap tersimpan di proyek.", g.kind.trim_start_matches(bm_core::registry::PLUGIN)) }).color(ROSE));
+        if bm_core::registry::outside(&g.kind) && group_spec(&g.kind).is_none() {
+            ui.label(RichText::new(if self.scanning { "Plugin sedang dicari...".into() } else { format!("Plugin {} tidak terpasang di komputer ini. Pengaturannya tetap tersimpan di proyek.", g.name) }).color(ROSE));
             return;
         }
         if crate::designer::designable(&g.kind) && ui.add_sized([ui.available_width(), 26.], egui::Button::new(format!("{}  {}", ic::MAGIC_WAND, crate::designer::label(&g.kind)))).clicked() { self.open_designer(l.id, g.uid) }
+        if g.kind == "fx.formula" { self.formula_help(ui, l, g) }
         self.prop_list(ui, p, c, l, g);
         ui.add_space(4.);
         for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("part.")) {
@@ -259,7 +260,7 @@ impl App {
             }
             let kind = prop_spec(&g.kind, &q.key).map(|s| s.kind);
             let tall = matches!(q.value, Value::Curve(_)) || matches!(kind, Some(PKind::Wheel | PKind::Gradient));
-            let h = match kind { Some(PKind::Wheel) => 84., Some(PKind::Gradient) => 66., _ if tall => if q.key.ends_with("_curve") { 138. } else { 116. }, _ if matches!(q.value, Value::Text(_)) && q.key == "text" => 60., _ => 23. };
+            let h = match kind { Some(PKind::Wheel) => 84., Some(PKind::Gradient) => 66., _ if tall => if q.key.ends_with("_curve") { 138. } else { 116. }, _ if matches!(q.value, Value::Text(_)) && q.key == "text" => 60., _ if q.key == "code" => 200., _ => 23. };
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
             if self.prop == Some((l.id, q.uid)) { ui.painter().rect_filled(r, 3., EMBER_DIM.gamma_multiply(0.5)); }
             self.key_controls(ui, c, l, q, Rect::from_min_size(r.min, vec2(18., 23.)));
@@ -268,16 +269,35 @@ impl App {
             if resp.clicked() { self.prop = Some((l.id, q.uid)) }
             resp.context_menu(|ui| self.prop_menu(ui, l, q));
             let mut u = ui.new_child(egui::UiBuilder::new().id_salt(("pl", q.uid)).max_rect(Rect::from_min_max(egui::pos2(r.left() + 20. + w, r.top() + 1.), r.max)).layout(if tall && kind != Some(PKind::Wheel) || h > 30. && !tall { egui::Layout::top_down(egui::Align::LEFT) } else { egui::Layout::left_to_right(egui::Align::Center) }));
-            if q.key == "text" && matches!(q.value, Value::Text(_)) {
+            if (q.key == "text" || q.key == "code") && matches!(q.value, Value::Text(_)) {
                 self.text_box(&mut u, l, q);
             } else {
                 self.value_editor(&mut u, p, c, l, g, q);
             }
         }
     }
+    /// Contoh, daftar nama, dan pesan kesalahan untuk Pixel Formula.
+    fn formula_help(&mut self, ui: &mut Ui, l: &Layer, g: &Group) {
+        let Some(q) = g.prop("code") else { return };
+        ui.horizontal(|ui| {
+            ui.menu_button("Examples", |ui| for (n, s) in bm_render::formula::EXAMPLES { if ui.button(*n).clicked() { self.set_prop(l.id, q.uid, Value::Text(s.to_string())); ui.close_menu() } });
+            ui.menu_button("Reference", |ui| {
+                ui.set_max_width(340.);
+                ui.label("Tiap baris berbentuk nama = rumus. Hasilnya dibaca dari r, g, b, a (0 sampai 1).");
+                for (n, d) in bm_render::formula::INPUTS { ui.horizontal(|ui| { ui.add_sized([110., 16.], egui::Label::new(RichText::new(*n).font(mono(11.)))); ui.label(RichText::new(*d).color(MUTED)); }); }
+                ui.label(RichText::new(bm_render::formula::FUNCTIONS).font(mono(11.)));
+                ui.label(RichText::new("red(x, y) dan kawannya membaca warna gambar di letak lain. Pilihan ditulis syarat ? ya : tidak.").color(MUTED));
+            });
+        });
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 190.), Sense::hover());
+        let mut u = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        u.style_mut().override_font_id = Some(mono(11.5));
+        self.text_box(&mut u, l, q);
+        if let Err(e) = bm_render::formula::compile(q.at(l.local(self.time)).text()) { ui.label(RichText::new(e).color(ROSE)); }
+    }
     fn text_box(&mut self, ui: &mut Ui, l: &Layer, q: &Prop) {
         let mut s = q.at(l.local(self.time)).text().to_string();
-        let r = egui::ScrollArea::vertical().id_salt(q.uid).show(ui, |ui| ui.add(egui::TextEdit::multiline(&mut s).id(egui::Id::new(("srctext", q.uid))).desired_rows(3).desired_width(f32::INFINITY))).inner;
+        let r = egui::ScrollArea::vertical().id_salt(q.uid).show(ui, |ui| ui.add(egui::TextEdit::multiline(&mut s).id(egui::Id::new(("srctext", q.uid))).desired_rows(if q.key == "code" { 13 } else { 3 }).desired_width(f32::INFINITY))).inner;
         if std::mem::take(&mut self.focus_text) {
             r.request_focus();
             if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
@@ -528,7 +548,7 @@ impl App {
                 });
             }
             for cat in categories() {
-                let v: Vec<_> = effects().filter(|e| e.cat == cat && bm_core::registry::matches(e, &q)).collect();
+                let v: Vec<_> = effects().filter(|e| e.cat == cat && bm_core::registry::matches(e, &q) && !bm_core::packs::hidden(&self.prefs.off_packs, e.kind)).collect();
                 if v.is_empty() { continue }
                 egui::CollapsingHeader::new(cat).open(force).show(ui, |ui| for e in v {
                     if row(ui, &mut self.thumbs, usable, &format!("f:{}", e.kind), e.label).0 { self.add_effect(e.kind, ui.ctx()) }
@@ -566,7 +586,7 @@ impl App {
             return;
         }
         ui.menu_button("Add Effect", |ui| for cat in categories() {
-            ui.menu_button(cat, |ui| for e in effects().filter(|e| e.cat == cat) { if ui.button(e.label).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } });
+            ui.menu_button(cat, |ui| for e in effects().filter(|e| e.cat == cat && !bm_core::packs::hidden(&self.prefs.off_packs, e.kind)).collect::<Vec<_>>() { if ui.button(e.label).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } });
         });
         for c in [Cmd::Duplicate, Cmd::Split, Cmd::Precompose, Cmd::Toggle3d, Cmd::Remap, Cmd::Reverse, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Sequence, Cmd::Marker, Cmd::Delete] { self.item(ui, c) }
         if self.enabled(Cmd::BlendMix) { ui.menu_button("Frame Blending", |ui| for c in [Cmd::BlendOff, Cmd::BlendMix, Cmd::BlendMotion] { self.item(ui, c) }); }
@@ -640,4 +660,15 @@ fn bm_ffmpeg(ui: &Ui) -> bool {
     let v = bm_media::ffmpeg::available();
     ui.data_mut(|d| d.insert_temp(id, (now, v)));
     v
+}
+
+/// Petak efek dengan pratinjau bergerak saat ditunjuk.
+pub fn fx_card(ui: &mut Ui, th: &mut crate::thumbs::Thumbs, w: f32, kind: &str, n: &str, on: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(w, w * 0.5625 + 22.), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, n));
+    let img = Rect::from_min_size(r.min, vec2(w, w * 0.5625));
+    if ui.is_rect_visible(r) { th.paint(ui, &format!("f:{kind}"), img, resp.hovered()); }
+    if on || resp.hovered() || resp.has_focus() { ui.painter().rect_stroke(img, 4., Stroke::new(if on { 2f32 } else { 1f32 }, EMBER)); }
+    ui.painter_at(r).text(r.left_bottom() + vec2(2., -9.), Align2::LEFT_CENTER, n, sans(12.), if on { TEXT } else { MUTED });
+    resp.on_hover_text(n)
 }

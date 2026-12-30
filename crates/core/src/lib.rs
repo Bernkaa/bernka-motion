@@ -12,6 +12,8 @@ pub mod history;
 pub mod model;
 pub mod noise;
 pub mod ops;
+pub mod packs;
+pub mod plugin;
 pub mod preset;
 pub mod presets;
 pub mod reformat;

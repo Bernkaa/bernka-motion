@@ -1,7 +1,15 @@
 # Catatan perubahan
 
+## 0.17.0 (30 Desember 2026)
+Fokus: plugin.
+- **Manage Plugins** baru dengan tiga tab. **Included** menampilkan semua efek bawaan dalam 15 paket beserta pratinjaunya, dimulai dari delapan paket yang alurnya mengikuti Magic Bullet Looks, Twitch, Trapcode, Optical Flares, Element 3D, Twixtor, Sapphire, dan Continuum. Paket yang tidak dipakai bisa disembunyikan
+- **Buat plugin sendiri**: Effect > Create Plugin from Layer menyimpan rangkaian efek menjadi satu efek baru dengan kendali pilihan Anda. Hasilnya muncul di menu Effect dan bisa disunting lagi
+- **Bagikan**: paket plugin berupa satu berkas `.bmplugin`. Penerima memasangnya lewat Add Plugin, menyeretnya ke jendela, atau klik dua kali. Isinya tanpa kode program
+- **Pixel Formula**: tulis efek dengan rumus per piksel, lengkap dengan contoh, daftar fungsi, dan pesan kesalahan
+- **Add Plugin** juga menyalin plugin OpenFX ke folder yang benar
+
 ## 0.16.0 (30 Desember 2026)
-Fokus: alur kerja delapan plugin yang paling banyak dipakai. 59 efek baru (kini 209) dan 356 preset bergambar.
+Fokus: alur kerja delapan plugin yang paling banyak dipakai. 59 efek baru (kini 210) dan 356 preset bergambar.
 
 **Satu jendela untuk merancang**
 - **Look Designer** (Effect Stack): 52 look bergambar yang ditampilkan di atas gambar Anda sendiri, laci alat menurut tahap (Selective, Camera, Film, Color), rantai alat di bawah yang bisa diseret, scope (RGB parade, waveform, vektor warna, histogram), dan garis pembanding sebelum/sesudah

@@ -73,7 +73,7 @@ fn build(id: &str) -> Option<(Project, u64, f64)> {
         }
         _ => {
             // Efek 0.16 berukuran layar penuh, jadi contohnya dibuat di 1080p.
-            let more = bm_core::extra::MORE.iter().any(|g| g.kind == id);
+            let more = bm_core::extra::MORE.iter().any(|g| g.kind == id) || id.starts_with(bm_core::plugin::PREFIX);
             let (s, z) = if more { ([1920., 1080.], 6.) } else { (s, 1.) };
             if more { c = Comp::new(1920, 1080, 30., 4.); c.bg = [0.08, 0.085, 0.11] }
             let mid = Value::V3([s[0] / 2., s[1] / 2., 0.]);
@@ -122,7 +122,7 @@ impl Thumbs {
                     if let Some(i) = picture(std::path::Path::new(f)) { out.lock().unwrap().push((k, i)); ctx.request_repaint() }
                     continue;
                 }
-                if last.as_ref().is_none_or(|l| l.0 != k.0) {
+                if last.as_ref().is_none_or(|l| l.0 != k.0 || k.0.contains(bm_core::plugin::PREFIX)) {
                     last = build(&k.0).map(|(p, i, s)| (k.0.clone(), p, i, s));
                 }
                 let Some((_, p, i, still)) = &last else { continue };
@@ -139,6 +139,10 @@ impl Thumbs {
             }
         });
         Thumbs { tx, done, tex: HashMap::new() }
+    }
+    /// Buang gambar yang isinya sudah berubah.
+    pub fn forget(&mut self, prefix: &str) {
+        self.tex.retain(|k, _| !k.0.starts_with(prefix));
     }
     fn get(&mut self, id: &str, f: u32) -> Option<egui::TextureId> {
         let k = (id.to_string(), f);

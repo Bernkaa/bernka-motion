@@ -92,6 +92,7 @@ cmds! {
     Down, "Layer>Arrange", "Send Layer Backward", k(C, Key::OpenBracket);
     Precompose, "Layer", "Pre-compose...", k(CS, Key::C);
     ManageFx, "Effect", "Manage Plugins...", None;
+    MakeFx, "Effect", "Create Plugin from Layer...", None;
     Presets, "Animation", "Browse Presets...", None;
     SavePreset, "Animation", "Save Animation Preset...", None;
     KeyPos, "Animation>Add Keyframe", "Position", k(A, Key::P);
@@ -226,11 +227,12 @@ impl App {
         ui.separator();
         let ok = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
         self.menu_item(ui, Cmd::ManageFx);
+        self.menu_item(ui, Cmd::MakeFx);
         ui.separator();
         for cat in bm_core::registry::categories() {
             ui.menu_button(cat, |ui| egui::ScrollArea::vertical().max_height(ui.ctx().screen_rect().height() - 80.).show(ui, |ui| {
                 ui.set_min_width(200.);
-                let mut v: Vec<_> = bm_core::registry::effects().filter(|e| e.cat == cat).collect();
+                let mut v: Vec<_> = bm_core::registry::effects().filter(|e| e.cat == cat && !bm_core::packs::hidden(&self.prefs.off_packs, e.kind)).collect();
                 v.sort_by_key(|e| e.label);
                 for e in v { if ui.add_enabled(ok, egui::Button::new(e.label)).clicked() { self.add_effect(e.kind, ui.ctx()); ui.close_menu() } }
             }));
@@ -669,6 +671,7 @@ impl App {
             WhatsNew => ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/Bernkaa/bernka-motion/releases/tag/v{}", env!("CARGO_PKG_VERSION")))),
             CheckUpdate => { self.dialog = Some(Dialog::Update); self.check_update(ctx) }
             ManageFx => self.dialog = Some(Dialog::Plugins),
+            MakeFx => self.make_plugin(None),
             SaveTemplate => self.ask_template(),
             AddTemplate => if let Some(f) = rfd::FileDialog::new().add_filter("Template dan preset", crate::library::EXTS).pick_files() { f.iter().for_each(|f| self.install(f)) },
             SavePreset => match self.sel.first().and_then(|i| self.layer(*i)).map(|l| (l.name.clone(), bm_core::preset::Preset::available(l))) {

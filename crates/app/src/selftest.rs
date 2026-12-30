@@ -130,6 +130,20 @@ impl App {
             18 if t.frames > 5 => snap("3-render"),
             19 => {
                 t.log.push(match bm_ofx::host_ok() { Ok(()) => "OK program plugin menjawab".into(), Err(e) => format!("GAGAL program plugin: {e}") });
+                // Plugin buatan sendiri: tulis ke berkas, pasang, lalu pakai.
+                t.log.push(match (|| -> Result<usize, String> {
+                    use bm_core::plugin::*;
+                    let g = bm_core::new_group("fx.formula", [480., 270.]);
+                    let u = g.prop("s1").map_or(0, |p| p.uid);
+                    let e = make("uji-mandiri", "Uji", "", [480., 270.], &[g], &[(u, "Lebar".into())], 0.)?;
+                    let d = t.dir.join("plugin");
+                    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+                    std::fs::write(d.join("Uji.bmplugin"), Pack { format: FORMAT, name: "Uji".into(), author: String::new(), about: String::new(), effects: vec![e] }.to_json()).map_err(|e| e.to_string())?;
+                    for (_, r) in load(&d) { r?; }
+                    let n = bm_core::group_spec("fx.my:uji-mandiri").ok_or("tidak terdaftar")?.props.len();
+                    Ok(n)
+                })() { Ok(n) => format!("OK plugin buatan sendiri ({n} kendali)"), Err(e) => format!("GAGAL plugin buatan sendiri: {e}") });
+                self.load_mine();
                 self.show_queue = false;
                 self.open_sample();
                 self.run(Cmd::New3dText, ctx);

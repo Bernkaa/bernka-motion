@@ -652,6 +652,7 @@ impl App {
             self.group_edit(layer, u, "Reset Group", |g| { let d = new_group(&g.kind, s); for n in d.items { if let Node::Prop(p) = n { if let Some(q) = g.prop_mut(&p.key) { q.value = p.value; q.keys.clear(); q.expr = None } } } });
             ui.close_menu();
         }
+        if g.kind.starts_with("fx.") && ui.button("Create Plugin...").on_hover_text("Simpan efek ini dengan pengaturannya sebagai plugin sendiri").clicked() { self.sel = vec![layer]; self.make_plugin(Some(u)); ui.close_menu() }
         if ui.button("Delete").clicked() { self.edit_layers("Delete Group", false, &[layer], |l| { l.root.remove_group(u); }); ui.close_menu() }
     }
 
@@ -1002,6 +1003,7 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
             let (on, m) = (n("array") > 0.5, n("mode"));
             match p.key.as_str() { "group" | "position" | "rotation_x" | "rotation_y" | "rotation_z" | "size" | "array" => p.key != "group", "nx" | "ny" | "nz" => on && m == 0., "spacing" => on && (m == 0. || m == 3.), "count" => on && m != 0., "radius" | "face" => on && m > 0. && m < 4., _ => on }
         }
+        "fx.formula" => p.key != "code",
         "fx.environ" => p.key != "layer" || g.prop("map").is_none_or(|p| p.value.num() < 0.5),
         "fx.retimer" => { let n = |k: &str| g.prop(k).map_or(0., |p| p.value.num()); match p.key.as_str() { "speed" => n("mode") == 0., "frame" => n("mode") == 1., "reach" => n("guides") > 0., k if k.len() == 2 && k.starts_with('g') => k[1..].parse::<f64>().is_ok_and(|i| i <= n("guides")), _ => true } }
         "fx.planar" | "fx.roto" if p.key == "data" => false,

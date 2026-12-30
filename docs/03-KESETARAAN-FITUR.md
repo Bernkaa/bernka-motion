@@ -1,6 +1,6 @@
 # Kesetaraan dengan After Effects
 
-Status per 0.16. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 0.17. **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
@@ -17,7 +17,7 @@ Status per 0.16. **Ada** berarti berfungsi, bukan berarti identik.
 | Model 3D | Sebagian | glTF, GLB, OBJ, dan STL; bagian model bisa digerakkan sendiri; animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek 2D langsung pada model |
 | Motion blur, time remap, stretch, mundur | Ada | Termasuk Frame Mix dan Pixel Motion |
 | Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
-| Efek | Sebagian | 209 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
+| Efek | Sebagian | 211 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
 | Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
 | Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, koreksi lensa, dan penghapusan objek |
@@ -25,13 +25,13 @@ Status per 0.16. **Ada** berarti berfungsi, bukan berarti identik.
 | Audio: level, pan, EQ, delay, reverb, spektrum, waveform, audio ke keyframe | Ada | |
 | RAM preview | Ada | Dengan cache disk |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
-| Akselerasi GPU | Sebagian | 70 dari 209 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
+| Akselerasi GPU | Sebagian | 70 dari 211 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
 | Seleksi objek (Roto Brush) | Sebagian | Coretan, penerusan dua arah, koreksi, tepi halus; tanpa model AI, jadi butuh coretan lebih banyak pada latar yang mirip |
 | Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
 | Content-Aware Fill | Belum | |
 | Template yang bisa dibagikan | Ada | Format sendiri `.bmtemplate`; berkas MOGRT tidak bisa dibuka |
 | Preset sendiri | Ada | Efek, animator teks, dan keyframe transform |
-| Plugin | Sebagian | Standar OpenFX, hanya CPU. Tanpa kendali di viewer milik plugin dan plugin khusus GPU. Plugin After Effects (`.aex`) tidak bisa dipakai |
+| Plugin | Sebagian | Paket bawaan, plugin buatan pengguna (`.bmplugin`), dan standar OpenFX, hanya CPU. Tanpa kendali di viewer milik plugin dan plugin khusus GPU. Plugin After Effects (`.aex`) tidak bisa dipakai |
 | Skrip ExtendScript | Belum | |
 | Impor PSD/PSB berlapis | Sebagian | Tanpa Layer Style, adjustment layer, isian pola, dan teks yang bisa diketik ulang |
 | Impor SVG menjadi shape | Sebagian | Tanpa filter, pola, dan gambar tertanam; gradien elips dibulatkan |

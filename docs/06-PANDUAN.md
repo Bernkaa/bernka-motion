@@ -51,13 +51,43 @@ Aplikasi hanya menghubungi GitHub, tanpa mengirim data proyek.
 
 Keduanya muncul paling atas di panel Effects & Presets. Klik kanan > **Show in Folder** untuk mengambil berkasnya dan membagikannya. Penerima cukup menyeret berkas itu ke jendela aplikasi. Font tidak ikut dikemas; nama font yang tidak ada akan disebutkan.
 
-## Plugin OpenFX
-Pasang plugin versi **OpenFX** (sering ditulis "OFX" atau "untuk Resolve, Nuke, Vegas"), lalu buka ulang aplikasi. Folder yang dicari:
-- `C:\Program Files\Common Files\OFX\Plugins`
-- `%APPDATA%\BernkaMotion\Plugins`, tidak butuh hak admin
-- folder di variabel `OFX_PLUGIN_PATH`
+## Plugin
+**Effect > Manage Plugins** punya tiga tab.
 
-Efeknya ada di menu Effect dengan nama "OpenFX: ...". Statusnya ada di **Effect > Manage Plugins**. Plugin After Effects (`.aex`) tidak bisa dipakai. Pasang hanya plugin dari sumber yang Anda percaya: program terpisah melindungi aplikasi dari plugin yang rusak, bukan dari plugin yang berniat jahat.
+**Included** berisi paket bawaan. Klik paketnya, klik sebuah efek, lalu **Apply to Layer**. Sakelar di kanan nama paket menyembunyikan paket itu dari menu; proyek yang sudah memakainya tetap normal.
+
+**Installed** berisi plugin tambahan. **Add Plugin...** menerima:
+- `.bmplugin`, paket buatan pengguna Bernka Motion. Berkas ini juga bisa dipasang dengan menyeretnya ke jendela atau klik dua kali.
+- `.ofx`, plugin versi **OpenFX** (sering ditulis "OFX" atau "untuk Resolve, Nuke, Vegas"). Yang memakai installer sendiri tidak perlu Add Plugin; cukup buka ulang aplikasi.
+
+Plugin After Effects (`.aex`) tidak bisa dipakai.
+
+**Create** membuat plugin sendiri dari efek di layer terpilih:
+1. Pasang satu atau beberapa efek pada layer dan atur sampai hasilnya pas.
+2. Buka **Effect > Create Plugin from Layer**. Centang pengaturan yang boleh diubah pemakai dan beri nama. Dua pengaturan dengan nama yang sama digerakkan satu kendali.
+3. Isi nama dan paketnya, lalu **Create Plugin**. Efeknya langsung ada di menu Effect.
+4. Untuk membagikannya, tekan **Export...** di tab Installed. Penerima cukup memasang berkas itu. Proyek yang memakai plugin buatan sendiri membutuhkan berkas `.bmplugin`-nya di komputer lain.
+
+Jalan pintas: **Customize as My Plugin** di tab Included memulai dari efek bawaan. **Edit** di tab Installed menguraikan plugin kembali ke layer.
+
+### Pixel Formula
+Efek dengan rumus sendiri untuk tiap piksel, ada di Effect > Stylize. Setiap baris berbentuk `nama = rumus`, dan hasilnya dibaca dari `r`, `g`, `b`, `a` dengan nilai 0 sampai 1.
+```
+// Terang di sekitar Point, gelap di luar
+d = len(x - px, y - py) / (s1 * 10)
+k = 1 - smoothstep(0.4, 1, d)
+r = r * k
+g = g * k
+b = b * k
+```
+Slider, Point, dan Color di bawahnya dibaca sebagai `s1` sampai `s6`, `px py`, `c1r c1g c1b`, dan `c2r c2g c2b`. Tombol **Examples** berisi contoh, **Reference** berisi semua nama dan fungsi. Kesalahan penulisan ditunjukkan beserta nomor barisnya.
+
+### Folder plugin
+- `%APPDATA%\BernkaMotion\Plugins`, tidak butuh hak admin
+- `C:\Program Files\Common Files\OFX\Plugins` (OpenFX)
+- folder di variabel `OFX_PLUGIN_PATH` (OpenFX)
+
+Plugin OpenFX berisi kode program. Pasang hanya dari sumber yang Anda percaya: program terpisah melindungi aplikasi dari plugin yang rusak, bukan dari plugin yang berniat jahat.
 
 ## Ekspresi
 Klik kanan properti, pilih Tambah ekspresi. Hasil dan galat tampil langsung.

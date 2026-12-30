@@ -3,6 +3,7 @@
 pub mod beat;
 pub mod blend;
 pub mod buf;
+pub mod formula;
 pub mod fx;
 mod fx5;
 mod fx6;

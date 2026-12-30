@@ -42,6 +42,7 @@ Linux butuh `libasound2-dev`. Render tanpa GUI:
 | [docs/05-ROADMAP.md](docs/05-ROADMAP.md) | Rencana rilis |
 | [docs/06-PANDUAN.md](docs/06-PANDUAN.md) | Panduan pemakaian dan ekspresi |
 | [docs/07-UX.md](docs/07-UX.md) | Prinsip UX dan aksesibilitas |
+| [docs/09-PAKET-PLUGIN.md](docs/09-PAKET-PLUGIN.md) | Paket plugin bawaan dan isinya |
 | [docs/08-DUKUNGAN-WINDOWS.md](docs/08-DUKUNGAN-WINDOWS.md) | Windows 10 dan 11: penanganan dan uji |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Alur kerja, cara menambah efek, cara merilis |
 

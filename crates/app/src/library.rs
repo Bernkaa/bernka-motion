@@ -42,7 +42,7 @@ impl Library {
         self.templates = named(template_dir(), template::EXT);
     }
 }
-pub const EXTS: &[&str] = &[EXT, template::EXT];
+pub const EXTS: &[&str] = &[EXT, template::EXT, bm_core::plugin::EXT, "ofx", "aex"];
 pub fn is_library(p: &Path) -> bool {
     p.extension().is_some_and(|e| EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
@@ -77,6 +77,7 @@ impl App {
     }
     /// Pasang berkas pustaka yang diseret atau diimpor.
     pub fn install(&mut self, f: &Path) {
+        if f.extension().is_some_and(|e| [bm_core::plugin::EXT, "ofx", "aex"].iter().any(|x| e.eq_ignore_ascii_case(x))) { return self.add_plugin(f) }
         if f.extension().is_some_and(|e| e.eq_ignore_ascii_case(template::EXT)) {
             let d = template_dir();
             let r = template::info(f).and_then(|(m, _)| {

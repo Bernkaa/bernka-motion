@@ -805,10 +805,17 @@ fn index() -> &'static HashMap<&'static str, &'static GSpec> {
 /// Efek dari plugin yang ditemukan saat aplikasi berjalan.
 static PLUGINS: RwLock<Vec<&'static GSpec>> = RwLock::new(vec![]);
 pub fn group_spec(kind: &str) -> Option<&'static GSpec> {
-    index().get(kind).copied().or_else(|| kind.starts_with(PLUGIN).then(|| PLUGINS.read().unwrap().iter().find(|g| g.kind == kind).copied()).flatten())
+    index().get(kind).copied().or_else(|| outside(kind).then(|| PLUGINS.read().unwrap().iter().find(|g| g.kind == kind).copied()).flatten())
 }
 /// Awalan jenis efek plugin.
 pub const PLUGIN: &str = "fx.ofx:";
+/// Efek dari luar aplikasi: plugin OpenFX atau buatan pengguna.
+pub fn outside(kind: &str) -> bool {
+    kind.starts_with(PLUGIN) || kind.starts_with(crate::plugin::PREFIX)
+}
+pub fn unregister(prefix: &str) {
+    PLUGINS.write().unwrap().retain(|g| !g.kind.starts_with(prefix));
+}
 /// Daftarkan efek plugin; yang jenisnya sama digantikan.
 pub fn register(v: Vec<GSpec>) {
     let mut p = PLUGINS.write().unwrap();
@@ -822,7 +829,7 @@ pub fn register(v: Vec<GSpec>) {
 /// Kategori bawaan lalu kategori plugin yang ada.
 pub fn categories() -> Vec<&'static str> {
     let mut v = CATEGORIES.to_vec();
-    let mut q: Vec<&str> = PLUGINS.read().unwrap().iter().map(|g| g.cat).collect();
+    let mut q: Vec<&str> = PLUGINS.read().unwrap().iter().map(|g| g.cat).filter(|c| !CATEGORIES.contains(c)).collect();
     q.sort_by_key(|c| c.to_lowercase());
     q.dedup();
     v.extend(q);
@@ -841,6 +848,7 @@ pub fn effects() -> impl Iterator<Item = &'static GSpec> {
 /// Kata lain yang biasa dipakai orang untuk mencari efek ini.
 pub fn aliases(kind: &str) -> &'static str {
     match kind {
+        "fx.formula" => "rumus kode shader pixel bender expression pixel plugin",
         "fx.gradexp" => "gradien langit nd filter",
         "fx.spotexp" => "terang lokal vignette",
         "fx.shadhigh" => "bayangan sorotan",
@@ -988,6 +996,7 @@ pub fn new_group(kind: &str, size: [f64; 2]) -> Group {
     for p in s.props {
         g.items.push(Node::Prop(Prop::new(next_id(), p.key, def_value(p, size))));
     }
+    if kind.starts_with(crate::plugin::PREFIX) { crate::plugin::fill(&mut g) }
     g
 }
 

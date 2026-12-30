@@ -98,6 +98,8 @@ impl DiskCache {
         for id in bm_render::dependencies(p, comp) {
             let Some(it) = p.items.iter().find(|i| i.id == id) else { continue };
             h.put(&self.item_key(it).to_le_bytes());
+            // Plugin buatan pengguna bisa berubah tanpa proyeknya berubah.
+            if let ItemKind::Comp(c) = &it.kind { for e in c.layers.iter().flat_map(|l| l.effects()).filter(|e| e.kind.starts_with(bm_core::plugin::PREFIX)) { h.put(bm_core::plugin::mark(&e.kind).as_bytes()) } }
             if let ItemKind::Footage(f) = &it.kind {
                 if let Ok(m) = std::fs::metadata(&f.path) {
                     h.put(&m.len().to_le_bytes());
