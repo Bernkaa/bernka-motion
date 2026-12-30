@@ -1,6 +1,5 @@
 //! Media: impor berkas, decode gambar/video/audio, dan ekspor.
 //! Video dan audio terkompresi ditangani proses FFmpeg terpisah; gambar, WAV, GIF, dan PNG ditangani langsung.
-pub use image;
 pub mod disk;
 pub mod export;
 pub mod ffmpeg;

@@ -72,20 +72,27 @@ fn build(id: &str) -> Option<(Project, u64, f64)> {
             if id.starts_with("look") || !tx { 0.9 } else { 0.75 }
         }
         _ => {
-            let mut b = Comp::new(320, 180, 30., 4.);
+            // Efek 0.16 berukuran layar penuh, jadi contohnya dibuat di 1080p.
+            let more = bm_core::extra::MORE.iter().any(|g| g.kind == id);
+            let (s, z) = if more { ([1920., 1080.], 6.) } else { (s, 1.) };
+            if more { c = Comp::new(1920, 1080, 30., 4.); c.bg = [0.08, 0.085, 0.11] }
+            let mid = Value::V3([s[0] / 2., s[1] / 2., 0.]);
+            let mut b = Comp::new(s[0] as u32, s[1] as u32, 30., 4.);
             let mut bg = Layer::new("bg", LayerKind::Solid, 4., s);
             if let Some(q) = bg.root.child_mut("source").and_then(|g| g.prop_mut("size")) { q.value = Value::V2(s) }
-            bg.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
+            bg.tr_mut("anchor").value = mid.clone();
             if let Some(g) = bg.root.child_mut("effects") { g.items.push(Node::Group(new_group("fx.four", s))) }
-            b.layers = vec![subject("Aa", 92., s), bg];
+            b.layers = vec![subject("Aa", 92. * z, s), bg];
             let n = p.add("b", ItemKind::Comp(b), None);
             let mut l = Layer::new("L", LayerKind::Item(n), 4., s);
-            l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
+            l.tr_mut("anchor").value = mid.clone();
             let mut e = new_group(id, s);
             if id == "fx.stack" { e.items.extend(studio::recipe(0, s)) }
+            if more { if let Some((i, _)) = gallery::of(id).next() { let _ = gallery::load(&mut e, i, s); } }
+            if let Some(q) = e.prop_mut("done").filter(|_| more) { q.set_key(0.9, Value::Num(0.)); q.set_key(2.9, Value::Num(100.)); }
             if let Some(g) = l.root.child_mut("effects") { g.items.push(Node::Group(e)) }
             c.layers.push(l);
-            1.
+            if more { 1.9 } else { 1. }
         }
     };
     let i = p.add("c", ItemKind::Comp(c), None);

@@ -407,6 +407,14 @@ fn worley(x: f32, y: f32, z: f32, sd: u64) -> [f32; 2] {
     } }
     d
 }
+/// Medan halus dihitung pada setengah ukuran untuk gambar besar; `f` menerima letak dalam piksel penuh.
+fn coarse(o: &Buf, f: impl Fn(f32, f32) -> Px + Sync) -> (Buf, f32) {
+    let k = if o.w > 700 { 2 } else { 1 };
+    let mut g = o.gen_size(o.w.div_ceil(k), o.h.div_ceil(k));
+    let s = k as f32;
+    g.map(|x, y, _| f((x as f32 + 0.5) * s, (y as f32 + 0.5) * s));
+    (g, 1. / s)
+}
 fn caustics(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
     let over_ = p.b("over");
     let mut o = canvas(b, cx);
@@ -418,10 +426,11 @@ fn caustics(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
         let f = |q: [f32; 2]| (1. - (q[1] - q[0]).min(1.)).max(0.).powf(sh * 2.);
         f(worley(x + w, y - w, t, sd)) * 0.65 + f(worley(x * 1.7 + 5., y * 1.7 + w, t * 1.3, sd ^ 77)) * 0.45
     };
+    let (net, s) = coarse(&o, |x, y| [g((x + x0) * u / z, (y + y0) * u / z), 0., 0., 1.]);
+    let e = ch * 0.03 * z / u;
     o.map(|x, y, q| {
-        let (px, py) = ((x as f32 + 0.5 + x0) * u / z, (y as f32 + 0.5 + y0) * u / z);
-        let e = ch * 0.03;
-        let v = if e > 0. { [g(px + e, py), g(px, py), g(px - e, py)] } else { [g(px, py); 3] };
+        let g = |d: f32| net.sample_clamp((x as f32 + 0.5 + d) * s, (y as f32 + 0.5) * s)[0];
+        let v = if e > 0. { [g(e), g(0.), g(-e)] } else { [g(0.); 3] };
         let l: [f32; 3] = std::array::from_fn(|i| v[i] * br * c[i]);
         if over_ { let r = light(q, l.map(|v| v * q[3])); [r[0], r[1], r[2], q[3]] } else { let r = light([d[0], d[1], d[2], 1.], l); [r[0], r[1], r[2], 1.] }
     });
@@ -563,6 +572,19 @@ fn sky(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
     let (top, low, cc, cs, sun) = (rgb(p.c("top")), rgb(p.c("low")), rgb(p.c("cloud")), rgb(p.c("shade")), p.v2("sun").map(|v| v as f32));
     let (w, h) = (cx.size[0] as f32, cx.size[1] as f32);
     let src = o.clone();
+    let (air, half) = coarse(&o, |x, y| {
+        let (px, py) = ((x + x0) * u, (y + y0) * u);
+        if py > h * hz + 4. * u { return [0., 0., 0., 1.] }
+        let v = (py / (h * hz)).clamp(0., 1.);
+        // Bidang awan mendatar: makin dekat cakrawala makin rapat.
+        let dep = lerp(1., 0.22 / (1. - v + 0.06), pe);
+        let (cx_, cy_) = ((px - w / 2.) * dep / z, dep * h * 0.9 / z);
+        let q = |a: f32, b: f32| { let wv = noise3(a * 0.7, b * 0.7, t * 0.1, sd + 3) * 0.5; fbm(a + wv + t * 0.25, b * 1.0 - wv, t * 0.12, 6, sd + 50) * 0.5 + 0.5 };
+        let (a, b) = if pe > 0.01 { (cx_, cy_) } else { (px / z, py / z) };
+        let (sx, sy) = ((sun[0] - px) / w, (sun[1] - py) / h);
+        let l = (sx.hypot(sy)).max(1e-3);
+        [q(a, b), q(a + sx / l * 0.12, b + sy / l * 0.12), 0., 1.]
+    });
     o.map(|x, y, _| {
         let (px, py) = ((x as f32 + 0.5 + x0) * u, (y as f32 + 0.5 + y0) * u);
         let v = (py / (h * hz)).clamp(0., 1.);
@@ -571,18 +593,11 @@ fn sky(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
         let glow = ((-d * 5.).exp() * 0.7 + 0.004 / (d * d + 0.003)) * sg;
         let base = base.map(|c| c + (1. - c.min(1.)) * (glow).min(1.));
         if py > h * hz { return over([0.; 4], if over_ { src.px[y * src.w + x] } else { [low[0], low[1], low[2], 1.] }) }
-        // Bidang awan mendatar: makin dekat cakrawala makin rapat.
-        let dep = lerp(1., 0.22 / (1. - v + 0.06), pe);
-        let (cx_, cy_) = ((px - w / 2.) * dep / z, dep * h * 0.9 / z);
-        let q = |a: f32, b: f32| { let wv = noise3(a * 0.7, b * 0.7, t * 0.1, sd + 3) * 0.5; fbm(a + wv + t * 0.25, b * 1.0 - wv, t * 0.12, 6, sd + 50) * 0.5 + 0.5 };
-        let (a, b_) = if pe > 0.01 { (cx_, cy_) } else { (px / z, py / z) };
-        let n = q(a, b_);
+        let [n, near, ..] = air.sample_clamp((x as f32 + 0.5) * half, (y as f32 + 0.5) * half);
         let e = 1. - cov;
         let m = smooth(e * 0.75 + 0.08, e * 0.75 + 0.34, n) * (1. - smooth(0.86, 1., v) * pe);
         // Sisi yang menghadap matahari lebih terang.
-        let (sx, sy) = ((sun[0] - px) / w, (sun[1] - py) / h);
-        let l = (sx.hypot(sy)).max(1e-3);
-        let lit = (n - q(a + sx / l * 0.12, b_ + sy / l * 0.12)) * 3.2 + 0.55 + (1. - m) * 0.4;
+        let lit = (n - near) * 3.2 + 0.55 + (1. - m) * 0.4;
         let cl = mix3(cs, cc, lit.clamp(0., 1.)).map(|c| c + (1. - c.min(1.)) * (glow * 0.6).min(1.));
         let out = mix3(base, cl, m);
         if over_ { over(premul([cl[0], cl[1], cl[2], 1.], m), src.px[y * src.w + x]) } else { [out[0].min(1.), out[1].min(1.), out[2].min(1.), 1.] }

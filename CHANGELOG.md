@@ -1,5 +1,29 @@
 # Catatan perubahan
 
+## 0.16.0 (30 Desember 2026)
+Fokus: alur kerja delapan plugin yang paling banyak dipakai. 59 efek baru (kini 209) dan 356 preset bergambar.
+
+**Satu jendela untuk merancang**
+- **Look Designer** (Effect Stack): 52 look bergambar yang ditampilkan di atas gambar Anda sendiri, laci alat menurut tahap (Selective, Camera, Film, Color), rantai alat di bawah yang bisa diseret, scope (RGB parade, waveform, vektor warna, histogram), dan garis pembanding sebelum/sesudah
+- **Flare Designer**: 36 preset, 5 elemen baru (glint, spikes, shimmer, kaustik, orbs), hingga lima sumber cahaya, dan pemicu dinamis yang menguatkan elemen saat cahaya mendekati tepi atau tengah
+- **Particle Designer**: 33 preset, banyak sistem dalam satu efek, dan partikel anak yang lahir di sepanjang jejak, saat induknya mati, atau saat memantul. Ukuran, opacity, dan warna bisa digambar sebagai kurva dan gradien sepanjang umur
+- **Scene Setup** untuk layer 3D: banyak objek dalam lima grup, model dari berkas, teks dan shape yang ditebalkan, 21 bahan, penggandaan per grup, dan pratinjau yang bisa diputar. Mulai dari Layer > New 3D Shape > 3D Scene
+- **Browse Presets** pada setiap efek yang punya preset, lengkap dengan pencarian, kelompok, dan favorit. Cancel mengembalikan semuanya
+
+**Efek yang diperdalam**
+- **Twitch**: enam operator (Blur, Color, Light, Scale, Slide, Time) dengan sakelar, kecepatan, dan benih acak masing-masing
+- **Motion Retime**: hingga delapan titik pemandu untuk gerakan yang terlalu jauh untuk ditebak, tiga matte depan, sumber gerak pengganti, serta tampilan vektor gerak dan keyakinan
+- **3D Environment**: pantulan Studio, Daylight, Sunset, dan Neon City tanpa perlu layer panorama
+- **Color Grade** memakai roda warna
+
+**Efek baru**
+- Kamera dan film: Graduated Filter, Spot Exposure, Optical Diffusion, Edge Softness, Tilt-Shift, Haze, Anamorphic Streak, Shutter Streak, Halation, Bleach Bypass, Vintage Color Process, Film Curve, Film Damage, 4-Way Color, Selective Color, dan lainnya
+- Pembangkit: Caustics, Star Field, Aurora, Cloud Sky, Fire, Bokeh Lights, Sparkles, Flashbulbs, 3D Stroke, 3D Surface, Volumetric Lights, Sky Dome, dan lainnya
+- Gaya: Sketch, Etching, Oil Paint, Cartoon, Prism Lens, Glass Relief, Spectral Glow, Dark Glow, Pixel Mosh, Compression Damage, dan lainnya
+- Distorsi dan transisi: Rain on Lens, Infinite Zoom, Magnifier, Page Turn, Sphere Wrap, Pattern Wipe, Effect Dissolve, dan lainnya
+
+Efek baru ini dihitung di CPU; yang paling berat adalah Pixel Mosh.
+
 ## 0.15.0 (30 Desember 2026)
 Fokus: menyusun efek sendiri, objek 3D, dan GPU.
 - **Flare Designer**: susun flare dari 9 jenis elemen (cahaya inti, goresan, sinar, duri, cincin, busur pelangi, rantai iris, iris tunggal, gambar sendiri). Tiap elemen punya pengaturan sendiri, urutannya bisa diseret, cahayanya bisa digeser langsung di pratinjau, dan hasilnya bisa disimpan sebagai preset. Mulai dari 10 gaya bawaan

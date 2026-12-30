@@ -15,6 +15,7 @@
 | Efek kreatif | `crates/render/tests/efek_kreatif.rs` | Sambungan putaran, arah blur gerak, kedip, warna acuan, terang rata-rata dither, posisi gema teks |
 | Plugin | `crates/ofx-host/tests` | Plugin contoh lewat proses terpisah: arah sumbu, frame lain, nilai beranimasi, plugin rusak, plugin tidak terpasang |
 | Efek unggulan | `crates/render/tests/unggulan.rs` | Gambar antara Motion Retime terhadap gambar sebenarnya, laju beranimasi, gravitasi dan perspektif partikel, letak dan penghalang flare, jumlah salinan 3D, warna lingkungan, tekstur kulit, hentakan di marker |
+| Efek 0.16 | `crates/render/tests/baru.rs` | Semua efek baru di ukuran apa pun, preset pustaka di GPU dan CPU, partikel anak, grup adegan, titik pemandu |
 | Plugin sungguhan | contoh `coba` di `crates/ofx` | Memindai folder plugin dan merender tiap efek sekali |
 | Visual | contoh `lembar_kreatif`, `lembar_3d`, dan `lembar_efek` | Lembar kontak semua efek, diperiksa mata |
 | Manual | Daftar di bawah | GUI |
@@ -40,6 +41,15 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | TUM fr1/xyz, 200 frame lain | pose sebenarnya | lintasan meleset 1,40% |
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
+
+## Perancang 0.16
+| Yang diuji | Hasil |
+|---|---|
+| 59 efek baru pada gambar 320x180, 1x1, 3x2, dan 2x40, tiga waktu | tidak ada nilai rusak dan tidak ada yang berhenti |
+| Semua preset partikel, flare, Twitch, dan adegan 3D di GPU dibanding CPU | dalam toleransi di Vulkan perangkat lunak |
+| Motion Retime, benda melompat 110 piksel per frame | galat kuadrat 0,0112 tanpa titik pemandu, 0,0004 dengan satu titik |
+| Partikel anak, grup adegan, dan empat lingkungan bawaan | sesuai harapan |
+| Lama hitung 59 efek baru di 1080p, 2 inti CPU | median 22 md; terlama Pixel Mosh sekitar 0,8 dtk |
 
 ## Studio 0.15
 | Yang diuji | Hasil |

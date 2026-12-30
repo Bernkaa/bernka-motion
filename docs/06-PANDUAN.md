@@ -80,12 +80,20 @@ Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk me
 ## Partikel, flare, dan retime
 - **Particle Studio** paling mudah dimulai dari preset **Particles:** (Sparks, Smoke, Fire, Snowfall 3D, dan lainnya) pada Solid. Tambahkan layer Camera dan partikelnya ikut ruang 3D. Untuk teks yang buyar menjadi partikel, pilih Emitter Type **Layer** lalu pilih layer teksnya.
 - **Flare Studio** dengan Source **3D Lights** menempel pada setiap layer Light. Isi **Obscuration Layer** dengan layer yang boleh menutupi cahaya.
-- **Flare Designer**: tekan Open Designer pada Flare Studio. Tambah elemen dengan Add, seret namanya untuk mengubah urutan, klik pratinjau untuk memindahkan cahaya, lalu Save Preset. Matikan Show Background untuk melihat cahayanya saja.
-- **Effect Stack** (Effect > Stylize) menampung beberapa efek sekaligus. Strength mengatur kekuatan semuanya.
 - **Motion Retime** pada klip video: Speed 50 berarti setengah kecepatan. Beri keyframe pada Speed untuk speed ramp. Isi Input Frame Rate dengan fps klip bila berbeda dari komposisi.
 - Bila tepi objek yang bergerak cepat tampak menyeret latar, isi **Foreground Matte Layer** di Motion Retime dengan layer berisi bentuk objeknya, misalnya salinan klip yang sudah diberi Roto Brush.
+- Bila benda melompat terlalu jauh antarframe, set **Display** ke Source, naikkan **Tracking Points Used**, lalu beri keyframe pada Point 1 supaya mengikuti benda itu di gambar asli. Kembalikan Display ke Retimed Output. **Motion Vectors** dan **Confidence** memperlihatkan bagian yang masih meragukan.
 - **3D Replicator** pada 3D Shape, model, atau teks 3D. Animasikan **Reveal** dari 0 ke 100 supaya salinan muncul bergantian.
 - **Twitch** dengan Trigger **Composition Markers** menghentak tepat di marker, misalnya setelah **Ctrl+Alt+B**.
+
+## Merancang look, flare, partikel, dan adegan 3D
+Tombol di bagian atas efek pada Effect Controls membuka jendela perancang. Kiri berisi preset, tengah pratinjau, kanan pengaturan. **OK** menyimpan, **Cancel** mengembalikan semuanya. Klik bintang pada preset untuk menyimpannya di Favorites.
+
+- **Look** (Effect > Stylize > Effect Stack, lalu **Edit Look**): klik look di kiri. Alatnya muncul di rantai bawah: klik untuk mengatur, seret untuk mengubah urutan, seret keluar untuk membuang, klik mata untuk mematikan. **Tools** menambah alat, **Scopes** menampilkan alat ukur, **Compare** membandingkan sebelum dan sesudah.
+- **Flare** (**Flare Options**): preset di Presets, elemen baru di Lens Objects. Klik pratinjau untuk memindahkan cahaya. Klik kanan preset lalu **Combine With Current** untuk menggabungkan dua flare.
+- **Partikel** (**Designer**): **Add System** menambah pemancar atau partikel anak. Pilih sistemnya, lalu buka bagian yang ingin diatur dari kartu di bawah.
+- **Adegan 3D** (Layer > New 3D Shape > **3D Scene**, atau **Scene Setup** di Properties): tambah objek dari **Models**, pilih objeknya, lalu klik bahan di **Materials**. Klik nama grup untuk menggandakan isinya dengan Particle Replicator. Seret pratinjau untuk memutar, Shift + seret untuk menggeser, gulir untuk mendekat.
+- **Efek lain** yang punya preset memakai **Browse Presets**.
 
 ## Bila lambat
 Edit > Preferences menunjukkan apakah GPU sedang dipakai dan berapa ruang cache disk. Garis hijau di timeline berarti frame ada di memori, biru berarti ada di disk. Bayangan dengan Shadow Diffusion termasuk yang paling berat; isi 0 selagi menyunting.
