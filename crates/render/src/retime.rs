@@ -117,6 +117,8 @@ pub struct Opt<'a> {
     /// Pasangan titik pemandu: letak di frame `a` dan `b`, dalam piksel.
     pub guides: Vec<([f32; 2], [f32; 2])>,
     pub reach: f32,
+    /// Vektor gerak dari luar pada frame `a` dan `b`: gambar, jangkauan (piksel), arah tegak.
+    pub field: Option<([&'a Arc<Buf>; 2], f32, f32)>,
     /// Perpindahan terjauh sebagai pecahan lebar gambar; 0 = tanpa batas.
     pub limit: f32,
     pub forward: bool,
@@ -129,7 +131,7 @@ impl Opt<'_> {
     }
     fn flows(&self, c: &FlowCache, a: &Arc<Buf>, b: &Arc<Buf>) -> Arc<(Flow, Flow)> {
         let [ta, tb] = self.track.filter(|t| (t[0].w, t[0].h, t[1].w, t[1].h) == (a.w, a.h, a.w, a.h)).unwrap_or([a, b]);
-        let f = c.with(ta, tb, self.mode);
+        let f = match self.field { Some((v, z, up)) => Arc::new((given(v[0], a, z, up, 1.), given(v[1], b, z, up, -1.))), None => c.with(ta, tb, self.mode) };
         if self.guides.is_empty() && self.limit <= 0. { return f }
         let k = [a.w as f32 / f.0.w as f32, a.h as f32 / f.0.h as f32];
         let fix = |g: &Flow, from: usize| {
@@ -171,6 +173,18 @@ impl Opt<'_> {
         Arc::new((fix(&f.0, 0), fix(&f.1, 1)))
     }
 }
+/// Aliran dari gambar vektor: merah = ke kanan, hijau = tegak, abu-abu = diam. Mundur memakai gerak yang tiba di `b`.
+fn given(m: &Buf, like: &Buf, z: f32, up: f32, sg: f32) -> Flow {
+    let k = (like.w.max(like.h) as f32 / 720.).max(1.);
+    let (w, h) = (((like.w as f32 / k) as usize).max(16), ((like.h as f32 / k) as usize).max(16));
+    let (kx, ky) = (like.w as f32 / w as f32, like.h as f32 / h as f32);
+    let d = (0..w * h).into_par_iter().map(|i| {
+        let q = m.sample_clamp(((i % w) as f32 + 0.5) * kx + (like.ox - m.ox) as f32, ((i / w) as f32 + 0.5) * ky + (like.oy - m.oy) as f32);
+        if q[3] < 0.01 { return [0.; 2] }
+        [(q[0] / q[3] - 0.5) * 2. * z / kx * sg, (q[1] / q[3] - 0.5) * 2. * z * up / ky * sg]
+    }).collect();
+    Flow { w, h, d }
+}
 /// Pergantian adegan: gerak yang ditemukan tidak menjelaskan bedanya kedua frame.
 fn cut(a: &Buf, b: &Buf, f: &Flow, k: [f32; 2]) -> bool {
     let (mut raw, mut fit) = (0f32, 0f32);
@@ -186,7 +200,7 @@ fn cut(a: &Buf, b: &Buf, f: &Flow, k: [f32; 2]) -> bool {
     raw / n > 0.14 && fit / n > 0.09
 }
 /// Dorong tiap piksel ke tempatnya pada waktu `u`; celah ditambal dari `back`.
-fn push(a: &Buf, b: &Buf, fl: &(Flow, Flow), k: [f32; 2], u: f32, back: &Buf) -> Buf {
+fn push(a: &Buf, b: &Buf, fl: &(Flow, Flow), k: [f32; 2], u: f32, back: &Buf, lead: f32) -> Buf {
     let mut acc = vec![[0f32; 5]; a.w * a.h];
     for (src, f, t, w0) in [(a, &fl.0, u, 1. - u), (b, &fl.1, 1. - u, u)] {
         let r = &if t == u { &fl.1 } else { &fl.0 };
@@ -196,12 +210,14 @@ fn push(a: &Buf, b: &Buf, fl: &(Flow, Flow), k: [f32; 2], u: f32, back: &Buf) ->
             let m = r.sample(qx + v[0], qy + v[1]);
             let tr = 1. - smooth(0.8, 3., (v[0] + m[0]).hypot(v[1] + m[1])) * 0.95;
             let (px, py) = (x as f32 + v[0] * k[0] * t, y as f32 + v[1] * k[1] * t);
+            // Vektor dari luar tidak menyebut mana yang di depan; yang bergerak lebih jauh dianggap menutupi yang diam.
+            let front = 1. + lead * smooth(1., 12., (v[0] * k[0]).hypot(v[1] * k[1]));
             let (i, j) = (px.floor(), py.floor());
             let (fx, fy) = (px - i, py - j);
             for (dx, dy, w) in [(0, 0, (1. - fx) * (1. - fy)), (1, 0, fx * (1. - fy)), (0, 1, (1. - fx) * fy), (1, 1, fx * fy)] {
                 let (i, j) = (i as i32 + dx, j as i32 + dy);
                 if i < 0 || j < 0 || i >= a.w as i32 || j >= a.h as i32 { continue }
-                let w = w * w0 * tr;
+                let w = w * w0 * tr * front;
                 let q = src.px[y * a.w + x];
                 let d = &mut acc[j as usize * a.w + i as usize];
                 for c in 0..4 { d[c] += q[c] * w }
@@ -235,7 +251,7 @@ pub fn guided(c: &FlowCache, a: &Arc<Buf>, b: &Arc<Buf>, u: f32, op: &Opt) -> Bu
         let sure = ta.max(tb);
         if sure > 0.6 { p } else { mix(mix(a.px[y * a.w + x], b.px[y * a.w + x], u), p, lerp(0., 1., sure / 0.6)) }
     });
-    if op.forward { push(a, b, &fl, k, u, &o) } else { o }
+    if op.forward || op.field.is_some() { push(a, b, &fl, k, u, &o, if op.field.is_some() { 60. } else { 0. }) } else { o }
 }
 /// Tampilan pemeriksaan: arah gerak sebagai warna (rona = arah, jenuh = jauh) atau keyakinan.
 pub fn inspect(c: &FlowCache, a: &Arc<Buf>, b: &Arc<Buf>, op: &Opt, trust: bool) -> Buf {

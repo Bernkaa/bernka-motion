@@ -227,11 +227,37 @@ impl App {
         }
         if crate::designer::designable(&g.kind) && ui.add_sized([ui.available_width(), 26.], egui::Button::new(format!("{}  {}", ic::MAGIC_WAND, crate::designer::label(&g.kind)))).clicked() { self.open_designer(l.id, g.uid) }
         if g.kind == "fx.formula" { self.formula_help(ui, l, g) }
+        if g.kind == "fx.twitch" && g.prop("trigger").is_some_and(|p| p.value.num() == 0.) && ui.button("Convert to Keyframes").on_hover_text("Ubah hentakan otomatis menjadi keyframe pada Twitch Now, supaya tiap hentakan bisa digeser, dihapus, atau dikuatkan di timeline").clicked() { self.bake_twitch(l.id, g.uid) }
         self.prop_list(ui, p, c, l, g);
+        if g.kind == "opt.mask" && g.prop("mask").is_some_and(|m| m.value.num() > l.masks().count() as f64) { ui.label(RichText::new("Mask itu belum ada di layer ini. Gambar mask dulu dengan Pen atau Rectangle Tool.").small().color(ROSE)); }
         ui.add_space(4.);
-        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("part.")) {
+        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("part.") || x.kind.starts_with("opt.")) {
             ui.horizontal(|ui| { ui.add_space(12.); ui.vertical(|ui| self.group_box(ui, p, c, l, x)) });
         }
+    }
+    /// Hentakan otomatis menjadi pasangan keyframe: puncak lalu nol, ditahan sampai hentakan berikutnya.
+    fn bake_twitch(&mut self, layer: u64, group: u64) {
+        let p = self.proj.clone();
+        let Some((c, l)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| Some((c, c.layer(layer)?))) else { return };
+        let Some(g) = l.root.find_group(group) else { return };
+        let r = bm_render::Renderer::new(&p, &self.engine.media, &self.engine.content);
+        let v = bm_render::twitches(&r.params(c, l, g, self.time), l.local(l.tout).max(0.));
+        if v.is_empty() { return self.err("Tidak ada hentakan pada pengaturan ini") }
+        let n = v.len();
+        self.group_edit(layer, group, "Convert to Keyframes", |g| {
+            if let Some(q) = g.prop_mut("pulse") {
+                q.keys.clear();
+                q.expr = None;
+                for (i, (t, d)) in v.iter().enumerate() {
+                    let next = v.get(i + 1).map_or(f64::MAX, |x| x.0);
+                    q.set_key(*t, Value::Num(100.));
+                    if t + d < next - 1e-4 { q.set_key(t + d, Value::Num(0.)); }
+                }
+                for k in &mut q.keys { k.interp = if k.v.num() > 0. { bm_core::Interp::Linear } else { bm_core::Interp::Hold } }
+            }
+            if let Some(q) = g.prop_mut("trigger") { q.value = Value::Num(2.) }
+        });
+        self.say(format!("{n} hentakan menjadi keyframe pada Twitch Now"));
     }
     pub fn prop_list(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
         self.prop_part(ui, p, c, l, g, None)

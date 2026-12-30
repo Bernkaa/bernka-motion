@@ -359,6 +359,40 @@ impl Bvh {
         for (k, i) in self.ix.iter().enumerate() { r[*i as usize] = k as u32 }
         r
     }
+    /// Segitiga terdekat pada `o + d*s`: (s, indeks, u, v).
+    pub fn near(&self, t: &[Tri], o: Vec3, d: Vec3, lo: f32, hi: f32) -> Option<(f32, u32, f32, f32)> {
+        if self.n.is_empty() { return None }
+        let inv = d.recip();
+        let mut best: Option<(f32, u32, f32, f32)> = None;
+        let mut hi = hi;
+        let mut st = [0u32; 64];
+        let mut k = 1;
+        while k > 0 {
+            k -= 1;
+            let n = &self.n[st[k] as usize];
+            let (a, b) = ((n.lo - o) * inv, (n.hi - o) * inv);
+            let (s0, s1) = (a.min(b).max_element().max(lo), a.max(b).min_element().min(hi));
+            if s0.is_nan() || s0 > s1 * 1.000_01 { continue }
+            if n.c == 0 {
+                if k + 2 <= 64 { st[k] = n.a; st[k + 1] = n.a + 1; k += 2 }
+                continue;
+            }
+            for i in &self.ix[n.a as usize..(n.a + n.c) as usize] {
+                let p = &t[*i as usize].p;
+                let (e1, e2) = (p[1] - p[0], p[2] - p[0]);
+                let h = d.cross(e2);
+                let det = e1.dot(h);
+                if det.abs() < 1e-12 { continue }
+                let s = o - p[0];
+                let u = s.dot(h) / det;
+                let q = s.cross(e1);
+                let v = d.dot(q) / det;
+                let w = e2.dot(q) / det;
+                if u >= 0. && v >= 0. && u + v <= 1. && w > lo && w < hi { hi = w; best = Some((w, *i, u, v)) }
+            }
+        }
+        best
+    }
     /// Apakah ada segitiga pada `o + d*s` dengan `s` di antara `lo` dan `hi`.
     pub fn hit(&self, t: &[Tri], o: Vec3, d: Vec3, lo: f32, hi: f32) -> bool {
         if self.n.is_empty() {
@@ -564,6 +598,14 @@ pub fn indirect(s: &Surf, v: Vec3, e: Option<&Env>) -> Vec3 {
     let sp = fr * around(e, r, s.rough) * (1. - s.rough * 0.25);
     let df = s.base * (1. - s.metal) * around(e, s.n, 1.) * 1.15;
     (df + sp) * s.ao
+}
+/// Arah pantul, bagian yang dipantulkan, dan pantulan lingkungan yang sudah terhitung di `indirect`.
+pub fn mirror(s: &Surf, v: Vec3, e: Option<&Env>) -> (Vec3, Vec3, Vec3) {
+    let nv = s.n.dot(v).max(1e-3);
+    let f0 = Vec3::splat(0.04).lerp(s.base, s.metal);
+    let r = (s.n * 2. * s.n.dot(v) - v).normalize_or_zero();
+    let fr = (f0 + (Vec3::splat(1. - s.rough).max(f0) - f0) * (1. - nv).powi(5)) * (1. - s.rough * 0.25) * s.ao;
+    (r, fr, around(e, r, s.rough))
 }
 /// Cahaya langsung dari arah `l`; hasil belum dikali warna cahaya.
 pub fn direct(s: &Surf, v: Vec3, l: Vec3) -> Vec3 {

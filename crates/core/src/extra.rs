@@ -111,6 +111,7 @@ pub const MORE: &[GSpec] = &[
     // --- Isi adegan 3D ---
     g("obj.model", "3D Object", "Scene", &[
         ch("source", "Object", 0, &["Primitive", "Model File", "Extruded Layer"]), ch("shape", "Shape", 1, &["Sphere", "Cube", "Cylinder", "Cone", "Torus", "Capsule", "Plane"]), file("file", "Model File", &["glb", "gltf", "obj", "stl"]), ly("layer", "Text or Shape Layer"),
+        ck("seq", "3D Sequence", false), n("seq_fps", "Sequence Frame Rate", 30., 0.1, 240.), ck("seq_loop", "Loop Sequence", true),
         ch("group", "Group", 0, &["1", "2", "3", "4", "5"]),
         p3("position", "Position", 0., 0., 0.), an("rotation_x", "X Rotation", 0.), an("rotation_y", "Y Rotation", 0.), an("rotation_z", "Z Rotation", 0.), pc("scale", "Scale", 100., 0., 10000.),
         p3("size", "Size", 300., 300., 300.), pc("round", "Roundness", 8., 0., 100.), pc("tube", "Torus Thickness", 45., 1., 100.), n("detail", "Detail", 48., 3., 256.),
@@ -133,6 +134,7 @@ const SECTIONS: &[(&str, &[(&str, &str)])] = &[
     ("fx.emitter", &[("emitter", "Emitter"), ("life", "Particle"), ("size_life", "Over Life"), ("gravity", "Physics"), ("field", "Force Field"), ("trail", "Rendering"), ("parent", "Emit From Parent System")]),
     ("part.system", &[("emitter", "Emitter"), ("life", "Particle"), ("size_life", "Over Life"), ("gravity", "Physics"), ("field", "Force Field"), ("trail", "Rendering"), ("parent", "Emit From Parent System")]),
     ("fx.flares", &[("source", "Positioning"), ("p2", "Additional Flares"), ("bright", "Global Parameters"), ("dirt", "Lens Texture"), ("flicker", "Flicker"), ("edge", "Dynamic Triggering"), ("mask", "Foreground Layers"), ("only", "Render Mode")]),
+    ("fx.swarm", &[("speed", "Behavior"), ("shape", "Appearance"), ("trail", "Rendering")]),
     ("fx.retimer", &[("quality", "Motion Estimation"), ("matte", "Foreground / Background"), ("guides", "Tracking Points")]),
     ("fx.stroke3d", &[("start", "Path"), ("taper", "Taper"), ("bend", "Transform"), ("copies", "Repeater"), ("camera", "Rendering")]),
     ("fx.surface", &[("amp", "Fractal"), ("draw", "Material"), ("camera", "Rendering")]),

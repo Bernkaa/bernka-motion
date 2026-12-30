@@ -141,6 +141,9 @@ struct System {
     floor: Option<(f32, f32)>,
     field: Option<(Vec3, f32, f32, f32, bool)>,
     grain: Vec<([f32; 2], [f32; 3])>,
+    /// Titik acak di permukaan model 3D: letak, arah luar, warna bahan.
+    skin: Vec<(Vec3, Vec3, [f32; 3])>,
+    fluid: bool,
     shift: [f32; 2],
     warm: f64,
     /// Letak pemancar tiap 1/60 detik sejak `t0`; beberapa pemancar bila sumbernya cahaya.
@@ -173,6 +176,8 @@ impl System {
         let c = [p.c("c1"), p.c("c2"), p.c("c3")];
         if kind == 6 { shift = [0.; 2]; grain = crate::fx7::mask_points(p, cx, 4.).into_iter().flat_map(|m| m.0).map(|q| (q, [c[0][0], c[0][1], c[0][2]])).collect() }
         if matches!(kind, 4 | 6 | 7) && grain.is_empty() { return None }
+        let skin = if kind == 8 { cx.comp.layer(p.n("layer") as u64).and_then(|l| cx.r.skin(cx.comp, l, cx.t, s, cx.depth, p.n("seed") as u64)).unwrap_or_default() } else { vec![] };
+        if kind == 8 && skin.is_empty() { return None }
         let (first, last) = (((lt - life * (1. + lr as f64)) * rate).floor().max((-warm * rate).floor()) as i64, (lt * rate).floor() as i64);
         let first = first.max(last - 60_000);
         let t0 = first as f64 / rate.max(1e-6);
@@ -202,7 +207,7 @@ impl System {
             force: Vec3::new(w[0] as f32, w[1] as f32 + p.f("gravity"), w[2] as f32), drag: p.f("drag").max(0.), turb: [p.f("turb"), p.f("turb_size").max(1.), p.f("turb_speed")],
             floor: p.b("floor").then(|| (p.f("floor_y"), p.f("bounce") / 100.)),
             field: p.b("field").then(|| (v3("f_pos"), p.f("f_radius").max(1.), p.f("f_force"), p.f("f_swirl"), p.b("f_hard"))),
-            grain, shift, warm, track, t0, inherit: p.f("inherit") / 100., c, cm: p.i("color_mode"), grad: bm_core::value::gradient(p.get("grad").text()), first, last, births: None, c_mix: 0.,
+            grain, skin, fluid: p.i("turb_type") == 1, shift, warm, track, t0, inherit: p.f("inherit") / 100., c, cm: p.i("color_mode"), grad: bm_core::value::gradient(p.get("grad").text()), first, last, births: None, c_mix: 0.,
         })
     }
     fn place(&self, k: usize, t: f64) -> Vec3 {
@@ -242,6 +247,7 @@ impl System {
             4 | 6 => { let g = grain[(id >> 7) as usize % grain.len()]; col = g.1; let j = if self.kind == 6 { 0.4 } else { 1. }; (Vec3::new(g.0[0] + shift[0] + r2(1) * j, g.0[1] + shift[1] + r2(2) * j, o.z + r2(3) * size3[2] * 0.5), Vec3::new(r2(4), r2(5), r2(6))) }
             7 => { let g = grain[(i.unsigned_abs() as usize).wrapping_mul(7919) % grain.len()]; col = g.1; (Vec3::new(g.0[0] + shift[0], g.0[1] + shift[1], o.z), Vec3::new(r2(4), r2(5), r2(6))) }
             5 => { col = self.track[tr].1; (o, Vec3::ZERO) }
+            8 => { let g = self.skin[(id >> 7) as usize % self.skin.len()]; col = g.2; (g.0, g.1) }
             _ => (o, Vec3::ZERO),
         } };
         let dir = match self.dirm {
@@ -275,7 +281,13 @@ impl System {
                 let g = q / tsz;
                 let e = (born as f32 + t) * tev;
                 // Tiga medan derau yang saling digeser; partikel berdekatan bergerak bersama seperti asap.
-                a += Vec3::new(noise3(g.x, g.y, g.z + e, 11), noise3(g.x + 37.2, g.y, g.z + e, 12), noise3(g.x, g.y + 71.9, g.z + e, 13)) * turb * smooth(0., 0.4, t);
+                if self.fluid {
+                    // Medan tanpa sumber (curl): partikel terseret arus berpusar seperti cairan atau asap tebal.
+                    let f = |q: Vec3| Vec3::new(noise3(q.x, q.y, q.z + e, 11), noise3(q.x + 37.2, q.y, q.z + e, 12), noise3(q.x, q.y + 71.9, q.z + e, 13));
+                    let d = 0.08;
+                    let (x, y, z) = ((f(g + Vec3::X * d) - f(g - Vec3::X * d)) / (2. * d), (f(g + Vec3::Y * d) - f(g - Vec3::Y * d)) / (2. * d), (f(g + Vec3::Z * d) - f(g - Vec3::Z * d)) / (2. * d));
+                    a += (Vec3::new(y.z - z.y, z.x - x.z, x.y - y.x) * turb * 1.2 - v) * 2.2;
+                } else { a += Vec3::new(noise3(g.x, g.y, g.z + e, 11), noise3(g.x + 37.2, g.y, g.z + e, 12), noise3(g.x, g.y + 71.9, g.z + e, 13)) * turb * smooth(0., 0.4, t); }
             }
             if let Some((c, r, f, sw, _)) = self.field {
                 let d = q - c;
@@ -310,7 +322,7 @@ impl System {
         match self.cm {
             0 => { let (a, z, f) = if u < 0.5 { (c[0], c[1], u * 2.) } else { (c[1], c[2], u * 2. - 1.) }; std::array::from_fn(|i| lerp(a[i], z[i], f)) }
             1 => { let k = c[(rnd(id, 20) as f32 * 2.999) as usize]; [k[0], k[1], k[2]] }
-            2 => if matches!(self.kind, 4 | 5 | 7) || self.births.is_some() { col } else { [c[0][0], c[0][1], c[0][2]] },
+            2 => if matches!(self.kind, 4 | 5 | 7 | 8) || self.births.is_some() { col } else { [c[0][0], c[0][1], c[0][2]] },
             4 => bm_core::value::gradient_at(&self.grad, u),
             5 => bm_core::value::gradient_at(&self.grad, rnd(id, 20) as f32),
             // Cepat = panas.
@@ -389,11 +401,43 @@ pub(crate) fn emit(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
     out.dots = deep.into_iter().map(|d| d.1).collect();
     out
 }
+/// Bayangan antarpartikel: kepadatan dikumpulkan di petak 3D, lalu tiap partikel meredup menurut yang menghalangi cahayanya.
+fn darken(v: &mut [Part], p: &Params, cx: &Ctx, k: f32) {
+    let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+    for q in v.iter() { lo = lo.min(q.q); hi = hi.max(q.q) }
+    const N: usize = 40;
+    let size = p.f("size").max(0.1);
+    let cell = ((hi - lo).max_element() / (N as f32 - 1.)).max(size * 0.5).max(1e-3);
+    let at = |q: Vec3| { let u = ((q - lo) / cell).clamp(Vec3::ZERO, Vec3::splat(N as f32 - 1.)); (u.x as usize, u.y as usize, u.z as usize) };
+    let mut g = vec![0f32; N * N * N];
+    let op = p.f("opacity") / 100.;
+    let w = op * (size * 0.8 / cell).powi(2).min(1.);
+    for q in v.iter() { let (x, y, z) = at(q.q); g[(z * N + y) * N + x] += w }
+    // Cahaya pertama yang bukan ambient; tanpa cahaya, dari kiri atas depan.
+    let lamp = cx.comp.layers.iter().filter(|l| l.kind == LayerKind::Light && l.visible && l.active(cx.t)).find_map(|l| { let q = cx.r.params(cx.comp, l, l.root.child("light")?, cx.t); if q.i("type") == 0 { return None } Some(bm_core::eval::layer_matrix(cx.r.proj, cx.comp, l, cx.t).transform_point3(glam::DVec3::ZERO).as_vec3()) });
+    let dir = Vec3::new(-0.45, -0.8, -0.4).normalize();
+    v.par_iter_mut().for_each(|q| {
+        let d = lamp.map_or(dir, |l| (l - q.q).normalize_or(dir));
+        // Titik awal digoyang supaya batas petak tidak terlihat.
+        let j = rnd(q.id, 41) as f32;
+        let mut s = 0.;
+        for i in 0..24 {
+            let e = q.q + d * cell * (i as f32 + 0.8 + j);
+            if e.cmplt(lo - cell).any() || e.cmpgt(hi + cell).any() { break }
+            let (x, y, z) = at(e);
+            s += g[(z * N + y) * N + x];
+        }
+        let t = (1. - k) + k * (-s * 0.55).exp();
+        q.col = q.col.map(|c| c * t);
+    });
+}
 fn show(sy: &System, p: &Params, cx: &Ctx, s: f32, org: [i32; 2], out: &mut Draws, deep: &mut Vec<(f32, Sprite)>) {
     let (first, last) = sy.count();
     if last < first || (sy.births.is_none() && sy.rate <= 0.) { return }
     let sprite = other(cx, p, "sprite", s.max(0.25));
-    let parts: Vec<Part> = (first..=last).into_par_iter().filter_map(|i| sy.sim(i, 0.)).collect();
+    let mut parts: Vec<Part> = (first..=last).into_par_iter().filter_map(|i| sy.sim(i, 0.)).collect();
+    let dark = p.f("shade") / 100.;
+    if dark > 0. && !parts.is_empty() { darken(&mut parts, p, cx, dark) }
     let eye = Eye::new(cx, p.b("camera"), s, org);
     let lut = |k: &str, on: bool| on.then(|| if let bm_core::Value::Curve(c) = p.get(k) { crate::fx::curve_lut(&c) } else { vec![1.; 2] });
     let (size, szr, sc, oc, op) = (p.f("size"), p.f("size_r") / 100., p.i("size_life"), p.i("op_life"), p.f("opacity") / 100.);
@@ -552,7 +596,16 @@ fn retimer(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let track = cx.comp.layer(p.n("track") as u64).filter(|l| l.id != cx.layer.id);
     let sens = p.f("sens") / 100.;
     // Titik pemandu: letaknya dibaca pada kedua frame sumber, jadi keyframe-nya mengikuti gambar asli.
-    let marks = |k: f64, like: &Buf| -> Vec<([f32; 2], [f32; 2])> { (1..=p.i("guides").min(8)).map(|i| { let g = |k: f64| like.to_px(Params { t: at(k), ..*p }.v2(&format!("g{i}"))); (g(k), g(k + 1.)) }).collect() };
+    let splines = p.b("splines");
+    let marks = |k: f64, like: &Buf| -> Vec<([f32; 2], [f32; 2])> { let mut v: Vec<_> = (1..=p.i("guides").min(8)).map(|i| { let g = |k: f64| like.to_px(Params { t: at(k), ..*p }.v2(&format!("g{i}"))); (g(k), g(k + 1.)) }).collect();
+        if splines {
+            // Mask yang dianimasikan menjadi garis pemandu: titik di pecahan panjang yang sama dipasangkan.
+            let g = |k: f64| crate::fx7::mask_points(&Params { t: at(k), ..*p }, cx, 4.);
+            for (a, z) in g(k).iter().zip(&g(k + 1.)) { for j in 0..14 { let e = |v: &[[f32; 2]]| { let q = v[(j * (v.len() - 1)) / 13]; like.to_px([q[0] as f64, q[1] as f64]) }; if v.len() < 80 { v.push((e(&a.0), e(&z.0))) } } }
+        }
+        v
+    };
+    let outer = cx.comp.layer(p.n("vectors") as u64).filter(|l| l.id != cx.layer.id);
     let show = p.i("display");
     let one = |u: f64| -> Option<Buf> {
         let f = u * fps;
@@ -566,7 +619,9 @@ fn retimer(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             _ => {
                 let (x, z) = (get(a)?, get(a + 1.)?);
                 let tr = track.and_then(|l| Some([fit(l, a, &x, false)?, fit(l, a + 1., &z, false)?]));
+                let vf = outer.and_then(|l| Some([fit(l, a, &x, false)?, fit(l, a + 1., &z, false)?]));
                 let op = crate::retime::Opt {
+                    field: vf.as_ref().map(|v| ([&v[0], &v[1]], p.f("vec_scale") * b.scale, if p.b("vec_flip") { -1. } else { 1. })),
                     mode: (p.i("quality") == 0) as u8 | ((p.i("prep") == 1) as u8) << 1, track: tr.as_ref().map(|t| [&t[0], &t[1]]), guides: marks(a, &x), reach: p.f("reach") * b.scale,
                     limit: if sens >= 1. { 0. } else { sens * sens * 0.5 + 1e-4 }, forward: p.i("warp") == 1, smart: p.b("smart"),
                 };

@@ -437,13 +437,25 @@ impl Jolt {
         self.slip == 0. && self.mb == [0.; 2] && self.anchor == [0.; 2] && p.i("border") == 0 && p.i("blur_mode") == 0 && p.f("blur_op") >= 100.
     }
 }
+/// Hentakan otomatis sepanjang `len` detik sebagai (waktu, lama): dipakai untuk mengubahnya menjadi keyframe.
+pub fn twitches(p: &Params, len: f64) -> Vec<(f64, f64)> {
+    let (sp, sd, ch) = (p.n("speed").max(0.01), p.n("seed") as u64, p.f("chance") / 100.);
+    let dec = (p.f("attack").clamp(0., 0.95) + p.f("decay").clamp(0.05, 1.)).min(1.) as f64;
+    (0..((len * sp).ceil() as i64).min(4000)).filter(|i| (rnd(hash(sd ^ (*i as u64).wrapping_mul(0x1234_5677)), 0) as f32) < ch).map(|i| (i as f64 / sp, dec / sp)).collect()
+}
 pub(crate) fn jolt(p: &Params, cx: &Ctx, lt: f64, s: f32) -> Jolt {
     let (am, sp, sd) = (p.f("amount") / 100., p.n("speed").max(0.01), p.n("seed") as u64);
     let beat = if p.i("trigger") == 1 { Some(crate::fx4::beat(cx)) } else { None };
+    // Manual: tiap keyframe bernilai di atas nol adalah satu hentakan, dengan undian menurut waktunya.
+    let hand = (p.i("trigger") == 2).then(|| (p.group.prop("pulse").map_or(0, |q| q.keys.iter().filter(|k| k.t <= lt + 1e-6 && k.v.num() > 0.).map(|k| (k.t * 1000.).round() as i64).next_back().unwrap_or(0)), { let early = p.group.prop("pulse").is_some_and(|q| q.keys.first().is_some_and(|k| k.t > lt + 1e-6)); if early { 0. } else { p.f("pulse") / 100. } }));
     let (att, dec) = (p.f("attack").clamp(0., 0.95), p.f("decay").clamp(0.05, 1.));
     // Tiap operator punya jam dan undian sendiri; bila kecepatan dan benihnya sama, semuanya serempak.
     let op = |k: &str| -> Option<(u64, f32)> {
         if !p.b(&format!("on_{k}")) { return None }
+        if let Some((i, e)) = hand {
+            let sd = sd ^ (p.n(&format!("seed_{k}")) as u64).wrapping_mul(0x9E37_79B9);
+            return (e * am > 1e-3).then(|| (hash(sd ^ (i as u64).wrapping_mul(0x1234_5677)), e * am));
+        }
         let v = p.n(&format!("speed_{k}")).max(1.) / 100. * sp;
         // Hentakan mengikuti waktu, atau tepat di marker komposisi (misalnya dari Mark Music Beats).
         let (i, u) = match beat { Some(None) => return None, Some(Some((i, d))) => (i as i64, (d * v) as f32), None => { let i = (lt * v).floor() as i64; (i, (lt * v - i as f64) as f32) } };

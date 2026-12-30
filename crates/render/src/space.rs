@@ -133,7 +133,45 @@ pub fn is_model(f: &Footage) -> bool {
     f.kind == FootageKind::Model
 }
 
+/// Berkas ke berapa dalam urutan bernomor (`nama_0001.obj`) pada waktu `t`.
+fn sequence(p: &Params, t: f64) -> String {
+    static LEN: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(vec![]);
+    let f = p.get("file").text().to_string();
+    let Some((stem, ext)) = f.rsplit_once('.') else { return f };
+    let d = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    if d == 0 || d > 9 { return f }
+    let (head, num) = stem.split_at(stem.len() - d);
+    let first: u64 = num.parse().unwrap_or(0);
+    let name = |i: u64| format!("{head}{:0d$}.{ext}", first + i);
+    // Banyaknya berkas dihitung sekali per urutan.
+    let mut m = LEN.lock().unwrap();
+    let n = m.iter().find(|x| x.0 == f).map(|x| x.1).unwrap_or_else(|| { let n = (1..100_000).find(|i| !std::path::Path::new(&name(*i)).is_file()).unwrap_or(1); if m.len() > 32 { m.clear() } m.push((f.clone(), n)); n });
+    let i = (t.max(0.) * p.n("seq_fps") + 1e-6).floor() as u64;
+    name(if p.b("seq_loop") { i % n } else { i.min(n - 1) })
+}
 impl<'r> Renderer<'r> {
+    /// Titik acak merata di permukaan layer 3D, untuk pemancar partikel: letak dunia, normal, warna bahan.
+    pub(crate) fn skin(&self, c: &Comp, l: &Layer, t: f64, s: f32, depth: u32, seed: u64) -> Option<Vec<(glam::Vec3, glam::Vec3, [f32; 3])>> {
+        if depth > 6 { return None }
+        let m = self.model_of(c, l, t, s, depth + 1)?;
+        let pose = self.posed(c, l, &m, t);
+        let mx = layer_matrix(self.proj, c, l, t);
+        let nm = glam::DMat3::from_mat4(mx).inverse().transpose();
+        let mut sum = 0f64;
+        let acc: Vec<f64> = pose.tris.iter().map(|t| { sum += (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).length() as f64; sum }).collect();
+        if sum <= 0. { return None }
+        use bm_core::noise::rnd;
+        Some((0..20_000u64).map(|i| {
+            let id = bm_core::noise::hash(seed ^ (i + 1) * 0x9E37_79B9);
+            let q = &pose.tris[acc.partition_point(|a| *a < rnd(id, 1) * sum).min(acc.len() - 1)];
+            let (a, b) = ((rnd(id, 2) as f32).sqrt(), rnd(id, 3) as f32);
+            let w = [1. - a, a * (1. - b), a * b];
+            let p = q.p[0] * w[0] + q.p[1] * w[1] + q.p[2] * w[2];
+            let n = q.n[0] * w[0] + q.n[1] * w[1] + q.n[2] * w[2];
+            let k = m.mats[q.mat as usize].color;
+            (mx.transform_point3(p.as_dvec3()).as_vec3(), (nm * n.as_dvec3()).normalize_or_zero().as_vec3(), [k.x, k.y, k.z].map(mesh::srgb))
+        }).collect())
+    }
     /// Apakah layer ini digambar sebagai benda 3D, bukan bidang datar.
     pub(crate) fn solid3(&self, c: &Comp, l: &Layer, t: f64) -> bool {
         match l.kind {
@@ -176,6 +214,7 @@ impl<'r> Renderer<'r> {
         for p in &objs {
             for k in ["layer", "texture", "bump"] { if let Some(x) = refer(p, k) { match self.fingerprint(c, x, t, 1., x.effects().count()) { Some(v) => h.u(v), None => known = false } } }
         }
+        for p in objs.iter().filter(|p| p.i("source") == 1 && p.b("seq")) { h.s(&sequence(p, l.local(t))) }
         if known { if let Some(m) = self.cache.made.lock().unwrap().iter().find(|m| m.0 == h.0 && m.1.is_none()) { return m.2.clone() } }
         let m = self.build_scene(c, l, g, &objs, t, s, depth).map(Arc::new);
         if known {
@@ -205,7 +244,7 @@ impl<'r> Renderer<'r> {
         for p in objs {
             let tex = look(p.n("texture"));
             let (m, own) = match p.i("source") {
-                1 => { let f = p.get("file"); if f.text().is_empty() { continue } let f = Footage { path: f.text().into(), kind: FootageKind::Model, w: 1, h: 1, fps: 0., dur: 0., has_audio: false }; let Some(m) = self.media.model(&f) else { continue }; (m, p.b("own")) }
+                1 => { let f = p.get("file"); if f.text().is_empty() { continue } let path = if p.b("seq") { sequence(p, l.local(t)) } else { f.text().into() }; let f = Footage { path, kind: FootageKind::Model, w: 1, h: 1, fps: 0., dur: 0., has_audio: false }; let Some(m) = self.media.model(&f) else { continue }; (m, p.b("own")) }
                 2 => {
                     let Some(x) = c.layer(p.n("layer") as u64).filter(|x| x.id != l.id && matches!(x.kind, LayerKind::Text | LayerKind::Shape)) else { continue };
                     let mut q = bm_core::new_group("geometry", [1.; 2]);
@@ -495,6 +534,9 @@ impl<'r> Renderer<'r> {
         }
         let env = self.environ(c, l, t, s);
         let ao = self.fx3d(c, l, "fx.ao", t).last().map(|p| Ao { amount: p.f("amount") / 100., radius: p.f("radius").max(1.), n: p.i("samples").clamp(4, 64) }).filter(|a| a.amount > 0.);
+        let mir = self.fx3d(c, l, "fx.reflect3d", t).last().map(|p| (p.f("amount") / 100., p.f("rough") / 100., p.i("bounces").clamp(1, 4), p.f("range"))).filter(|m| m.0 > 0.);
+        // Sama dengan bobot lingkungan di `shade_px`.
+        let ambient = if !lit || sc.lights.is_empty() { 1. } else { sc.lights.iter().filter(|l| l.kind == 0).map(|l| (l.col[0] + l.col[1] + l.col[2]) / 3.).sum::<f32>() + if env.is_some() { 1. } else { 0.12 } };
         let k = 1. / ts.len() as f32;
         let mut out: Option<(Buf, Vec<f32>)> = None;
         for tt in &ts {
@@ -508,10 +550,10 @@ impl<'r> Renderer<'r> {
                 g.solid(&crate::gpu::benda::Job { m, pose: &pose, mx, cam: &cam, s, lights: if lit { &sc.lights } else { &[] }, casters: cast, env: env.as_ref(), ao }, v, r)
             };
             #[cfg(feature = "gpu")]
-            let job: Option<&GpuShade> = Some(&on_gpu);
+            let job: Option<&GpuShade> = mir.is_none().then_some(&on_gpu);
             #[cfg(not(feature = "gpu"))]
             let job: Option<&GpuShade> = None;
-            let Some((b, z)) = raster(m, &pose, mx, &cam, s, (cw, ch), &|p, n, v, q| shade_px(q, p, n, v, if lit { sc } else { &NONE }, shade.then_some(l.id), env.as_ref()), ao, job) else { continue };
+            let Some((b, z)) = raster(m, &pose, mx, &cam, s, (cw, ch), &|p, n, v, q| shade_px(q, p, n, v, if lit { sc } else { &NONE }, shade.then_some(l.id), env.as_ref()), ao, mir.map(|m| Mir { amount: m.0, rough: m.1, bounces: m.2, range: m.3, env: env.as_ref(), ambient }), job) else { continue };
             if ts.len() == 1 {
                 out = Some((b, z));
                 break;
@@ -582,7 +624,7 @@ pub(crate) type Vis = [(f32, u32); SS * SS];
 pub(crate) type GpuShade<'a> = dyn Fn(&[Vis], [i32; 4]) -> Option<Vec<Px>> + 'a;
 /// Raster model ke piksel layar. Hasil: warna premultiplied dan kedalaman per piksel.
 #[allow(clippy::type_complexity)]
-fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch): (usize, usize), light: &(dyn Fn(DVec3, Vec3, Vec3, &Surf) -> Vec3 + Sync), ao: Option<Ao>, gpu: Option<&GpuShade>) -> Option<(Buf, Vec<f32>)> {
+fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch): (usize, usize), light: &(dyn Fn(DVec3, Vec3, Vec3, &Surf) -> Vec3 + Sync), ao: Option<Ao>, mir: Option<Mir>, gpu: Option<&GpuShade>) -> Option<(Buf, Vec<f32>)> {
     let mv = (cam.view * mx).as_mat4();
     let (zf, cx, cy) = (cam.zoom as f32 * s, cam.center[0] as f32 * s, cam.center[1] as f32 * s);
     const NEAR: f32 = 1.;
@@ -663,6 +705,29 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
         let pl = t.p[0] * b.x + t.p[1] * b.y + t.p[2] * b.z;
         Some((pl, b, mv.transform_point3(pl).z.max(1e-3)))
     };
+    // Sinar pantul: warna benda yang kena menggantikan pantulan lingkungan di arah itu.
+    let imx = mx.inverse();
+    fn trace(m: &Model, pose: &Posed, mx: &DMat4, imx: &DMat4, nrm: &Mat3, light: &(dyn Fn(DVec3, Vec3, Vec3, &Surf) -> Vec3 + Sync), r: &Mir, left: usize, p: DVec3, v: Vec3, q: &Surf) -> Vec3 {
+        let fade = r.amount * (1. - buf::smooth(r.rough * 0.5, r.rough + 0.02, q.rough));
+        if left == 0 || fade <= 0. || q.unlit { return Vec3::ZERO }
+        let (d, fr, env) = mesh::mirror(q, v, r.env);
+        if fr.max_element() * fade < 0.004 { return Vec3::ZERO }
+        let (o, dl) = (imx.transform_point3(p), imx.transform_vector3(d.as_dvec3()));
+        let nl = imx.transform_vector3(q.n.as_dvec3());
+        // Titik awal diangkat sedikit supaya permukaan tidak memantulkan dirinya sendiri.
+        let o = (o + nl * 0.4).as_vec3();
+        let Some((s, i, a, b)) = pose.bvh.near(&pose.tris, o, dl.as_vec3(), 1e-3, if r.range > 0. { r.range } else { 1e9 }) else { return Vec3::ZERO };
+        let t = &pose.tris[i as usize];
+        let w = -d;
+        let mut h = m.surface(t, Vec3::new(1. - a - b, a, b), nrm, w, |x: &Texture| ((x.mips[0].0 * x.mips[0].1) as f32).sqrt() / 512.);
+        if h.alpha <= 0.02 { return Vec3::ZERO }
+        h.ao = h.ao.min(1.);
+        let hp = mx.transform_point3((o + dl.as_vec3() * s).as_dvec3());
+        let c = light(hp, h.n, w, &h) + trace(m, pose, mx, imx, nrm, light, r, left - 1, hp, w, &h);
+        let far = if r.range > 0. { 1. - buf::smooth(r.range * 0.6, r.range, s) } else { 1. };
+        (c.clamp(Vec3::ZERO, Vec3::splat(8.)) - env * r.ambient) * fr * (fade * far * h.alpha).min(2.)
+    }
+    let bounce = |r: &Mir, left: usize, p: DVec3, v: Vec3, q: &Surf| trace(m, pose, &mx, &imx, &nrm, light, r, left, p, v, q);
     // Warna satu titik. `ao` = bagian cahaya sekeliling yang sampai.
     let shade = |id: u32, x: f32, y: f32, ao: f32| -> Option<(Vec3, f32, f32)> {
         let (pl, b, vz) = point(id, x, y)?;
@@ -679,7 +744,8 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
             return None;
         }
         q.ao *= ao;
-        let c = light(pw, q.n, v, &q);
+        let mut c = light(pw, q.n, v, &q);
+        if let Some(r) = &mir { c += bounce(r, r.bounces, pw, v, &q) }
         Some((Vec3::from_array(c.to_array().map(|v| mesh::srgb(v.clamp(0., 1.)))), q.alpha, vz))
     };
     let cover = |t: &[Vec3; 4], ya: usize, n: usize, f: &mut dyn FnMut(usize, usize, f32)| {
@@ -771,6 +837,17 @@ fn raster(m: &Model, pose: &Posed, mx: DMat4, cam: &CameraView, s: f32, (cw, ch)
         }
     });
     Some((out, zs))
+}
+/// Pantulan antarbenda di dalam satu layer 3D.
+pub(crate) struct Mir<'a> {
+    pub amount: f32,
+    /// Bahan lebih kasar dari ini tidak memantulkan bentuk.
+    pub rough: f32,
+    pub bounces: usize,
+    pub range: f32,
+    pub env: Option<&'a mesh::Env>,
+    /// Porsi pantulan lingkungan yang sudah masuk ke warna.
+    pub ambient: f32,
 }
 /// Pengaturan ambient occlusion: kuat, jangkauan dalam piksel layer, jumlah sinar.
 #[derive(Clone, Copy)]

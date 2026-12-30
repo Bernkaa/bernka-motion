@@ -652,6 +652,10 @@ impl App {
             self.group_edit(layer, u, "Reset Group", |g| { let d = new_group(&g.kind, s); for n in d.items { if let Node::Prop(p) = n { if let Some(q) = g.prop_mut(&p.key) { q.value = p.value; q.keys.clear(); q.expr = None } } } });
             ui.close_menu();
         }
+        if g.kind.starts_with("fx.") && bm_core::plugin::usable(&g.kind) && !g.groups().any(|x| x.kind == "opt.mask") && ui.button("Compositing Options").on_hover_text("Batasi efek ini dengan mask, matte, atau opasitas").clicked() {
+            self.group_edit(layer, u, "Compositing Options", |g| g.items.push(Node::Group(new_group("opt.mask", [1.; 2]))));
+            ui.close_menu();
+        }
         if g.kind.starts_with("fx.") && ui.button("Create Plugin...").on_hover_text("Simpan efek ini dengan pengaturannya sebagai plugin sendiri").clicked() { self.sel = vec![layer]; self.make_plugin(Some(u)); ui.close_menu() }
         if ui.button("Delete").clicked() { self.edit_layers("Delete Group", false, &[layer], |l| { l.root.remove_group(u); }); ui.close_menu() }
     }
@@ -938,7 +942,7 @@ pub fn label(g: &Group, p: &Prop) -> &'static str {
     prop_spec(&g.kind, &p.key).map_or("?", |s| s.label)
 }
 pub fn removable(k: &str) -> bool {
-    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("part.") || k.starts_with("obj.") || (k.starts_with("shape.") && k != "shape.transform")
+    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || (k.starts_with("shape.") && k != "shape.transform")
 }
 /// Sembunyikan properti yang tidak berpengaruh pada layer 2D.
 pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
@@ -966,9 +970,9 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
                 "parent" => g.kind == "part.system",
                 "per" | "child_vel" | "child_col" => !own,
                 "emitter" | "rate" | "warm" | "inherit" => own,
-                "layer" => own && (e == 4. || e == 7.),
-                "pos" => own && !matches!(e as u32, 4..=7),
-                "z" => own && e != 5.,
+                "layer" => own && (e == 4. || e == 7. || e == 8.),
+                "pos" => own && !matches!(e as u32, 4..=8),
+                "z" => own && e != 5. && e != 8.,
                 "area" => own && matches!(e as u32, 1..=4 | 6),
                 "yaw" | "pitch" | "spread" => n("dir") == 1.,
                 "sprite" | "tint" => sh == 6.,
@@ -991,7 +995,8 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
                 "detail" => s == 0. && sh != 6. && sh != 1.,
                 "round" => s == 0. && (sh == 1. || sh == 2.),
                 "tube" => s == 0. && sh == 4.,
-                "file" => s == 1.,
+                "file" | "seq" => s == 1.,
+                "seq_fps" | "seq_loop" => s == 1. && n("seq") > 0.5,
                 "layer" | "depth" | "bevel" | "bevel_size" => s == 2.,
                 "own" => s != 0.,
                 "color" | "metal" | "rough" | "opacity" | "emit" | "glow" | "texture" | "bump" | "bump_amt" => own,
@@ -1004,8 +1009,11 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
             match p.key.as_str() { "group" | "position" | "rotation_x" | "rotation_y" | "rotation_z" | "size" | "array" => p.key != "group", "nx" | "ny" | "nz" => on && m == 0., "spacing" => on && (m == 0. || m == 3.), "count" => on && m != 0., "radius" | "face" => on && m > 0. && m < 4., _ => on }
         }
         "fx.formula" => p.key != "code",
+        "fx.swarm" => p.key != "sprite" || g.prop("shape").is_some_and(|p| p.value.num() == 2.),
+        "opt.mask" => p.key != "matte_from" || g.prop("matte").is_some_and(|p| p.value.num() > 0.),
+        "fx.twitch" => { let m = g.prop("trigger").is_some_and(|p| p.value.num() == 2.); match p.key.as_str() { "pulse" => m, k => !m || !(matches!(k, "speed" | "chance" | "attack" | "decay") || k.starts_with("speed_")) } }
         "fx.environ" => p.key != "layer" || g.prop("map").is_none_or(|p| p.value.num() < 0.5),
-        "fx.retimer" => { let n = |k: &str| g.prop(k).map_or(0., |p| p.value.num()); match p.key.as_str() { "speed" => n("mode") == 0., "frame" => n("mode") == 1., "reach" => n("guides") > 0., k if k.len() == 2 && k.starts_with('g') => k[1..].parse::<f64>().is_ok_and(|i| i <= n("guides")), _ => true } }
+        "fx.retimer" => { let n = |k: &str| g.prop(k).map_or(0., |p| p.value.num()); match p.key.as_str() { "speed" => n("mode") == 0., "frame" => n("mode") == 1., "reach" => n("guides") > 0. || n("splines") > 0.5, "vec_scale" | "vec_flip" => n("vectors") > 0.5, k if k.len() == 2 && k.starts_with('g') => k[1..].parse::<f64>().is_ok_and(|i| i <= n("guides")), _ => true } }
         "fx.planar" | "fx.roto" if p.key == "data" => false,
         "fx.planar" => { let m = g.prop("mode").map_or(0., |p| p.value.num()); match p.key.as_str() { "layer" | "opacity" | "blend" | "feather" => m == 1., "zoom" => m == 2., _ => true } }
         "pin" => { let s = g.prop("type").is_some_and(|p| p.value.num() > 0.5); match p.key.as_str() { "radius" => s, "position" => !s, _ => true } }

@@ -54,6 +54,8 @@ pub struct Designer {
     asked: Option<Want>,
     rx: Option<mpsc::Receiver<Option<Shot>>>,
     drag: Option<u64>,
+    /// Titik yang sedang diseret di pratinjau.
+    grip: Option<u64>,
     play: Option<(std::time::Instant, f64)>,
     /// Letak playhead sebelum jendela dibuka, dikembalikan saat ditutup.
     head: f64,
@@ -214,7 +216,7 @@ impl App {
         let mine = self.lib.presets.iter().take(300).filter_map(|(f, n)| { let q = crate::library::load_preset(f).ok()?; let e = q.effects.iter().find(|e| e.kind == kind).filter(|_| q.effects.len() == 1)?; Some((f.clone(), n.clone(), e.clone())) }).collect();
         self.designer = Some(Designer {
             layer, group, sel: None, drawer: Drawer::Presets, bg: !matches!(kind.as_str(), "fx.emitter" | "fx.flares"), compare: false, split: 0.5, orbit: Orbit { yaw: 28., pitch: 20., dist: 1900., pan: [0.; 2] }, comp_view: false,
-            name: String::new(), search: String::new(), folder: String::new(), part: None, tex: [None, None], shot: None, ms: 0., asked: None, rx: None, drag: None, head: self.time, play: matches!(kind.as_str(), "fx.emitter" | "fx.twitch").then(|| (std::time::Instant::now(), self.time)), shelf: None, mine, before: Some(g.clone()), scopes: None, kind: kind.clone(),
+            name: String::new(), search: String::new(), folder: String::new(), part: None, tex: [None, None], shot: None, ms: 0., asked: None, rx: None, drag: None, grip: None, head: self.time, play: matches!(kind.as_str(), "fx.emitter" | "fx.twitch").then(|| (std::time::Instant::now(), self.time)), shelf: None, mine, before: Some(g.clone()), scopes: None, kind: kind.clone(),
         });
         // Gaya bawaan dan bentuk tunggal diuraikan dulu supaya langsung bisa disunting.
         if kind == "fx.flares" && !g.groups().any(|g| element(&g.kind)) {
@@ -616,7 +618,7 @@ impl App {
                 let sel = d.sel == Some(e.uid);
                 ui.painter().rect(r, 5., if sel { EMBER_DIM } else if resp.hovered() || d.drag == Some(e.uid) { HOVER } else { RAISED }, Stroke::new(1f32, if sel { EMBER } else { LINE }));
                 // Pita warna menandai tahapnya di kamera.
-                let k = [Color32::from_rgb(240, 170, 80), Color32::from_rgb(90, 170, 250), Color32::from_rgb(200, 120, 230), Color32::from_rgb(90, 210, 150)].get(studio::rank(&e.kind) as usize).copied().unwrap_or(MUTED);
+                let k = [Color32::from_rgb(235, 235, 235), Color32::from_rgb(240, 170, 80), Color32::from_rgb(90, 170, 250), Color32::from_rgb(200, 120, 230), Color32::from_rgb(90, 210, 150)].get(studio::rank(&e.kind) as usize).copied().unwrap_or(MUTED);
                 ui.painter().rect_filled(Rect::from_min_size(r.min + vec2(6., 4.), vec2(r.width() - 12., 2.)), 1., k);
                 let eye = ui.interact(Rect::from_min_size(r.min + vec2(3., 9.), vec2(22., 18.)), resp.id.with("eye"), Sense::click()).on_hover_text("Bypass");
                 ui.painter().text(eye.rect.center(), Align2::CENTER_CENTER, if e.enabled { ic::EYE } else { ic::EYE_SLASH }, sans(12.5), if e.enabled { TEXT } else { MUTED });
@@ -682,7 +684,16 @@ impl App {
             let key = match d.kind.as_str() { "fx.flares" if num(g, "source") < 0.5 => "center", "fx.emitter" => "pos", _ => "" };
             let e = d.sel.and_then(|u| g.find_group(u)).filter(|e| e.kind == "part.system" && num(e, "parent") == 0.).unwrap_or(g);
             let e = if d.kind == "fx.stack" { d.sel.and_then(|u| g.find_group(u)).unwrap_or(g) } else { e };
-            let key = if d.kind == "fx.stack" { ["center", "p1", "source"].into_iter().find(|k| prop_spec(&e.kind, k).is_some_and(|s| s.kind == PKind::Point)).unwrap_or("") } else { key };
+            // Semua titik milik alat terpilih bisa dipegang; yang terdekat dengan kursor yang ikut bergerak.
+            let near = |ui: &Ui| ui.input(|i| i.pointer.press_origin().or(i.pointer.hover_pos()));
+            if d.kind == "fx.stack" {
+                let pts: Vec<(&Prop, egui::Pos2)> = e.items.iter().filter_map(|n| match n { Node::Prop(q) if prop_spec(&e.kind, &q.key).is_some_and(|s| s.kind == PKind::Point) => { let v = q.at(l.local(self.time)).v2(); Some((q, r.min + vec2((v[0] / z[0]) as f32 * r.width(), (v[1] / z[1]) as f32 * r.height()))) } _ => None }).collect();
+                for (_, a) in &pts { ui.painter_at(r).circle_stroke(*a, 9., (1.5, EMBER)); }
+                if pts.len() == 2 { ui.painter_at(r).line_segment([pts[0].1, pts[1].1], Stroke::new(1f32, EMBER.gamma_multiply(0.5))); }
+                if resp.drag_started() { d.grip = near(ui).and_then(|m| pts.iter().min_by(|a, b| a.1.distance(m).total_cmp(&b.1.distance(m))).map(|p| p.0.uid)) }
+                if let (true, Some(u), Some(m)) = (resp.dragged(), d.grip, resp.interact_pointer_pos()) { let f = (m - r.min) / r.size(); if pts.iter().any(|p| p.0.uid == u) { self.set_prop(l.id, u, Value::V2([(f.x as f64 * z[0]).round(), (f.y as f64 * z[1]).round()])) } }
+            }
+            let key = if d.kind == "fx.stack" { "" } else { key };
             if let Some(q) = e.prop(key).filter(|p| matches!(p.value, Value::V2(_))) {
                 let v = q.at(l.local(self.time)).v2();
                 let at = r.min + vec2((v[0] / z[0]) as f32 * r.width(), (v[1] / z[1]) as f32 * r.height());
@@ -700,7 +711,15 @@ impl App {
             if ui.add(egui::Slider::new(&mut t, 0. ..=len).show_value(false)).changed() { d.play = None; self.seek(l.tin + t) }
             ui.label(RichText::new(format!("{t:.2} dtk")).monospace().size(11.).color(MUTED));
             ui.separator();
-            if d.kind == "mesh" { ui.checkbox(&mut d.comp_view, "Composition View"); } else {
+            if d.kind == "mesh" { ui.checkbox(&mut d.comp_view, "Composition View");
+                // Pantulan antarbenda hanyalah efek 3D Reflections di layer ini.
+                let old = l.effects().find(|e| e.kind == "fx.reflect3d");
+                let mut on = old.is_some_and(|e| e.enabled);
+                if ui.checkbox(&mut on, "Reflections").on_hover_text("Benda di adegan ini saling memantulkan. Dihitung di CPU").changed() {
+                    self.edit_layers("Scene Reflections", false, &[l.id], |l| if let Some(g) = l.root.child_mut("effects") {
+                        if let Some(e) = g.items.iter_mut().find_map(|n| match n { Node::Group(e) if e.kind == "fx.reflect3d" => Some(e), _ => None }) { e.enabled = on } else { g.items.push(Node::Group(new_group("fx.reflect3d", [1.; 2]))) }
+                    });
+                } } else {
                 ui.checkbox(&mut d.compare, "Compare");
                 if matches!(d.kind.as_str(), "fx.flares" | "fx.emitter") { ui.checkbox(&mut d.bg, "Show Background"); }
             }
@@ -788,7 +807,7 @@ fn row(ui: &mut Ui, n: &str, icon: &str) -> bool {
     resp.clicked()
 }
 fn tool_icon(k: &str) -> &'static str {
-    match studio::rank(k) { 0 => ic::SELECTION, 1 => ic::APERTURE, 2 => ic::FILM_STRIP, 3 => ic::PALETTE, _ => ic::FUNCTION }
+    match studio::rank(k) { 0 => ic::VIDEO_CAMERA, 1 => ic::SELECTION, 2 => ic::APERTURE, 3 => ic::FILM_STRIP, 4 => ic::PALETTE, _ => ic::FUNCTION }
 }
 /// Pekerjaan membuat satu gambar kecil preset.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
