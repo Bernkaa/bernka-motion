@@ -75,26 +75,37 @@ struct Path2<'a> {
     r: &'a Flow,
     k: [f32; 2],
     u: f32,
+    /// Gerak menurut titik pemandu, maju dan mundur.
+    lead: [Vec<([f32; 2], [f32; 2])>; 2],
 }
 impl Path2<'_> {
     fn at(&self, x: usize, y: usize) -> [f32; 6] {
         let (u, [kx, ky]) = (self.u, self.k);
         let (qx, qy) = ((x as f32 + 0.5) / kx - 0.5, (y as f32 + 0.5) / ky - 0.5);
         // Cari titik asal di `a` yang pada waktu `u` berada di piksel ini, dan sebaliknya dari `b`.
-        let seek = |g: &Flow, t: f32| {
+        let seek = |g: &Flow, t: f32, lead: &[([f32; 2], [f32; 2])]| {
+            // Lompatan jauh tidak terjangkau dari sini, jadi titik pemandu dicoba lebih dulu.
+            for (_, d) in lead {
+                let v = g.sample(qx - d[0] * t, qy - d[1] * t);
+                let v = g.sample(qx - v[0] * t, qy - v[1] * t);
+                if (v[0] - d[0]).hypot(v[1] - d[1]) < 3. + 0.2 * d[0].hypot(d[1]) && d[0].hypot(d[1]) > 1. { return (v, true) }
+            }
             let mut v = g.sample(qx, qy);
             for _ in 0..3 {
                 v = g.sample(qx - v[0] * t, qy - v[1] * t);
             }
-            v
+            (v, false)
         };
-        let (va, vb) = (seek(self.f, u), seek(self.r, 1. - u));
+        let ((va, la), (vb, lb)) = (seek(self.f, u, &self.lead[0]), seek(self.r, 1. - u, &self.lead[1]));
         let (ax, ay) = (qx - va[0] * u, qy - va[1] * u);
         let (bx, by) = (qx - vb[0] * (1. - u), qy - vb[1] * (1. - u));
         // Bila maju lalu mundur tidak kembali ke asal, titik itu tertutup di frame seberang.
         let miss = |g: &Flow, x: f32, y: f32, v: [f32; 2]| { let w = g.sample(x + v[0], y + v[1]); (v[0] + w[0]).hypot(v[1] + w[1]) };
         let trust = |e: f32| 1. - smooth(0.8, 3., e) * 0.98;
-        [(ax + 0.5) * kx, (ay + 0.5) * ky, trust(miss(self.r, ax, ay, va)), (bx + 0.5) * kx, (by + 0.5) * ky, trust(miss(self.f, bx, by, vb))]
+        let (ta, tb) = (trust(miss(self.r, ax, ay, va)), trust(miss(self.f, bx, by, vb)));
+        // Hanya satu sisi yang mengikuti titik pemandu: sisi itu yang dipakai.
+        let (ta, tb) = match (la, lb) { (true, false) => (ta.max(0.7), 0.01), (false, true) => (0.01, tb.max(0.7)), _ => (ta, tb) };
+        [(ax + 0.5) * kx, (ay + 0.5) * ky, ta, (bx + 0.5) * kx, (by + 0.5) * ky, tb]
     }
 }
 /// Pilihan perkiraan gerak.
@@ -112,23 +123,44 @@ pub struct Opt<'a> {
     pub smart: bool,
 }
 impl Opt<'_> {
+    /// Titik pemandu sebagai (letak, gerak) dalam piksel aliran, dari frame `from` ke frame seberangnya.
+    fn leads(&self, k: [f32; 2], from: usize) -> Vec<([f32; 2], [f32; 2])> {
+        self.guides.iter().map(|q| { let (p, q) = if from == 0 { (q.0, q.1) } else { (q.1, q.0) }; ([p[0] / k[0], p[1] / k[1]], [(q[0] - p[0]) / k[0], (q[1] - p[1]) / k[1]]) }).collect()
+    }
     fn flows(&self, c: &FlowCache, a: &Arc<Buf>, b: &Arc<Buf>) -> Arc<(Flow, Flow)> {
         let [ta, tb] = self.track.filter(|t| (t[0].w, t[0].h, t[1].w, t[1].h) == (a.w, a.h, a.w, a.h)).unwrap_or([a, b]);
         let f = c.with(ta, tb, self.mode);
         if self.guides.is_empty() && self.limit <= 0. { return f }
         let k = [a.w as f32 / f.0.w as f32, a.h as f32 / f.0.h as f32];
         let fix = |g: &Flow, from: usize| {
-            let to = |q: &([f32; 2], [f32; 2])| { let (p, q) = if from == 0 { (q.0, q.1) } else { (q.1, q.0) }; ([p[0] / k[0], p[1] / k[1]], [(q[0] - p[0]) / k[0], (q[1] - p[1]) / k[1]]) };
-            let v: Vec<_> = self.guides.iter().map(|q| { let (p, d) = to(q); let o = g.sample(p[0], p[1]); (p, [d[0] - o[0], d[1] - o[1]]) }).collect();
+            let v = self.leads(k, from);
             let r = (self.reach / k[0]).max(1.);
             let w = g.w;
+            let (src, dst) = if from == 0 { (ta, tb) } else { (tb, ta) };
+            // Beda gambar di sekitar titik bila digeser sejauh `v`: penentu piksel mana yang ikut titik pemandu.
+            let cost = |x: f32, y: f32, v: [f32; 2]| {
+                let mut s = 0f32;
+                for j in -2..=2 { for i in -2..=2 {
+                    let (p, q) = ((x + i as f32 + 0.5) * k[0], (y + j as f32 + 0.5) * k[1]);
+                    let (c, d) = (src.sample_clamp(p, q), dst.sample_clamp(p + v[0] * k[0], q + v[1] * k[1]));
+                    s += (c[0] - d[0]).abs() + (c[1] - d[1]).abs() + (c[2] - d[2]).abs();
+                } }
+                s / 75.
+            };
             let d = g.d.par_iter().enumerate().map(|(i, o)| {
                 let (x, y) = ((i % w) as f32, (i / w) as f32);
-                let (mut s, mut e) = ([0f32; 2], 0f32);
-                // Selisih antara titik pemandu dan perkiraan disebarkan ke sekelilingnya.
-                for (p, c) in &v { let m = (-((x - p[0]).powi(2) + (y - p[1]).powi(2)) / (2. * r * r)).exp(); s[0] += c[0] * m; s[1] += c[1] * m; e += m }
-                let e = e.max(1.);
-                let q = [o[0] + s[0] / e, o[1] + s[1] / e];
+                let mut q = *o;
+                let mut best = f32::MAX;
+                for (p, d) in &v {
+                    let m = (-((x - p[0]).powi(2) + (y - p[1]).powi(2)) / (2. * r * r)).exp();
+                    if m < 0.03 { continue }
+                    if best == f32::MAX { best = cost(x, y, q) - 0.004 }
+                    // Titik cukup menunjuk kira-kira; pergeseran halusnya dicari di sekitarnya.
+                    let mut c = *d;
+                    let mut e = cost(x, y, c);
+                    for st in [2f32, 1., 0.5] { let o = c; for (i, j) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] { let t = [o[0] + i * st, o[1] + j * st]; let z = cost(x, y, t); if z < e - 0.001 { (e, c) = (z, t) } } }
+                    if e < best { (best, q) = (e, c) }
+                }
                 if self.limit <= 0. { return q }
                 let l = q[0].hypot(q[1]);
                 let m = self.limit * w as f32;
@@ -192,7 +224,7 @@ pub fn guided(c: &FlowCache, a: &Arc<Buf>, b: &Arc<Buf>, u: f32, op: &Opt) -> Bu
     let fl = op.flows(c, a, b);
     let k = [a.w as f32 / fl.0.w as f32, a.h as f32 / fl.0.h as f32];
     if op.smart && cut(a, b, &fl.0, k) { return near() }
-    let w = Path2 { f: &fl.0, r: &fl.1, k, u };
+    let w = Path2 { f: &fl.0, r: &fl.1, k, u, lead: [op.leads(k, 0), op.leads(k, 1)] };
     let mut o = a.like();
     o.map(|x, y, _| {
         let [ax, ay, ta, bx, by, tb] = w.at(x, y);
@@ -280,7 +312,7 @@ pub fn layered(c: &FlowCache, a: &Arc<Buf>, b: &Arc<Buf>, m: &[[Arc<Buf>; 2]], u
     let plain = Opt { mode: op.mode, limit: op.limit, ..Default::default() };
     let fg = plain.flows(c, &ga, &gb);
     let k = [a.w as f32 / fg.0.w as f32, a.h as f32 / fg.0.h as f32];
-    let wg = Path2 { f: &fg.0, r: &fg.1, k, u };
+    let wg = Path2 { f: &fg.0, r: &fg.1, k, u, lead: Default::default() };
     let mut o = a.like();
     o.map(|x, y, _| {
         // Latar: ambil dari frame yang memperlihatkannya, bukan yang tertutup benda.
@@ -293,7 +325,7 @@ pub fn layered(c: &FlowCache, a: &Arc<Buf>, b: &Arc<Buf>, m: &[[Arc<Buf>; 2]], u
         let ((fa, _), (fb, _)) = (c.split(a, ma), c.split(b, mb));
         let front = Opt { mode: op.mode, limit: op.limit, guides: op.guides.clone(), reach: op.reach, ..Default::default() };
         let ff = front.flows(c, &fa, &fb);
-        let wf = Path2 { f: &ff.0, r: &ff.1, k, u };
+        let wf = Path2 { f: &ff.0, r: &ff.1, k, u, lead: [op.leads(k, 0), op.leads(k, 1)] };
         o.map(|x, y, g| {
             let [ax, ay, ta, bx, by, tb] = wf.at(x, y);
             let (wa, wb) = ((1. - u) * ta, u * tb);
