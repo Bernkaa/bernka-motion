@@ -157,9 +157,9 @@ pub(super) fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
                 return vec4<f32>(clamp(vec3<f32>(r.x, c.y, l.z) * P[7] * vec3<f32>(P[8], P[9], P[10]), vec3<f32>(0.0), vec3<f32>(a)), a);", &b, None, b.dim(), &[c[0], c[1], dx, dy, z, a, ca, li, tc[0], tc[1], tc[2]]))
         }
         "fx.film" => film(g, b, p, lt),
-        "fx.emitter" => {
+        "fx.emitter" | "fx.swarm" => {
             let b = canvas(g, b, cx);
-            let d = fx4::emit(p, cx, s, [b.ox, b.oy]);
+            let d = if k == "fx.swarm" { crate::fx8::swarm(p, cx, s, [b.ox, b.oy]) } else { fx4::emit(p, cx, s, [b.ox, b.oy]) };
             let base = if p.b("over") { b.clone() } else { black(g, &b) };
             particles(g, &base, &d)
         }

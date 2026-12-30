@@ -313,7 +313,7 @@ fn duotone(mut b: Buf, p: &Params) -> Buf {
     b.map_rgb(|c| { let v = lum(c).clamp(0., 1.).powf(g); let v = lerp(v, v * v * (3. - 2. * v), co); mix3(c, mix3(d, l, v), a) });
     b
 }
-fn scurve(mut b: Buf, p: &Params) -> Buf {
+pub(crate) fn scurve_lut(p: &Params) -> Vec<f32> {
     let k = |s: &str| p.f(s) / 100.;
     let (co, m, bl, wh, sh, to) = (k("contrast"), k("mid"), k("black"), k("white"), k("shoulder"), k("toe"));
     let g = 2f32.powf(co * 1.6);
@@ -326,12 +326,18 @@ fn scurve(mut b: Buf, p: &Params) -> Buf {
         if o > z && z < 0.9999 { o = z + (1. - z) * (1. - (-(o - z) / (1. - z)).exp()) }
         o.clamp(0., 1.2)
     };
-    let t: Vec<f32> = (0..=1024).map(|i| f(i as f32 / 512.)).collect();
+    (0..=1024).map(|i| f(i as f32 / 512.)).collect()
+}
+fn scurve(mut b: Buf, p: &Params) -> Buf {
+    let t = scurve_lut(p);
     b.map_rgb(|c| c.map(|v| { let q = (v.clamp(0., 2.) * 512.).min(1023.); let i = q as usize; lerp(t[i], t[i + 1], q - i as f32) }));
     b
 }
+pub(crate) fn filter_color(p: &Params) -> [f32; 3] {
+    match p.i("filter") { 0 => [0.925, 0.541, 0.], 1 => [0.922, 0.694, 0.075], 2 => [0., 0.427, 1.], 3 => [0., 0.71, 1.], 4 => [0.675, 0.478, 0.2], 5 => [0., 0.761, 0.694], 6 => [0.557, 0.208, 0.878], _ => rgb(p.c("color")) }
+}
 fn photofilter(mut b: Buf, p: &Params) -> Buf {
-    let c = match p.i("filter") { 0 => [0.925, 0.541, 0.], 1 => [0.922, 0.694, 0.075], 2 => [0., 0.427, 1.], 3 => [0., 0.71, 1.], 4 => [0.675, 0.478, 0.2], 5 => [0., 0.761, 0.694], 6 => [0.557, 0.208, 0.878], _ => rgb(p.c("color")) };
+    let c = filter_color(p);
     let (d, keep) = (p.f("density") / 100., p.b("keep"));
     b.map_rgb(|q| {
         let m = mix3(q, std::array::from_fn(|i| q[i] * c[i]), d);

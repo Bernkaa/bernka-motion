@@ -23,7 +23,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.surface" => surface(b, p, cx),
         "fx.lux" => lux(b, p, cx),
         "fx.horizon" => horizon(b, p, cx),
-        _ => b,
+        _ => crate::fx8::apply(b, p, cx),
     }
 }
 fn turn(p: &Params, k: [&str; 3]) -> Mat3 {

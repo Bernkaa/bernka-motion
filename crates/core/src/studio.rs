@@ -8,10 +8,11 @@ pub const FLARE: &[&str] = &["flare.glow", "flare.streak", "flare.rays", "flare.
 
 /// Laci alat look: kelompok dan urutan pasangnya di rantai (cahaya masuk → lensa → film → pascaproduksi).
 pub const TOOLS: &[(&str, u32, &[&str])] = &[
-    ("Selective", 0, &["fx.exposure", "fx.brightness", "fx.shadhigh", "fx.gradexp", "fx.spotexp", "fx.skin", "fx.selective", "fx.colorrange"]),
-    ("Camera", 1, &["fx.diffusion", "fx.starglow", "fx.rgbsplit", "fx.vignette", "fx.optics", "fx.edgesoft", "fx.tiltshift", "fx.haze", "fx.anastreak", "fx.shutter", "fx.lens", "fx.bokeh"]),
-    ("Film", 2, &["fx.film", "fx.halation", "fx.bleach", "fx.strip", "fx.net", "fx.scurve", "fx.grain", "fx.degrain", "fx.filmdamage", "fx.leak"]),
-    ("Color", 3, &["fx.grade", "fx.wheels", "fx.clarity", "fx.hue", "fx.twotone", "fx.lut", "fx.curves", "fx.mixer", "fx.photofilter", "fx.duotone", "fx.tritone", "fx.bw", "fx.vibrance", "fx.temperature", "fx.levels", "fx.unsharp"]),
+    ("Input", 0, &["fx.input", "fx.degrain", "fx.deflicker"]),
+    ("Selective", 1, &["fx.exposure", "fx.brightness", "fx.shadhigh", "fx.gradexp", "fx.spotexp", "fx.skin", "fx.selective", "fx.colorrange"]),
+    ("Camera", 2, &["fx.diffusion", "fx.starglow", "fx.rgbsplit", "fx.vignette", "fx.optics", "fx.edgesoft", "fx.tiltshift", "fx.haze", "fx.anastreak", "fx.shutter", "fx.lens", "fx.bokeh"]),
+    ("Film", 3, &["fx.film", "fx.halation", "fx.bleach", "fx.strip", "fx.net", "fx.scurve", "fx.grain", "fx.filmdamage", "fx.leak"]),
+    ("Color", 4, &["fx.grade", "fx.wheels", "fx.clarity", "fx.hue", "fx.twotone", "fx.lut", "fx.curves", "fx.mixer", "fx.photofilter", "fx.duotone", "fx.tritone", "fx.bw", "fx.vibrance", "fx.temperature", "fx.levels", "fx.unsharp"]),
 ];
 /// Tempat bawaan sebuah alat di rantai; efek lain selalu di ujung.
 pub fn rank(kind: &str) -> u32 {

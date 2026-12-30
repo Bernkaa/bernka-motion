@@ -40,6 +40,22 @@ pub const MORE: &[GSpec] = &[
     g("fx.flashbulbs", "Flashbulbs", GEN, &[n("rate", "Flashes per Second", 12., 0., 200.), n("size", "Size", 500., 1., 5000.), pc("bright", "Brightness", 100., 0., 500.), n("decay", "Flash Length (sec)", 0.15, 0.01, 5.), pc("low", "Lowest Position", 100., 0., 100.), pc("light", "Light the Scene", 30., 0., 200.), co("color", "Color", 0.92, 0.96, 1.), SEED]),
     g("fx.spotbeam", "Spotlight Beam", GEN, &[pt("from", "Light Position", 0.2, 0.), pt("to", "Aim", 0.55, 0.95), pc("cone", "Cone Width", 22., 1., 200.), pc("soft", "Edge Softness", 45., 0., 100.), pc("bright", "Beam Brightness", 70., 0., 500.), pc("pool", "Light on Image", 60., 0., 300.), pc("dark", "Darken Surroundings", 35., 0., 100.), pc("dust", "Smoke", 55., 0., 100.), n("speed", "Smoke Speed", 0.4, 0., 20.), co("color", "Color", 1., 0.93, 0.78), SEED]),
     g("fx.fire", "Fire", GEN, &[ch("from", "Burn From", 0, &["Bottom", "Layer Edges"]), pc("height", "Height", 70., 1., 300.), n("size", "Flame Size", 180., 5., 3000.), n("speed", "Speed", 1., 0., 20.), pc("detail", "Turbulence", 60., 0., 200.), pc("bright", "Brightness", 100., 0., 500.), co("c1", "Core Color", 1., 0.92, 0.6), co("c2", "Middle Color", 1., 0.45, 0.08), co("c3", "Edge Color", 0.6, 0.06, 0.02), OVER, SEED]),
+    g("fx.input", "Input Transform", COL, &[
+        ch("from", "Camera Footage", 0, &["ARRI LogC3", "ARRI LogC4", "Sony S-Log3 / S-Gamut3.Cine", "Sony S-Log3 / S-Gamut3", "Panasonic V-Log", "Canon Log 3 / Cinema Gamut", "HLG (Rec.2020)", "Rec.709"]),
+        n("exposure", "Exposure (stops)", 0., -10., 10.), n("kelvin", "Color Temperature", 6500., 2000., 20000.), pc("tint", "Tint", 0., -100., 100.),
+        ch("tone", "Display Rendering", 0, &["Filmic", "Soft", "Linear Clip"]), pc("sat", "Saturation", 100., 0., 400.), pc("amount", "Amount", 100., 0., 100.),
+    ]),
+    g("opt.mask", "Compositing Options", "Options", &[
+        pc("opacity", "Effect Opacity", 100., 0., 100.), ch("mask", "Mask Reference", 0, &["None", "Mask 1", "Mask 2", "Mask 3", "Mask 4", "Mask 5", "Mask 6", "Mask 7", "Mask 8"]),
+        ly("matte", "Matte Layer"), ch("matte_from", "Matte Uses", 0, &["Alpha", "Luma"]), ck("invert", "Invert", false),
+    ]),
+    g("fx.swarm", "Swarm", GEN, &[
+        n("count", "Members", 500., 2., 4000.), pt("target", "Follow Point", 0.5, 0.5), n("follow", "Follow Strength", 60., 0., 1000.), p3("area", "Start Area", 1200., 700., 600.),
+        n("speed", "Speed", 320., 1., 5000.), n("near", "Personal Space", 26., 1., 1000.), n("sight", "Sight Distance", 90., 2., 2000.), pc("sep", "Separation", 100., 0., 1000.), pc("ali", "Alignment", 100., 0., 1000.), pc("coh", "Cohesion", 100., 0., 1000.), pc("wild", "Wander", 40., 0., 1000.),
+        ch("shape", "Shape", 1, &["Glow", "Streaklet", "Sprite Layer"]), ly("sprite", "Sprite Layer"), n("size", "Size", 7., 0.1, 1000.), pc("size_r", "Size Random", 40., 0., 100.), ch("color_mode", "Set Color", 0, &["Random from Gradient", "By Speed", "By Depth"]), gr("grad", "Color Gradient", "0:fff4c8 0.4:ff9a3c 0.75:e0406a 1:5a3aa0"), pc("opacity", "Opacity", 100., 0., 100.),
+        n("trail", "Trail Length (sec)", 0.35, 0., 5.), ck("camera", "Use Composition Camera", true), ch("blend", "Transfer Mode", 0, &["Add", "Normal"]), n("seed", "Random Seed", 0., 0., 1000.), ck("over", "Composite On Original", true),
+    ]),
+    g("fx.reflect3d", "3D Reflections", D3, &[pc("amount", "Amount", 100., 0., 200.), pc("rough", "Roughness Limit", 60., 1., 100.), n("bounces", "Bounces", 1., 1., 4.), n("range", "Reach (0 = unlimited)", 0., 0., 100000.)]),
     g("fx.formula", "Pixel Formula", STY, &[
         tx("code", "Formula", "// Cincin warna dari Point\nd = len(x - px, y - py)\nk = (0.5 + 0.5 * sin(d / max(s1, 1) - t * s2)) * s3 / 100\nr = mix(r, c1r, k)\ng = mix(g, c1g, k)\nb = mix(b, c1b, k)", false),
         n("s1", "Slider 1", 30., -10000., 10000.), n("s2", "Slider 2", 4., -10000., 10000.), n("s3", "Slider 3", 60., -10000., 10000.), n("s4", "Slider 4", 0., -10000., 10000.), n("s5", "Slider 5", 0., -10000., 10000.), n("s6", "Slider 6", 0., -10000., 10000.),

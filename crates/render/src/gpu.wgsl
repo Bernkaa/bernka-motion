@@ -168,3 +168,17 @@ fn blend(m: i32, d: vec4<f32>, s: vec4<f32>, r: f32) -> vec4<f32> {
   let a = s.w; let b = d.w;
   return vec4<f32>(s.xyz * (1.0 - b) + d.xyz * (1.0 - a) + a * b * c, a + b - a * b);
 }
+// Alat look, mengikuti fx5.rs.
+fn stops(c: vec3<f32>, k: f32) -> vec3<f32> { return pow(pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2)) * k, vec3<f32>(1.0 / 2.2)); }
+fn sat3(c: vec3<f32>, k: f32) -> vec3<f32> { let l = lum3(c); return max(l + (c - l) * k, vec3<f32>(0.0)); }
+fn wrap1(v: f32) -> f32 { return v - floor(v); }
+fn hdist(h: f32, c: f32) -> f32 { return abs(wrap1(h - c + 0.5) - 0.5); }
+fn hsvof(c: vec3<f32>) -> vec3<f32> {
+  let a = min(c.x, min(c.y, c.z)); let z = max(c.x, max(c.y, c.z)); let d = z - a;
+  if (d < 1e-6) { return vec3<f32>(0.0, 0.0, z); }
+  var h = 0.0;
+  if (z == c.x) { h = (c.y - c.z) / d; if (h < 0.0) { h += 6.0; } } else if (z == c.y) { h = (c.z - c.x) / d + 2.0; } else { h = (c.x - c.y) / d + 4.0; }
+  return vec3<f32>(h / 6.0, d / max(z, 1e-6), z);
+}
+fn lengkung(v: vec3<f32>) -> vec3<f32> { let q = clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)); return q * q * (3.0 - 2.0 * q); }
+fn hslpas(h: vec3<f32>) -> vec3<f32> { return hsl_to(vec3<f32>(h.x, sat1(h.y), sat1(h.z))); }

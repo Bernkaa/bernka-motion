@@ -11,7 +11,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 pub fn time_dependent(k: &str) -> bool {
-    matches!(k, "fx.sketch" | "fx.jpegdmg" | "fx.mosh" | "fx.filmdamage" | "fx.relief" | "fx.droplets" | "fx.infzoom" | "fx.floor" | "fx.pageturn" | "fx.fxdissolve" | "fx.strobe") || crate::fx7::time_dependent(k)
+    matches!(k, "fx.sketch" | "fx.jpegdmg" | "fx.mosh" | "fx.filmdamage" | "fx.relief" | "fx.droplets" | "fx.infzoom" | "fx.floor" | "fx.pageturn" | "fx.fxdissolve" | "fx.strobe") || crate::fx7::time_dependent(k) || crate::fx8::time_dependent(k)
 }
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let lt = cx.layer.local(cx.t);

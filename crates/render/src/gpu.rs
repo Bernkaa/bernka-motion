@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 // Shader juga harus lolos FXC (DirectX): jangan menulis komponen vektor dengan indeks dinamis, pakai `select`.
 const LIB: &str = include_str!("gpu.wgsl");
 
+#[path = "gpu_look.rs"]
+mod look;
 #[path = "gpu_kreatif.rs"]
 mod kreatif;
 #[path = "gpu_benda.rs"]
@@ -755,7 +757,7 @@ impl<'r> Renderer<'r> {
                 continue;
             }
             let (p, cx) = (self.params(c, l, e, t), Ctx { r: self, comp: c, layer: l, t, size, depth, index: i });
-            if supported(&e.kind) {
+            if supported(&e.kind) && crate::fx8::options(e).is_none() {
                 let x = match b {
                     Side::G(x) => x,
                     Side::C(x) => g.fits(x.w, x.h).then(|| g.upload(&x))?,
@@ -786,15 +788,16 @@ impl<'r> Renderer<'r> {
 
 /// Efek yang punya versi GPU.
 pub fn supported(k: &str) -> bool {
-    SUPPORTED.contains(&k)
+    SUPPORTED.contains(&k) || LOOKS.contains(&k)
 }
+pub use look::LOOKS;
 pub const SUPPORTED: &[&str] = &[
     "fx.gaussian", "fx.box", "fx.directional", "fx.radial", "fx.sharpen", "fx.unsharp", "fx.bokeh", "fx.levels", "fx.curves", "fx.brightness", "fx.hue", "fx.balance",
     "fx.exposure", "fx.vibrance", "fx.temperature", "fx.tint", "fx.tritone", "fx.bw", "fx.mixer", "fx.invert", "fx.threshold", "fx.posterize", "fx.transform", "fx.corner",
     "fx.wave", "fx.twirl", "fx.bulge", "fx.ripple", "fx.turbulent", "fx.mirror", "fx.polar", "fx.offset", "fx.tile", "fx.optics", "fx.kaleido", "fx.shake", "fx.fill",
     "fx.ramp", "fx.four", "fx.checker", "fx.grid", "fx.circle", "fx.chroma", "fx.luma", "fx.spill", "fx.fractal", "fx.grain", "fx.glow", "fx.rgbsplit", "fx.shadow",
     "fx.mosaic", "fx.edges", "fx.emboss", "fx.vignette", "fx.linwipe", "fx.radwipe", "fx.iris", "fx.blinds", "fx.bevel", "fx.scan",
-    "fx.flares", "fx.emitter", "fx.starglow", "fx.edgerays", "fx.spectral", "fx.leak", "fx.lighttrans", "fx.film", "fx.deepglow", "fx.twitch",
+    "fx.flares", "fx.emitter", "fx.swarm", "fx.starglow", "fx.edgerays", "fx.spectral", "fx.leak", "fx.lighttrans", "fx.film", "fx.deepglow", "fx.twitch",
 ];
 
 /// Versi GPU satu efek; `None` bila kombinasi parameternya dikerjakan CPU.
@@ -1120,6 +1123,7 @@ fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
             if d >= 1. { return Some(g.fill(b.dim(), [0.; 4])) }
             map!(b, "fx.blinds", "let g = emod((x + f32(H.s.z)) * P[0] + (y + f32(H.s.w)) * P[1], P[2]); return q * sat1((g - P[3] * P[2]) / P[4] + 0.5);", ux, uy, (p.f("width") * s).max(1.), d, (p.f("feather") * s).max(1.))
         }
+        _ if LOOKS.contains(&k) => look::apply(g, b, p, cx),
         _ => kreatif::apply(g, b, p, cx),
     }
 }

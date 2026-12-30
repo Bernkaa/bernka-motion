@@ -70,10 +70,10 @@ fn check(n: &str, r: Option<(Vec<u8>, Vec<u8>)>, avg: f64, far: f64, bad: &mut V
 #[test]
 fn every_effect_matches_cpu() {
     let mut bad = vec![];
-    for k in gpu::SUPPORTED {
+    for k in gpu::SUPPORTED.iter().chain(gpu::LOOKS) {
         for v in 0..3 {
             let mut g = new_group(k, z());
-            let spec = registry::GROUPS.iter().find(|g| g.kind == *k).unwrap();
+            let spec = registry::all().find(|g| g.kind == *k).unwrap();
             for s in spec.props {
                 let p = g.prop_mut(s.key).unwrap();
                 match (s.kind, v) {

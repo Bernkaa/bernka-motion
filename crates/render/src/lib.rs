@@ -3,6 +3,7 @@
 pub mod beat;
 pub mod blend;
 pub mod buf;
+mod fx8;
 pub mod formula;
 pub mod fx;
 mod fx5;
@@ -725,6 +726,8 @@ impl<'r> Renderer<'r> {
         if !g.enabled {
             return Some(());
         }
+        // Matte dari layer lain bisa berubah tanpa nilai efek ini berubah.
+        if g.kind == "opt.mask" && g.prop("matte").is_some_and(|p| p.value.num() > 0.) { return None }
         if fx::time_dependent(&g.kind) && l.fx_on {
             return None;
         }
@@ -884,6 +887,19 @@ impl<'r> Renderer<'r> {
             b.px.par_iter_mut().zip(a).for_each(|(p, a)| *p = mul(*p, a));
         }
         b
+    }
+    /// Cakupan satu mask (urutan ke-`i`) untuk rujukan mask sebuah efek; mode None pun dihitung.
+    pub(crate) fn one_mask(&self, mut b: Dim, cx: &fx::Ctx, i: usize) -> Option<Vec<f32>> {
+        let mut l = cx.layer.clone();
+        let g = l.root.child_mut("masks")?;
+        let mut m = g.items.iter().filter_map(|n| match n { bm_core::Node::Group(g) => Some(g.clone()), _ => None }).nth(i)?;
+        m.enabled = true;
+        m.prop_mut("mode")?.value = bm_core::Value::Num(0.);
+        m.prop_mut("mode")?.keys.clear();
+        g.items = vec![bm_core::Node::Group(m)];
+        // Efek pada teks dan shape melihat gambar yang sudah digeser ke tengah bidang.
+        if matches!(l.kind, LayerKind::Shape | LayerKind::Text) { for (o, z) in [(&mut b.ox, cx.size[0]), (&mut b.oy, cx.size[1])] { *o -= (z as f32 / 2. * b.scale).round() as i32 } }
+        self.mask_alpha(b, cx.comp, &l, cx.t)
     }
     /// Cakupan gabungan semua mask pada bidang `b`.
     fn mask_alpha(&self, b: Dim, c: &Comp, l: &Layer, t: f64) -> Option<Vec<f32>> {

@@ -145,6 +145,12 @@ fn spread(b: &Buf, r: f32) -> Buf {
 }
 
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
+    let Some(o) = crate::fx8::options(p.group) else { return raw(b, p, cx) };
+    if crate::fx8::idle(o, p) { return b }
+    let old = b.clone();
+    crate::fx8::limit(old, raw(b, p, cx), o, p, cx)
+}
+fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let s = b.scale;
     let lt = cx.layer.local(cx.t);
     let mut b = b;

@@ -97,6 +97,10 @@ pub(crate) struct Draws {
     pub add: bool,
 }
 fn emitter(b: Buf, p: &Params, cx: &Ctx) -> Buf {
+    draw(b, p, cx, emit)
+}
+/// Gambar daftar partikel di atas (atau tanpa) isi layer.
+pub(crate) fn draw(b: Buf, p: &Params, cx: &Ctx, emit: impl Fn(&Params, &Ctx, f32, [i32; 2]) -> Draws) -> Buf {
     let mut b = { let q = canvas(b, cx); if p.b("over") { q } else { q.like() } };
     let d = emit(p, cx, b.scale, [b.ox, b.oy]);
     lines(&mut b, &d.lines, d.add);
