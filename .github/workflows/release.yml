@@ -24,7 +24,9 @@ jobs:
             exit 0
           fi
           python3 installer/catatan.py "${TAG#v}" > catatan.md
-          gh release edit "$TAG" --notes-file catatan.md
+          # Bila server GitHub sedang galat, langkah "rapikan" di akhir mengisinya lagi.
+          for i in 1 2 3 4 5; do gh release edit "$TAG" --notes-file catatan.md && exit 0; sleep $((i * 10)); done
+          echo "::warning::Catatan belum terisi, dicoba lagi setelah installer jadi"
   windows:
     runs-on: windows-latest
     env:

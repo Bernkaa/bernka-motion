@@ -13,7 +13,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
       - run: |
+          # Server GitHub kadang menjawab galat sesaat; dicoba lagi sebelum menyerah.
+          coba() { for i in 1 2 3 4 5; do "$@" && return 0; sleep $((i * 10)); done; return 1; }
           BARU=$(gh release view --json tagName --jq .tagName)
           gh release list --limit 200 --exclude-drafts --json tagName --jq '.[].tagName' > rilis.txt
           # Yang ditandai terbaru harus juga yang nomornya tertinggi; bila tidak, berhenti tanpa mengubah apa pun.
@@ -22,9 +25,15 @@ jobs:
           gh release view "$BARU" --json assets --jq '.assets[].name' > berkas.txt
           grep -qx 'BernkaMotion-Setup.exe' berkas.txt && grep -qx 'SHA256SUMS.txt' berkas.txt || { echo "Installer $BARU belum lengkap"; exit 1; }
           echo "Terbaru: $BARU"
+          # Catatan yang masih kosong diisi dari CHANGELOG.md; yang sudah ditulis tidak ditimpa.
+          ISI=$(gh release view "$BARU" --json body --jq .body)
+          if [ -z "$(printf %s "$ISI" | tr -d '[:space:]')" ]; then
+            python3 installer/catatan.py "${BARU#v}" > catatan.md
+            coba gh release edit "$BARU" --notes-file catatan.md
+          fi
           while read -r t; do
             if [ "$t" != "$BARU" ]; then
-              gh release edit "$t" --draft=true
+              coba gh release edit "$t" --draft=true
               echo "Disembunyikan: $t"
             fi
           done < rilis.txt
