@@ -228,6 +228,7 @@ impl App {
         if crate::designer::designable(&g.kind) && ui.add_sized([ui.available_width(), 26.], egui::Button::new(format!("{}  {}", ic::MAGIC_WAND, crate::designer::label(&g.kind)))).clicked() { self.open_designer(l.id, g.uid) }
         if g.kind == "fx.formula" { self.formula_help(ui, l, g) }
         if g.kind == "fx.twitch" && g.prop("trigger").is_some_and(|p| p.value.num() == 0.) && ui.button("Convert to Keyframes").on_hover_text("Ubah hentakan otomatis menjadi keyframe pada Twitch Now, supaya tiap hentakan bisa digeser, dihapus, atau dikuatkan di timeline").clicked() { self.bake_twitch(l.id, g.uid) }
+        if g.kind == "fx.clone" && ui.add_enabled(self.pending == 0, egui::Button::new("Track Target")).on_hover_text("Ikuti gerak gambar di Target Point dari waktu sekarang sampai akhir work area. Source Point ikut bergerak dengan jarak yang sama").clicked() { self.track_clone(l.id, g.uid) }
         self.prop_list(ui, p, c, l, g);
         if g.kind == "opt.mask" && g.prop("mask").is_some_and(|m| m.value.num() > l.masks().count() as f64) { ui.label(RichText::new("Mask itu belum ada di layer ini. Gambar mask dulu dengan Pen atau Rectangle Tool.").small().color(ROSE)); }
         ui.add_space(4.);

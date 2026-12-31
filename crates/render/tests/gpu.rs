@@ -70,7 +70,7 @@ fn check(n: &str, r: Option<(Vec<u8>, Vec<u8>)>, avg: f64, far: f64, bad: &mut V
 #[test]
 fn every_effect_matches_cpu() {
     let mut bad = vec![];
-    for k in gpu::SUPPORTED.iter().chain(gpu::LOOKS) {
+    for k in gpu::SUPPORTED.iter().chain(gpu::LOOKS).chain(gpu::MORE) {
         for v in 0..3 {
             let mut g = new_group(k, z());
             let spec = registry::all().find(|g| g.kind == *k).unwrap();
@@ -86,15 +86,41 @@ fn every_effect_matches_cpu() {
                     _ => {}
                 }
             }
+            // Efek ini memperkuat selisih kecil antara kabur kotak bertumpuk (CPU) dan Gauss murni (GPU).
+            let amp = matches!(*k, "fx.zebra" | "fx.bandpass" | "fx.specglow");
             if g.prop("done").is_some_and(|p| p.value.num() == 0.) {
                 g.prop_mut("done").unwrap().value = Value::Num(40.);
             }
-            check(&format!("{k}#{v}"), render(vec![busy(vec![g])], |_, _| (), 0.72), if *k == "fx.lighttrans" { 1.4 } else { 0.8 }, if matches!(*k, "fx.bevel" | "fx.lighttrans") { 0.035 } else { 0.012 }, &mut bad);
+            check(&format!("{k}#{v}"), render(vec![busy(vec![g])], |_, _| (), 0.72), if *k == "fx.lighttrans" { 1.4 } else if amp { 1.5 } else { 0.8 }, if amp || matches!(*k, "fx.bevel" | "fx.lighttrans") { 0.035 } else { 0.012 }, &mut bad);
         }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
+#[test]
+fn color_managed_compositing_matches_cpu() {
+    let mut bad = vec![];
+    for (linear, hdr) in [(true, false), (false, true), (true, true)] {
+        for m in [Blend::Normal, Blend::Add, Blend::Screen, Blend::Multiply, Blend::Overlay] {
+            let mut a = busy(vec![]);
+            a.blend = m;
+            a.tr_mut("rotation").value = Value::Num(23.);
+            a.tr_mut("opacity").value = Value::Num(70.);
+            let mut adj = solid("adj", [1.; 4], vec![new_group("fx.invert", z())]);
+            adj.adjustment = true;
+            adj.blend = m;
+            adj.tr_mut("scale").value = Value::V3([40., 40., 100.]);
+            let mut mk = busy(vec![]);
+            mk.visible = false;
+            let mut c = busy(vec![]);
+            c.blend = m;
+            c.matte = Some(Matte { layer: mk.id, mode: MatteMode::Luma });
+            let b = solid("b", [0.; 4], vec![new_group("fx.ramp", z())]);
+            check(&format!("warna {linear} {hdr} {m:?}"), render(vec![adj, c, mk, a, b], |p, _| p.color = ColorSettings { linear, hdr, view: 1, exposure: -0.5 }, 0.), 0.8, 0.012, &mut bad);
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
 #[test]
 fn compositing_matches_cpu() {
     let mut bad = vec![];

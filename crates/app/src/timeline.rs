@@ -1012,6 +1012,7 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
         "fx.formula" => p.key != "code",
         "fx.symbols" => p.key != "ink" || g.prop("color").is_some_and(|p| p.value.num() == 1.),
         "fx.swarm" => p.key != "sprite" || g.prop("shape").is_some_and(|p| p.value.num() == 2.),
+        "text" if matches!(p.key.as_str(), "scr_set" | "scr_rate") => g.prop("scramble").is_some_and(|p| p.animated() || p.value.num() > 0.),
         "opt.mask" => p.key != "matte_from" || g.prop("matte").is_some_and(|p| p.value.num() > 0.),
         "fx.twitch" => { let m = g.prop("trigger").is_some_and(|p| p.value.num() == 2.); match p.key.as_str() { "pulse" => m, k => !m || !(matches!(k, "speed" | "chance" | "attack" | "decay") || k.starts_with("speed_")) } }
         "fx.environ" => p.key != "layer" || g.prop("map").is_none_or(|p| p.value.num() < 0.5),

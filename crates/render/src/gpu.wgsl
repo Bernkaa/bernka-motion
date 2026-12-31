@@ -30,6 +30,11 @@ fn asmp(x0: f32, y0: f32) -> vec4<f32> {
   let f = floor(vec2<f32>(x, y)); let i = vec2<i32>(f);
   return mix(mix(aat(i.x, i.y), aat(i.x + 1, i.y), x - f.x), mix(aat(i.x, i.y + 1), aat(i.x + 1, i.y + 1), x - f.x), y - f.y);
 }
+fn asmpc(x: f32, y: f32) -> vec4<f32> { return asmp(clamp(x, 0.5, max(f32(H.a.x) - 0.5, 0.5)), clamp(y, 0.5, max(f32(H.a.y) - 0.5, 0.5))); }
+fn acl(x: i32, y: i32) -> vec4<f32> { return A[clamp(y, 0, H.a.y - 1) * H.a.x + clamp(x, 0, H.a.x - 1)]; }
+// Pembulatan setengah menjauhi nol, seperti f32::round di Rust.
+fn bulat(v: f32) -> i32 { return i32(sign(v) * floor(abs(v) + 0.5)); }
+fn roda(h: f32) -> vec3<f32> { let v = (vec3<f32>(h) + vec3<f32>(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0; let m = v - 6.0 * floor(v / 6.0); return clamp(abs(m - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0)); }
 fn luma(p: vec4<f32>) -> f32 { return dot(p.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)); }
 fn lum3(p: vec3<f32>) -> f32 { return dot(p, vec3<f32>(0.2126, 0.7152, 0.0722)); }
 fn premul(c: vec4<f32>, a: f32) -> vec4<f32> { let k = c.w * a; return vec4<f32>(c.xyz * k, k); }
@@ -80,6 +85,12 @@ fn fbm(x: f32, y: f32, z: f32, oct: f32, sub: f32, seed: u32, ty: i32) -> f32 {
     if (ty == 1) { r = abs(v) * 2.0 - 0.6; } else if (ty == 2) { r = 1.0 - abs(v) * 2.2; }
     s += k * r; w += k; a *= sub; f *= 2.03;
   }
+  return s / w;
+}
+// Derau bertumpuk versi fx3.rs.
+fn fbm7(x: f32, y: f32, z: f32, n: i32, seed: u32) -> f32 {
+  var s = 0.0; var a = 1.0; var f = 1.0; var w = 0.0;
+  for (var i = 0; i < n; i++) { s += noise3(x * f, y * f, z + f32(i) * 7.3, seed + u32(i)) * a; w += a; a *= 0.5; f *= 2.03; }
   return s / w;
 }
 fn hsl_of(c: vec3<f32>) -> vec3<f32> {

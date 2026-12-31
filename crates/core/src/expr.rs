@@ -618,7 +618,11 @@ struct Vm<'a> {
     cid: u64,
 }
 
+/// Pembaca piksel layer untuk `sampleImage`: (proyek, comp, layer, titik, radius, sesudah efek, waktu).
+pub type Sampler = Box<dyn Fn(&Project, u64, u64, [f64; 2], [f64; 2], bool, f64) -> [f64; 4] + Send + Sync>;
+pub static SAMPLER: std::sync::OnceLock<Sampler> = std::sync::OnceLock::new();
 thread_local! {
+    static SAMPLING: Cell<bool> = const { Cell::new(false) };
     static CACHE: RefCell<HashMap<String, Rc<Vec<S>>>> = RefCell::new(HashMap::new());
     static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
@@ -1077,7 +1081,7 @@ impl<'a> Vm<'a> {
                     "parent" => y.parent.map_or(V::U, |p| V::Layer(*c, p)),
                     "marker" => V::Marks(*c, *l),
                     "source" => match y.kind { LayerKind::Item(i) if self.e.proj.comp(i).is_some() => V::Comp(i), _ => V::U },
-                    "effect" | "mask" | "content" | "toComp" | "toWorld" | "sourceRectAtTime" => V::Nat(k.into(), Some(Box::new(o))),
+                    "effect" | "mask" | "content" | "toComp" | "toWorld" | "sourceRectAtTime" | "sampleImage" => V::Nat(k.into(), Some(Box::new(o))),
                     "timeRemap" => y.root.child("remap").and_then(|g| g.prop("time")).map_or(V::U, |p| V::Prop(*c, *l, p.uid)),
                     _ => match self.find_in(*c, *l, &y.root, k).or_else(|| y.root.groups().filter(|g| matches!(g.kind.as_str(), "transform" | "camera" | "light" | "audio")).find_map(|g| self.find_in(*c, *l, g, k))) {
                         Some(v) => v,
@@ -1297,6 +1301,19 @@ impl<'a> Vm<'a> {
                     "effect" => self.child(*c, *l, grp("effects")?, &self.arg(a, 0)?, "Efek"),
                     "mask" => self.child(*c, *l, grp("masks")?, &self.arg(a, 0)?, "Mask"),
                     "content" => self.child(*c, *l, grp("contents")?, &self.arg(a, 0)?, "Isi"),
+                    "sampleImage" => {
+                        let p = self.vec(&self.arg(a, 0)?)?;
+                        let r = match a.get(1) { Some(v) => self.vec(v)?, None => vec![0.5, 0.5] };
+                        let post = a.get(2).is_none_or(|v| !matches!(v, V::B(false)));
+                        let t = self.n(a, 3, self.e.t)?;
+                        let f = SAMPLER.get().ok_or("sampleImage belum tersedia di sini")?;
+                        // Layer yang membaca dirinya sendiri tidak boleh berputar tanpa akhir.
+                        if SAMPLING.with(|s| s.replace(true)) { return Ok(nums(&[0.; 4])) }
+                        struct Off;
+                        impl Drop for Off { fn drop(&mut self) { SAMPLING.with(|s| s.set(false)) } }
+                        let _off = Off;
+                        Ok(nums(&f(self.e.proj, *c, *l, [p.first().copied().unwrap_or(0.), p.get(1).copied().unwrap_or(0.)], [r.first().copied().unwrap_or(0.5), r.get(1).copied().unwrap_or(0.5)], post, t)))
+                    }
                     "sourceRectAtTime" => {
                         let s = self.e.proj.layer_size(cm, y);
                         Ok(V::O(Rc::new(RefCell::new([("top", 0.), ("left", 0.), ("width", s[0]), ("height", s[1])].into_iter().map(|(k, v)| (k.to_string(), V::N(v))).collect()))))

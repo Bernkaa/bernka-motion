@@ -14,6 +14,8 @@ const LIB: &str = include_str!("gpu.wgsl");
 
 #[path = "gpu_look.rs"]
 mod look;
+#[path = "gpu_lanjut.rs"]
+mod lanjut;
 #[path = "gpu_kreatif.rs"]
 mod kreatif;
 #[path = "gpu_benda.rs"]
@@ -491,7 +493,28 @@ fn shade(q: vec4<f32>, w: vec3<f32>, n0: vec3<f32>) -> vec4<f32> {
   D[i] = o;
 }";
 
+/// Penggabungan menurut pengaturan warna proyek, sama dengan `view::lay`. Dipasang hanya bila dipakai.
+const LAY: &str = "fn lin1(v: f32) -> f32 { let a = abs(v); return sign(v) * select(pow((a + 0.055) / 1.055, 2.4), a / 12.92, a <= 0.04045); }
+fn enc1(v: f32) -> f32 { let a = abs(v); return sign(v) * select(1.055 * pow(max(a, 1e-9), 1.0 / 2.4) - 0.055, a * 12.92, a <= 0.0031308); }
+fn dec4(p: vec4<f32>) -> vec4<f32> { let u = unmul(p); return vec4<f32>(vec3<f32>(lin1(u.x), lin1(u.y), lin1(u.z)) * p.w, p.w); }
+fn cod4(p: vec4<f32>) -> vec4<f32> { let u = unmul(p); return vec4<f32>(vec3<f32>(enc1(u.x), enc1(u.y), enc1(u.z)) * p.w, p.w); }
+fn lay(m: i32, d: vec4<f32>, s: vec4<f32>, r: f32) -> vec4<f32> {
+  if (s.w <= 0.0 || d.w <= 0.0 || (m == 0 && s.w >= 1.0)) { if (m == 0) { return over(s, d); } return blend(m, d, s, r); }
+  var a = d; var b = s; if (LINEAR) { a = dec4(d); b = dec4(s); }
+  var o: vec4<f32>; if (m == 0) { o = over(b, a); } else if (m == 7 && HDR) { o = vec4<f32>(a.xyz + b.xyz, a.w + b.w - a.w * b.w); } else { o = blend(m, a, b, r); }
+  if (LINEAR) { return cod4(o); } return o;
+}
+";
 impl<'r> Renderer<'r> {
+    /// Varian kernel penggabung untuk pengaturan warna proyek: nama pipeline dan isinya.
+    fn mixer(&self, plain: &'static str, names: [&'static str; 3], body: &str) -> (&'static str, String) {
+        let c = &self.proj.color;
+        if !c.linear && !c.hdr { return (plain, body.into()) }
+        let n = names[if c.linear && c.hdr { 2 } else { c.hdr as usize }];
+        let b = body.replace("var o = over(q, D[i]); if (mode != 0) { o = blend(mode,", "var o = q; { o = lay(mode,").replace("= blend(i32(P[1]),", "= lay(i32(P[1]),");
+        debug_assert!(b.contains("lay("));
+        (n, format!("{}{b}", LAY.replace("LINEAR", if c.linear { "true" } else { "false" }).replace("HDR", if c.hdr { "true" } else { "false" })))
+    }
     /// Frame RGBA8 dari GPU; `None` bila ada bagian yang gagal sehingga harus diulang di CPU.
     ///
     /// Pustaka GPU panik bila perangkat hilang di tengah kerja (driver diperbarui, dimuat ulang, atau rusak).
@@ -615,7 +638,8 @@ impl<'r> Renderer<'r> {
             }
             v.extend(s.nrm.to_array().map(|x| x as f32));
         }
-        g.dispatch("gambar", DRAW, Some(src), None, d, &v, [p.x, p.y, p.w as i32, p.h as i32], (p.w, p.h));
+        let (n, body) = self.mixer("gambar", ["gambar_l", "gambar_h", "gambar_lh"], DRAW);
+        g.dispatch(n, &body, Some(src), None, d, &v, [p.x, p.y, p.w as i32, p.h as i32], (p.w, p.h));
     }
     #[allow(clippy::too_many_arguments)]
     fn gdraw(&self, g: &'r Gpu, cv: &mut GImg, c: &Comp, l: &Layer, t: f64, sc: &Scene, depth: u32) -> Option<()> {
@@ -634,8 +658,9 @@ impl<'r> Renderer<'r> {
                 cov = self.gmatte(g, &cov, c, m, t, sc, depth, cv)?;
             }
             let Side::G(fxd) = self.geffects(g, Side::G(self.gcopy(g, cv)), c, l, t, depth, 0..usize::MAX)? else { return None };
-            g.dispatch("penyesuaian", "@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3<u32>) { let x = i32(g.x); let y = i32(g.y); if (x >= H.d.x || y >= H.d.y) { return; }
-                let k = aat(x - H.a.z, y - H.a.w).w * P[0]; if (k <= 0.0) { return; } let i = y * H.d.x + x; let d = D[i]; var q = at(x - H.s.z, y - H.s.w); if (P[1] > 0.5) { q = blend(i32(P[1]), d, q, 0.0); } D[i] = mix(d, q, k); }", Some(&fxd), Some(&cov), cv, &[op, mode as f32], [0; 4], (cv.w, cv.h));
+            let (n, body) = self.mixer("penyesuaian", ["penyesuaian_l", "penyesuaian_h", "penyesuaian_lh"], "@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3<u32>) { let x = i32(g.x); let y = i32(g.y); if (x >= H.d.x || y >= H.d.y) { return; }
+                let k = aat(x - H.a.z, y - H.a.w).w * P[0]; if (k <= 0.0) { return; } let i = y * H.d.x + x; let d = D[i]; var q = at(x - H.s.z, y - H.s.w); if (P[1] > 0.5) { q = blend(i32(P[1]), d, q, 0.0); } D[i] = mix(d, q, k); }");
+            g.dispatch(n, &body, Some(&fxd), Some(&cov), cv, &[op, mode as f32], [0; 4], (cv.w, cv.h));
             return Some(());
         }
         if l.matte.is_none() && !full {
@@ -653,8 +678,9 @@ impl<'r> Renderer<'r> {
         if let Some(m) = l.matte {
             img = self.gmatte(g, &img, c, m, t, sc, depth, cv)?;
         }
-        g.dispatch("tumpuk", "@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3<u32>) { let x = i32(g.x); let y = i32(g.y); if (x >= H.d.x || y >= H.d.y) { return; }
-            let q = at(x - H.s.z, y - H.s.w) * P[0]; let i = y * H.d.x + x; if (P[2] < 0.5 && q.w <= 0.0 && q.x <= 0.0) { return; } D[i] = blend(i32(P[1]), D[i], q, uhash(u32(i) ^ (u32(P[3]) * 2654435761u))); }", Some(&img), None, cv, &[op, mode as f32, full as u32 as f32, (l.id % 65_521) as f32], [0; 4], (cv.w, cv.h));
+        let (n, body) = self.mixer("tumpuk", ["tumpuk_l", "tumpuk_h", "tumpuk_lh"], "@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3<u32>) { let x = i32(g.x); let y = i32(g.y); if (x >= H.d.x || y >= H.d.y) { return; }
+            let q = at(x - H.s.z, y - H.s.w) * P[0]; let i = y * H.d.x + x; if (P[2] < 0.5 && q.w <= 0.0 && q.x <= 0.0) { return; } D[i] = blend(i32(P[1]), D[i], q, uhash(u32(i) ^ (u32(P[3]) * 2654435761u))); }");
+            g.dispatch(n, &body, Some(&img), None, cv, &[op, mode as f32, full as u32 as f32, (l.id % 65_521) as f32], [0; 4], (cv.w, cv.h));
         Some(())
     }
     fn gcopy(&self, g: &Gpu, s: &GImg) -> GImg {
@@ -800,8 +826,9 @@ impl<'r> Renderer<'r> {
 
 /// Efek yang punya versi GPU.
 pub fn supported(k: &str) -> bool {
-    SUPPORTED.contains(&k) || LOOKS.contains(&k)
+    SUPPORTED.contains(&k) || LOOKS.contains(&k) || MORE.contains(&k)
 }
+pub use lanjut::MORE;
 pub use look::LOOKS;
 pub const SUPPORTED: &[&str] = &[
     "fx.gaussian", "fx.box", "fx.directional", "fx.radial", "fx.sharpen", "fx.unsharp", "fx.bokeh", "fx.levels", "fx.curves", "fx.brightness", "fx.hue", "fx.balance",
@@ -1136,6 +1163,7 @@ fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
             map!(b, "fx.blinds", "let g = emod((x + f32(H.s.z)) * P[0] + (y + f32(H.s.w)) * P[1], P[2]); return q * sat1((g - P[3] * P[2]) / P[4] + 0.5);", ux, uy, (p.f("width") * s).max(1.), d, (p.f("feather") * s).max(1.))
         }
         _ if LOOKS.contains(&k) => look::apply(g, b, p, cx),
+        _ if MORE.contains(&k) => lanjut::apply(g, b, p, cx),
         _ => kreatif::apply(g, b, p, cx),
     }
 }

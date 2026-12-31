@@ -44,6 +44,7 @@ pub struct Engine {
 }
 impl Engine {
     pub fn start(ctx: egui::Context, limit: usize, disk: u64) -> Arc<Engine> {
+        bm_media::enable_sampling();
         let e = Arc::new(Engine { req: Mutex::new(None), cv: Condvar::new(), frames: Mutex::default(), media: MediaStore::default(), disk: DiskCache::open(&crate::state::cache_dir(), disk), ondisk: Mutex::default(), content: ContentCache::default(), limit: AtomicUsize::new(limit), error: Mutex::new(None), ms: AtomicU64::new(0), busy: AtomicBool::new(false) });
         let w = e.clone();
         std::thread::Builder::new().name("render".into()).stack_size(32 << 20).spawn(move || w.work(ctx)).expect("thread render");

@@ -42,6 +42,12 @@ fn ext(p: &Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
 }
 
+/// Hidupkan `sampleImage` pada ekspresi. Cukup sekali di awal program.
+pub fn enable_sampling() {
+    use bm_render::{ContentCache, Renderer};
+    static M: std::sync::LazyLock<(MediaStore, ContentCache)> = std::sync::LazyLock::new(|| (MediaStore { limit: 256 << 20, ..Default::default() }, ContentCache::default()));
+    let _ = bm_core::expr::SAMPLER.set(Box::new(|p, c, l, q, r, post, t| Renderer::new(p, &M.0, &M.1).sample_layer(c, l, q, r, post, t)));
+}
 /// Baca metadata berkas menjadi footage.
 pub fn probe(path: &Path) -> Result<Footage, String> {
     let e = ext(path);

@@ -1200,10 +1200,10 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
 
 /// Tabel warna 3D dari berkas .cube.
 pub struct Lut {
-    n: usize,
-    lo: [f32; 3],
-    hi: [f32; 3],
-    d: Vec<[f32; 3]>,
+    pub(crate) n: usize,
+    pub(crate) lo: [f32; 3],
+    pub(crate) hi: [f32; 3],
+    pub(crate) d: Vec<[f32; 3]>,
 }
 impl Lut {
     pub fn parse(s: &str) -> Option<Lut> {

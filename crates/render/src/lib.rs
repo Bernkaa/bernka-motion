@@ -392,6 +392,17 @@ fn half_aligned(b: &Buf) -> Buf {
 }
 
 impl<'r> Renderer<'r> {
+    /// Rata-rata warna (tidak premultiplied) di sekitar titik `p` pada layer, untuk `sampleImage`.
+    pub fn sample_layer(&self, comp: u64, layer: u64, p: [f64; 2], r: [f64; 2], post: bool, t: f64) -> [f64; 4] {
+        let Some((c, l)) = self.proj.comp(comp).and_then(|c| Some((c, c.layer(layer)?))) else { return [0.; 4] };
+        let Some(b) = self.layer_content(c, l, t, 1., 0, if post { None } else { Some(0) }) else { return [0.; 4] };
+        let g = |v: f64, r: f64, o: i32| (((v - r).floor() as i32).max(-100_000) - o, ((v + r).ceil() as i32).min(100_000) - o);
+        let ((x0, x1), (y0, y1)) = (g(p[0], r[0].abs().min(400.), b.ox), g(p[1], r[1].abs().min(400.), b.oy));
+        let (mut s, mut n) = ([0f64; 4], 0f64);
+        for y in y0..y1.max(y0 + 1) { for x in x0..x1.max(x0 + 1) { let q = b.get(x, y); for i in 0..4 { s[i] += q[i] as f64 } n += 1. } }
+        let a = s[3];
+        if a <= 0. { [0.; 4] } else { [s[0] / a, s[1] / a, s[2] / a, a / n] }
+    }
     pub fn new(proj: &'r Project, media: &'r dyn Media, cache: &'r ContentCache) -> Self {
         Renderer { proj, media, cache, motion_blur: true, #[cfg(feature = "gpu")] gpu: None }
     }
@@ -422,7 +433,7 @@ impl<'r> Renderer<'r> {
     /// Frame titik mengambang tanpa view transform, memakai GPU bila bisa.
     pub fn frame_f32(&self, cid: u64, t: f64, scale: f32, bg: bool) -> Buf {
         #[cfg(feature = "gpu")]
-        if let Some(b) = self.gpu.filter(|_| !self.proj.color.linear && !self.proj.color.hdr).and_then(|g| self.gpu_float(g, cid, t, scale)) {
+        if let Some(b) = self.gpu.and_then(|g| self.gpu_float(g, cid, t, scale)) {
             return self.backed(cid, b, bg);
         }
         self.frame(cid, t, scale, bg)
@@ -756,6 +767,8 @@ impl<'r> Renderer<'r> {
         if g.kind == "shape.wiggle" || (g.kind == "animator" && g.prop("wiggle").is_some_and(|p| p.animated() || p.expr.is_some() || p.value.num() > 0.)) {
             h.u(l.local(t).to_bits());
         }
+        // Huruf acak dan kursor berkedip berubah sendiri seiring waktu.
+        if g.kind == "text" && ["scramble", "cursor"].iter().any(|k| g.prop(k).is_some_and(|p| p.animated() || p.expr.is_some() || p.value.num() > 0.)) { h.u(l.local(t).to_bits()) }
         for n in &g.items {
             match n {
                 bm_core::Node::Prop(p) => h.v(&bm_core::eval_prop(self.proj, c, l, p, t)),

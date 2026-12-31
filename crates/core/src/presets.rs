@@ -159,6 +159,16 @@ pub const MORE: &[(&str, &str, bool, &str)] = &[
     ("tx_ripple", "Scale Ripple", true, "txl s=135"),
     ("tx_glint", "Color Glint", true, "txl c=ffffff y=-8"),
     ("tx_flick", "Random Flicker", true, "txw 14 o=25"),
+    ("tx_type2", "Type On with Cursor", true, "tp cursor=1 reveal:0>100@1.6"),
+    ("tx_term", "Terminal", true, "tp cursor=3 reveal:0>100@2 scramble=2 scr_set=3"),
+    ("tx_hack", "Decode", true, "tp scramble=10 scr_set=4 scr_rate=18 reveal:0>100@1.8"),
+    ("tx_binary", "Binary Decode", true, "tp scramble=16 scr_set=2 scr_rate=24 reveal:0>100@2.2"),
+    ("tx_noise", "Endless Scramble", true, "tp scramble=200 reveal=0 scr_rate=12"),
+    ("tx_flipx", "Flip Up (3D Letters)", true, "tx 1.2 over rotation_x=95 o=0"),
+    ("tx_flipy", "Door Letters (3D)", true, "tx 1.2 expo rotation_y=-95 o=0"),
+    ("tx_coin", "Coin Spin (3D Letters)", true, "tx 1.6 easy rotation_y=360 y=-30 o=0"),
+    ("txo_flip", "Flip Away (3D Letters)", true, "txo 1 expo rotation_x=-95 o=0"),
+    ("tx_sway", "3D Sway", true, "txw 1.2 rotation_y=45 rotation_x=20"),
     ("tx_dance", "Dancing Letters", true, "txw 3 y=22 r=10"),
     // Audio
     ("a_phone", "Audio: Telephone", false, "fx a_eq lowcut=380 highcut=3200 mid=7 f_mid=1500"),
@@ -207,7 +217,7 @@ fn split(s: &str) -> Vec<&str> {
     let mut from = 0;
     for (i, _) in s.match_indices(';') {
         let rest = s[i + 1..].trim_start();
-        if ["in ", "out ", "fx ", "tx", "ex ", "3d", "mb", "blend "].iter().any(|k| rest.starts_with(k)) { v.push(&s[from..i]); from = i + 1 }
+        if ["in ", "out ", "fx ", "tp ", "tx", "ex ", "3d", "mb", "blend "].iter().any(|k| rest.starts_with(k)) { v.push(&s[from..i]); from = i + 1 }
     }
     v.push(&s[from..]);
     v
@@ -262,11 +272,12 @@ fn step(l: &mut Layer, st: &str, name: &str, s: f64, e: f64, size: [f64; 2]) -> 
                 anim(p, &[(a, Value::V3(f)), (b, Value::V3(g))], ez);
             }
         }
-        "fx" => {
+        "fx" | "tp" => {
+            // `tp` menyetel properti teksnya sendiri, `fx` memasang efek baru.
             let (k, _) = rest.split_once(' ').unwrap_or((rest, ""));
-            let kind = format!("fx.{k}");
-            let mut g = new_group(&kind, size);
-            for a in rest.split_whitespace().skip(1) {
+            let kind = if cmd == "tp" { "text".into() } else { format!("fx.{k}") };
+            let mut g = if cmd == "tp" { l.root.child("text")?.clone() } else { new_group(&kind, size) };
+            for a in rest.split_whitespace().skip((cmd == "fx") as usize) {
                 if let Some((key, x)) = a.split_once("==") {
                     g.prop_mut(key)?.expr = Some(x.into());
                 } else if let Some((key, v)) = a.split_once('=') {
@@ -280,7 +291,7 @@ fn step(l: &mut Layer, st: &str, name: &str, s: f64, e: f64, size: [f64; 2]) -> 
                     anim(g.prop_mut(key)?, &[(from, Value::Num(x.parse().ok()?)), (to, Value::Num(y.parse().ok()?))], EaseKind::Easy);
                 }
             }
-            l.root.child_mut("effects")?.items.push(Node::Group(g));
+            if cmd == "tp" { *l.root.child_mut("text")? = g } else { l.root.child_mut("effects")?.items.push(Node::Group(g)) }
         }
         "tx" | "txo" | "txl" | "txw" => {
             let mut g = new_group("animator", size);

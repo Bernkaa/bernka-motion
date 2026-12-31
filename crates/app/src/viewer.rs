@@ -946,6 +946,52 @@ impl App {
             _ => {}
         }
     }
+    /// Lacak tujuan tambal klon; kedua titiknya mendapat keyframe.
+    pub fn track_clone(&mut self, layer: u64, group: u64) {
+        let p = self.proj.clone();
+        let Some(cid) = self.comp else { return };
+        let Some((c, l)) = p.comp(cid).and_then(|c| Some((c, c.layer(layer)?))) else { return };
+        let Some((ix, g)) = l.effects().enumerate().find(|(_, g)| g.uid == group) else { return };
+        let lt = l.local(self.time);
+        let at = |k: &str| g.prop(k).map_or([0.; 2], |p| p.at(lt).v2());
+        let (from, to) = (at("from"), at("to"));
+        let (f0, f1) = (c.frame_of(self.time), c.frame_of(c.work.1).min(c.frames()) - 1);
+        let r = g.prop("size").map_or(40., |p| p.at(lt).num()).clamp(8., 60.) as i32;
+        let (tx, e, t0) = (self.tx.clone(), self.engine.clone(), self.time);
+        self.pending += 1;
+        self.say("Melacak gerak...");
+        let q = p.clone();
+        let _ = std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
+            let r2 = bm_render::Renderer::new(&q, &e.media, &e.content);
+            let done = (|| {
+                let c = q.comp(cid)?;
+                let l = c.layer(layer)?;
+                let see = |t: f64| r2.layer_content(c, l, t, 1., 0, Some(ix));
+                let mut pos = [to[0] as f32, to[1] as f32];
+                let mut tr = bm_render::track::Tracker::new(&*see(t0)?, pos, r.clamp(12, 24), 40);
+                let (mut keys, mut lost) = (vec![(l.local(t0), to)], false);
+                for f in f0 + 1..=f1 {
+                    let t = c.time_of(f);
+                    if !l.active(t) { break }
+                    let (n, s) = tr.step(&*see(t)?, pos);
+                    if s < 0.5 { lost = true; break }
+                    pos = n;
+                    keys.push((l.local(t), [n[0] as f64, n[1] as f64]));
+                }
+                Some((keys, lost))
+            })();
+            let _ = tx.send(Msg::Do(Box::new(move |a: &mut App| {
+                let Some((keys, lost)) = done else { return a.err("Frame ini tidak bisa dibaca") };
+                let n = keys.len();
+                a.edit("Track Clone Patch", false, |p| if let Some(g) = p.comp_mut(cid).and_then(|c| c.layer_mut(layer)).and_then(|l| l.root.find_group_mut(group)) {
+                    for (k, d) in [("to", [0.; 2]), ("from", [from[0] - to[0], from[1] - to[1]])] {
+                        if let Some(q) = g.prop_mut(k) { q.keys.clear(); q.expr = None; for (t, v) in &keys { q.set_key(*t, Value::V2([v[0] + d[0], v[1] + d[1]])); } }
+                    }
+                });
+                if lost { a.err(format!("Pola hilang setelah {n} frame. Keyframe sampai titik itu disimpan.")) } else { a.say(format!("{n} frame dilacak")) }
+            })));
+        });
+    }
     /// Lacak satu titik dari waktu sekarang sampai akhir work area.
     fn track(&mut self, q: [f64; 2]) {
         let Some(cid) = self.comp else { return };

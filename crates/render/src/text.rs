@@ -132,6 +132,17 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
     let size = tp.f("size").max(0.1);
     let k = size / face.units_per_em() as f32;
     let (track, lead) = (tp.f("tracking") / 1000. * size, tp.f("leading") / 100. * size);
+    // Ketikan: `head` = batas huruf yang tampak, `calm` = batas huruf yang sudah tenang.
+    let chars = txt.chars().filter(|c| *c != '\n' && *c != '\r').count() as f32;
+    let (zone, reveal) = (tp.f("scramble").round(), (tp.f("reveal") / 100.).clamp(0., 1.));
+    let calm = if zone > 0. { reveal * (chars + zone) - zone } else { reveal * chars };
+    let head = (calm + zone).min(chars);
+    let lt = tp.layer.local(tp.t);
+    let set: Vec<char> = match tp.i("scr_set") { 1 => "0123456789", 2 => "01", 3 => "#$%&@*+=<>/?!{}[]", 4 => "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789", _ => "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }.chars().collect();
+    let tick = (lt * tp.n("scr_rate")).floor() as i64 as u64;
+    let mut seen = 0f32;
+    // Letak kursor: baris dan posisi sesudah huruf terakhir yang tampak.
+    let mut caret = (0usize, 0f32);
     let mut gl: Vec<Glyph> = vec![];
     let mut word = 0;
     let mut nlines = 0;
@@ -143,17 +154,42 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
         let mut x = 0.;
         for (i, p) in sh.glyph_infos().iter().zip(sh.glyph_positions()) {
             let mut o = Outline(PathBuilder::new());
-            let _ = face.outline_glyph(GlyphId(i.glyph_id as u16), &mut o);
-            let space = line[i.cluster as usize..].chars().next().is_none_or(char::is_whitespace);
+            let c = line[i.cluster as usize..].chars().next();
+            let space = c.is_none_or(char::is_whitespace);
+            let at = seen + line[..i.cluster as usize].chars().count() as f32;
+            let mut dx = 0.;
+            if at + 0.5 < head || head >= chars {
+                let id = GlyphId(i.glyph_id as u16);
+                if at + 0.5 > calm && zone > 0. && !space {
+                    // Huruf acak ditaruh di tengah ruang huruf aslinya supaya kalimatnya tidak bergoyang.
+                    let r = set[(hash(tick.wrapping_mul(0x9E37_79B9) ^ hash(at as u64 + 77)) % set.len() as u64) as usize];
+                    let r = if c.is_some_and(char::is_lowercase) { r.to_ascii_lowercase() } else { r };
+                    let r = face.glyph_index(r).unwrap_or(id);
+                    dx = (p.x_advance as f32 - face.glyph_hor_advance(r).unwrap_or(0) as f32) * k / 2.;
+                    let _ = face.outline_glyph(r, &mut o);
+                } else {
+                    let _ = face.outline_glyph(id, &mut o);
+                }
+                caret = (li, x + p.x_advance as f32 * k);
+            }
             if space {
                 word += 1;
             }
             let path = o.0.finish().and_then(|q| q.transform(Transform::from_scale(k, k)));
             let adv = p.x_advance as f32 * k + track;
-            gl.push(Glyph { path, x: x + p.x_offset as f32 * k, y: li as f32 * lead - p.y_offset as f32 * k, adv, line: li, word, space });
+            gl.push(Glyph { path, x: x + dx + p.x_offset as f32 * k, y: li as f32 * lead - p.y_offset as f32 * k, adv, line: li, word, space });
             x += adv;
         }
         word += 1;
+        if head > seen && line.is_empty() { caret = (li, 0.) }
+        seen += line.chars().count() as f32;
+    }
+    // Kursor diam saat mengetik dan berkedip saat berhenti.
+    let cur = tp.i("cursor");
+    if cur > 0 && (reveal > 0. && reveal < 1. || (lt * 2.).rem_euclid(2.) < 1.) {
+        let (h, w) = (size * 0.72, size * 0.5);
+        let r = match cur { 1 => tiny_skia::Rect::from_xywh(size * 0.05, -h, (size * 0.06).max(1.), h * 1.1), 2 => tiny_skia::Rect::from_xywh(size * 0.05, size * 0.06, w, (size * 0.07).max(1.)), _ => tiny_skia::Rect::from_xywh(size * 0.05, -h, w, h) };
+        if let Some(r) = r { gl.push(Glyph { path: Some(PathBuilder::from_rect(r)), x: caret.1, y: caret.0 as f32 * lead, adv: track, line: caret.0, word, space: false }) }
     }
     let anims: Vec<Anim> = animators.into_iter().flat_map(|g| g.groups()).filter(|g| g.enabled).map(|g| {
         let p = Params { group: g, ..*tp };
@@ -250,6 +286,7 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
     for (i, g) in gl.iter().enumerate() {
         let Some(path) = &g.path else { continue };
         let shift = match al { 0 => 0., 1 => -width[g.line] / 2., _ => -width[g.line] };
+        let mut tilt = [0f32; 2];
         let (mut pos, mut s, mut r, mut op, mut bl, mut col) = ([g.x + shift, g.y - base], [1f32; 2], 0., 1., 0., fill);
         for a in &anims {
             let w = weight(a, i);
@@ -262,6 +299,8 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
             s[0] *= 1. + (ds[0] as f32 / 100. - 1.) * w;
             s[1] *= 1. + (ds[1] as f32 / 100. - 1.) * w;
             r += a.p.f("rotation") * w;
+            tilt[0] += a.p.f("rotation_x") * w;
+            tilt[1] += a.p.f("rotation_y") * w;
             op *= (1. + (a.p.f("opacity") / 100. - 1.) * w).clamp(0., 1.);
             bl += a.p.f("blur") * w.abs();
             if a.p.b("color_on") {
@@ -272,6 +311,8 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
             continue;
         }
         let cx = (g.adv - track) / 2.;
+        let bent = if tilt == [0.; 2] { None } else { match lean(path, [cx, -size * 0.35], tilt, size * 5.) { Some(p) => Some(p), None => continue } };
+        let path = bent.as_ref().unwrap_or(path);
         let t = Transform::from_translate(-cx, 0.).post_scale(s[0], s[1]).post_concat(Transform::from_rotate(r)).post_translate(cx + pos[0], pos[1]);
         let t = if track_path.is_some() {
             let len = track_path.as_ref().map_or(0., |p| p.1[p.1.len() - 1]);
@@ -293,6 +334,30 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
         if bl > 0.05 { soft.push((d, bl)) } else { plain.extend(d) }
     }
     Some((plain, soft))
+}
+/// Putar satu huruf di ruang 3D pada pusatnya, dilihat dengan perspektif. `None` bila hurufnya tepat menyamping.
+fn lean(p: &Path, c: [f32; 2], deg: [f32; 2], f: f32) -> Option<Path> {
+    use tiny_skia::PathSegment::*;
+    let ((sx, cx), (sy, cy)) = (deg[0].to_radians().sin_cos(), deg[1].to_radians().sin_cos());
+    if (cx * cy).abs() < 0.004 { return None }
+    let q = |p: tiny_skia::Point| {
+        let (x, y) = (p.x - c[0], p.y - c[1]);
+        let (y, z) = (y * cx, y * sx);
+        let (x, z) = (x * cy + z * sy, z * cy - x * sy);
+        let k = f / (f + z).max(f * 0.05);
+        (c[0] + x * k, c[1] + y * k)
+    };
+    let mut o = PathBuilder::new();
+    for s in p.segments() {
+        match s {
+            MoveTo(a) => { let a = q(a); o.move_to(a.0, a.1) }
+            LineTo(a) => { let a = q(a); o.line_to(a.0, a.1) }
+            QuadTo(a, b) => { let (a, b) = (q(a), q(b)); o.quad_to(a.0, a.1, b.0, b.1) }
+            CubicTo(a, b, d) => { let (a, b, d) = (q(a), q(b), q(d)); o.cubic_to(a.0, a.1, b.0, b.1, d.0, d.1) }
+            Close => o.close(),
+        }
+    }
+    o.finish()
 }
 fn union(a: Buf, b: &Buf) -> Buf {
     let (x0, y0) = (a.ox.min(b.ox), a.oy.min(b.oy));

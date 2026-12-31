@@ -118,18 +118,21 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
     }
     b
 }
-fn colorama(mut b: Buf, p: &Params) -> Buf {
-    let (src, shift, rep, pal, bl, step) = (p.i("phase"), p.f("shift") / 360., p.f("cycles"), p.i("palette"), p.f("blend") / 100., p.b("hard"));
+pub(crate) fn phase_colors(p: &Params) -> Vec<Px> {
     let own = ["c1", "c2", "c3", "c4"].map(|c| p.c(c));
     let hx = |h: u32| [(h >> 16 & 255) as f32 / 255., (h >> 8 & 255) as f32 / 255., (h & 255) as f32 / 255., 1.];
-    let set: Vec<Px> = match pal {
+    match p.i("palette") {
         0 => vec![hx(0xff0000), hx(0xffff00), hx(0x00ff00), hx(0x00ffff), hx(0x0000ff), hx(0xff00ff)],
         1 => vec![hx(0x050008), hx(0x6b0a0a), hx(0xe8451a), hx(0xffc02e), hx(0xfffbe0)],
         2 => vec![hx(0x04101f), hx(0x0b3c5d), hx(0x1d9a9a), hx(0x9be8c8), hx(0xf4ffe9)],
         3 => vec![hx(0x120226), hx(0x5b0f8b), hx(0xd3208b), hx(0xff7a59), hx(0xffe29a)],
         4 => vec![hx(0x0a0a0a), hx(0x3b2a1a), hx(0xb5792e), hx(0xffe08a), hx(0x6b4a1f)],
         _ => own.to_vec(),
-    };
+    }
+}
+fn colorama(mut b: Buf, p: &Params) -> Buf {
+    let (src, shift, rep, pal, bl, step) = (p.i("phase"), p.f("shift") / 360., p.f("cycles"), p.i("palette"), p.f("blend") / 100., p.b("hard"));
+    let set = phase_colors(p);
     let n = set.len() as f32;
     b.map(|_, _, q| {
         if q[3] <= 0. { return q }

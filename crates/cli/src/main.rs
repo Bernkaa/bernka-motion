@@ -138,6 +138,7 @@ fn go() -> Result<(), String> {
     Ok(())
 }
 fn main() -> ExitCode {
+    bm_media::enable_sampling();
     match go() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
