@@ -403,9 +403,12 @@ impl App {
                 let mut r = 0;
                 window(ctx, "Recover Project", 380., |ui| {
                     ui.label("Sesi terakhir tidak ditutup dengan normal. Ada salinan otomatis yang bisa dipulihkan.");
+                    // Memulihkan menggantikan proyek yang terbuka; jangan sampai menelan pekerjaan baru.
+                    let busy = self.dirty();
+                    if busy { ui.label(RichText::new("Simpan dulu proyek yang sedang terbuka, lalu klik Recover.").color(MUTED)); }
                     ui.add_space(8.);
                     ui.horizontal(|ui| {
-                        if ui.add(primary("Recover")).clicked() { r = 1 }
+                        if ui.add_enabled(!busy, primary("Recover")).clicked() { r = 1 }
                         if ui.button("Discard").clicked() { r = 2 }
                     });
                 });
