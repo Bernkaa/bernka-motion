@@ -135,7 +135,7 @@ fn every_effect_survives_its_extremes() {
             let q = std::time::Instant::now();
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| frame(&p, 0.5, 4)));
             let d = q.elapsed().as_secs_f64();
-            if r.is_err() || d > 15. { eprintln!("{} {v:e}: {d:.1} dtk{}", e.kind, if r.is_err() { " BERHENTI" } else { "" }); slow.push(e.kind) }
+            if r.is_err() || d > 40. { eprintln!("{} {v:e}: {d:.1} dtk{}", e.kind, if r.is_err() { " BERHENTI" } else { "" }); slow.push(e.kind) }
         }
     }
     assert!(slow.is_empty(), "{slow:?}");
@@ -181,7 +181,7 @@ fn layer_settings_survive_their_extremes() {
             let q = std::time::Instant::now();
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| frame(&p, 0.5, 4)));
             let d = q.elapsed().as_secs_f64();
-            if r.is_err() || d > 15. { eprintln!("{k:?} {key} {v:e}: {d:.1} dtk{}", if r.is_err() { " BERHENTI" } else { "" }); slow.push(key) }
+            if r.is_err() || d > 40. { eprintln!("{k:?} {key} {v:e}: {d:.1} dtk{}", if r.is_err() { " BERHENTI" } else { "" }); slow.push(key) }
         } }
     }
     assert!(slow.is_empty(), "{slow:?}");

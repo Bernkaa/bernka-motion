@@ -127,7 +127,7 @@ Untuk hasil bermutu tinggi, pilih **OpenEXR**, **PNG 16-bit**, atau **H.265 10-b
 ## Menghapus latar dan objek
 - **Remove Background** (Effect > Matte) membuang latar tanpa green screen. Paling baik untuk satu objek utama yang jelas.
 - **Select Subject** di Roto Brush memilih objek utama sebagai coretan awal; lanjutkan dengan **Propagate** seperti biasa. Pakai ini bila tepi atau pilihannya perlu dibetulkan.
-- **Content-Aware Fill** (Effect > Matte) mengisi bagian yang transparan. Buat mask di sekeliling benda yang ingin dihilangkan, setel mode mask ke **Subtract**, beri keyframe pada Mask Path bila bendanya bergerak, lalu pasang efeknya. Latarnya diambil dari frame lain saat tidak tertutup; yang tidak pernah terlihat disusun dari tekstur sekitarnya.
+- **Content-Aware Fill** (Effect > Matte) mengisi bagian yang transparan. Buat mask di sekeliling benda yang ingin dihilangkan, lalu pasang efeknya; mode mask-nya diubah ke **Subtract** otomatis. Beri keyframe pada Mask Path bila bendanya bergerak. Latarnya diambil dari frame lain saat tidak tertutup; yang tidak pernah terlihat disusun dari tekstur sekitarnya.
 - **Track Target** di Clone Patch menempelkan tambalan pada gerakan gambar.
 
 ## Teks ketik, acak, dan 3D per huruf

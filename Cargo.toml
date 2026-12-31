@@ -26,6 +26,25 @@ lto = "thin"
 codegen-units = 4
 strip = true
 
+# Untuk uji: secepat rilis saat berjalan, tetapi tanpa LTO yang diulang di tiap program uji.
+[profile.uji]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+strip = "debuginfo"
+
+# Mesin model AI besar; hitungan beratnya ada di tract-linalg, sisanya cukup dibuat ringkas.
+[profile.release.package.tract-core]
+opt-level = "z"
+[profile.release.package.tract-hir]
+opt-level = "z"
+[profile.release.package.tract-onnx]
+opt-level = "z"
+[profile.release.package.tract-nnef]
+opt-level = "z"
+[profile.release.package.tract-data]
+opt-level = "s"
+
 # Renderer CPU terlalu lambat tanpa optimasi, jadi build dev tetap dioptimasi.
 [profile.dev]
 opt-level = 2

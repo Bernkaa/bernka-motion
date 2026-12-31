@@ -592,8 +592,16 @@ impl App {
             if !ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_solid(l)) { return self.err("Efek ini untuk benda 3D: 3D Shape, model 3D, atau teks dan shape 3D dengan Extrusion Depth di atas 0") }
         } else if ids.iter().filter_map(|i| c.layer(*i)).any(|l| self.is_model(l)) { return self.err("Efek tidak bisa dipasang langsung pada benda 3D. Pakai Layer > Pre-compose dulu, atau pasang di adjustment layer") }
         if kind.starts_with("fx.a_") && !ids.iter().filter_map(|i| c.layer(*i)).any(|l| crate::timeline::has_sound(&p, l)) { return self.err("Efek audio butuh layer yang punya suara") }
-        let mut last = None;
+        let (mut last, mut cut, mut bare) = (None, false, false);
         self.edit_layers("Add Effect", false, &ids, |l| {
+            // Mask di sekeliling benda yang mau dihapus biasanya masih bermode Add: jadikan lubang.
+            if kind == "fx.cafill" {
+                let m = l.root.child_mut("masks");
+                bare = m.as_ref().map_or(true, |m| m.items.is_empty());
+                if let Some(m) = m.filter(|m| m.groups().all(|g| g.prop("mode").is_some_and(|p| p.value.num() == 0. && p.keys.is_empty()) && g.prop("invert").is_some_and(|p| p.value.num() == 0.))) {
+                    for i in &mut m.items { if let Node::Group(g) = i { if let Some(p) = g.prop_mut("mode") { p.value = Value::Num(1.); cut = true } } }
+                }
+            }
             let s = c.layer(l.id).map_or([1920., 1080.], |x| p.layer_size(c, x));
             if let Some(g) = l.root.child_mut("effects") {
                 let mut n = new_group(kind, s);
@@ -605,6 +613,7 @@ impl App {
         });
         self.group = last;
         self.left = LeftTab::Effects;
+        if cut { self.say("Mask diubah ke Subtract: bagian di dalamnya yang diisi.") } else if bare { self.say("Buat mask di sekeliling benda yang ingin dihapus; bagian di dalamnya akan diisi.") }
         if let ("fx.stack", Some(g)) = (kind, last) { if let Some(l) = self.sel.last().copied() { self.open_designer(l, g) } }
     }
     pub fn layer_menu(&mut self, ui: &mut Ui) {

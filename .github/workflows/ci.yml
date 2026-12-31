@@ -26,7 +26,7 @@ jobs:
             ~/.cargo/registry
             target
           key: linux-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --workspace --release --locked
+      - run: cargo test --workspace --profile uji --locked
 
   # windows-2022 satu generasi inti dengan Windows 10, windows-2025 dengan Windows 11.
   # Runner tanpa kartu grafis menguji jalur DirectX 12 perangkat lunak (WARP).
@@ -49,7 +49,7 @@ jobs:
         run: cygpath -w "$PWD/installer/ffmpeg" >> "$GITHUB_PATH"
       # WARP di Server 2022 menghentikan perangkat pada shader yang sah, jadi kesamaan GPU dan CPU diuji di 2025 saja.
       # Di 2022 kegagalan itu justru dipakai di langkah terakhir: aplikasi harus tetap selesai.
-      - run: cargo test --workspace --release --locked
+      - run: cargo test --workspace --profile uji --locked
         env:
           BERNKA_GPU: ${{ matrix.os == 'windows-2022' && '0' || '' }}
       - run: cargo build --release --locked -p bm-app -p bm-cli -p bm-ofx-host
