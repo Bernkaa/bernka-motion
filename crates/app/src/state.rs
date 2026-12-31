@@ -248,13 +248,13 @@ impl App {
         a.find_plugins();
         a.after_update();
         let open = open.or_else(crate::update::reopen);
-        let auto = autosave_path();
         if let Some(p) = open {
             if crate::library::is_library(&p) { a.install(&p) } else if bm_media::is_scene(&p) || bm_media::is_model(&p) { a.import(vec![p], false) } else { a.open(&p); }
-        } else if auto.is_file() {
-            // Autosave hanya tersisa bila sesi sebelumnya tidak ditutup normal.
-            a.dialog = Some(Dialog::Recover(auto));
         }
+        // Salinan otomatis hanya tersisa bila sesi sebelumnya tidak ditutup normal. Ditawarkan juga saat
+        // aplikasi dibuka lewat berkas proyek, supaya pekerjaan yang terputus tidak terlewat.
+        if let Some(o) = bm_media::backup::orphans(&config_dir()).into_iter().next() { a.dialog = Some(Dialog::Recover(o)) }
+        session();
         a
     }
     pub fn say(&mut self, s: impl Into<String>) {
@@ -599,7 +599,7 @@ impl App {
                 self.saved = self.proj.clone();
                 self.remember(&p);
                 self.path = Some(p);
-                let _ = std::fs::remove_file(autosave_path());
+                session().clear();
                 self.say("Proyek disimpan");
                 true
             }
@@ -643,6 +643,16 @@ impl App {
                 true
             }
             Err(e) => {
+                // Berkasnya rusak tetapi pernah disimpan dari sini: buka versi terbaru yang masih utuh.
+                let good = if path.is_file() { bm_media::backup::list(&backup_dir(), path).into_iter().find_map(|(f, _)| Project::from_json(&std::fs::read_to_string(f).ok()?).ok()) } else { None };
+                if let Some(mut p) = good {
+                    if let Some(d) = path.parent() { bm_media::relink(&mut p, d); }
+                    self.reset(p);
+                    self.saved = Arc::new(Project::default());
+                    self.missing_plugins();
+                    self.err("Berkas proyek ini rusak. Yang terbuka adalah versi sebelumnya yang masih utuh; simpan dengan nama baru.");
+                    return true;
+                }
                 self.prefs.recent.retain(|x| x != path);
                 self.err(format!("Tidak bisa membuka proyek: {e}"));
                 false
@@ -660,7 +670,7 @@ impl App {
             After::Quit | After::Update => {
                 self.arm_update(a == After::Update);
                 self.force_close = true;
-                let _ = std::fs::remove_file(autosave_path());
+                session().clear();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -671,8 +681,7 @@ impl App {
     pub fn autosave(&mut self, now: f64) {
         if self.dirty() && self.prefs.autosave_min > 0 && now - self.last_autosave > self.prefs.autosave_min as f64 * 60. {
             self.last_autosave = now;
-            let _ = std::fs::create_dir_all(config_dir());
-            let _ = write_atomic(&autosave_path(), &self.proj.to_json());
+            if let Err(e) = session().write(&self.proj.to_json()) { self.err(format!("Salinan otomatis gagal ditulis: {e}. Simpan proyek Anda ke tempat lain.")) }
         }
     }
 
@@ -866,6 +875,8 @@ pub fn output_file(s: &export::Settings) -> PathBuf {
 pub fn backup_dir() -> PathBuf {
     config_dir().join("versi")
 }
-pub fn autosave_path() -> PathBuf {
-    config_dir().join("autosave.bmotion")
+/// Salinan otomatis milik jendela ini.
+pub fn session() -> &'static bm_media::backup::Session {
+    static S: std::sync::OnceLock<bm_media::backup::Session> = std::sync::OnceLock::new();
+    S.get_or_init(|| bm_media::backup::Session::start(&config_dir()))
 }

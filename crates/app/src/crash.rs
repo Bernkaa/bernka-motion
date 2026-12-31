@@ -1,5 +1,5 @@
 //! Bila aplikasi berhenti mendadak: selamatkan proyek, catat penyebab, beri tahu pengguna.
-use crate::state::{autosave_path, config_dir, write_atomic};
+use crate::state::{config_dir, session};
 use bm_core::Project;
 use std::io::Write;
 use std::path::PathBuf;
@@ -35,7 +35,7 @@ pub fn install(quiet: bool) {
         if std::thread::current().name() != Some("main") {
             return;
         }
-        let saved = LAST.try_lock().ok().and_then(|g| g.clone()).filter(|p| !p.items.is_empty()).is_some_and(|p| write_atomic(&autosave_path(), &p.to_json()).is_ok());
+        let saved = LAST.try_lock().ok().and_then(|g| g.clone()).filter(|p| !p.items.is_empty()).is_some_and(|p| session().write(&p.to_json()).is_ok());
         if !quiet {
             tell(if saved { "Bernka Motion berhenti karena galat tak terduga. Proyek Anda sudah diselamatkan dan akan ditawarkan saat aplikasi dibuka lagi." } else { "Bernka Motion berhenti karena galat tak terduga." });
         }

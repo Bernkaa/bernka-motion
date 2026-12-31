@@ -105,7 +105,7 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
     let sharp = k("sharpen");
     if sharp > 0. {
         let g = gauss(&b, 0.9 * b.scale.max(0.6), 0.9 * b.scale.max(0.6), true);
-        b.map(|x, y, q| { let m = g.px[y * g.w + x]; let f = |c: usize| (q[c] + (q[c] - m[c]) * sharp * 2.).clamp(0., q[3]); [f(0), f(1), f(2), q[3]] });
+        b.map(|x, y, q| { let m = g.px[y * g.w + x]; let f = |c: usize| (q[c] + (q[c] - m[c]) * sharp * 2.).max(0.).min(q[3]); [f(0), f(1), f(2), q[3]] });
     }
     let vg = k("vignette");
     if vg != 0. {
@@ -694,7 +694,7 @@ fn degrain(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let g = (l - 0.2126 * r - 0.0722 * bl) / 0.7152;
         [r, g, bl, 0.]
     });
-    o.px.par_iter_mut().zip(&b.px).for_each(|(o, b)| { let a = b[3]; for c in 0..3 { o[c] = o[c].clamp(0., a.max(b[c])) } o[3] = a });
+    o.px.par_iter_mut().zip(&b.px).for_each(|(o, b)| { let a = b[3]; for c in 0..3 { o[c] = o[c].max(0.).min(a.max(b[c])) } o[3] = a });
     o
 }
 

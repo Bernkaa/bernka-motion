@@ -445,7 +445,9 @@ pub struct Item {
 }
 
 /// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah, dan model 3D. 4 = bentuk dan teks 3D.
-pub const FORMAT: u32 = 4;
+/// Versi susunan berkas proyek. Sejak 1.0 susunannya dibekukan: seluruh seri 1.x membuka berkas format 1 sampai 5,
+/// dan hanya boleh menambah properti yang punya nilai bawaan. Lihat docs/10-FORMAT-PROYEK.md.
+pub const FORMAT: u32 = 5;
 
 /// Cara warna digabung dan ditampilkan. Bawaannya sama dengan proyek sebelum 0.19.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -524,7 +526,7 @@ impl Project {
     pub fn layer_size(&self, comp: &Comp, l: &Layer) -> [f64; 2] {
         match &l.kind {
             LayerKind::Item(i) => self.item_size(*i).map_or([100.; 2], |s| s.0),
-            LayerKind::Solid => l.root.child("source").and_then(|g| g.prop("size")).map_or([100.; 2], |p| p.value.v2()),
+            LayerKind::Solid => l.root.child("source").and_then(|g| g.prop("size")).map_or([100.; 2], |p| p.value.v2().map(|v| v.max(1.).min(crate::registry::MAX_SIZE))),
             LayerKind::Null => [100.; 2],
             LayerKind::Mesh => l.root.child("mesh").and_then(|g| g.prop("size")).map_or([100.; 2], |p| { let v = p.value.v3(); [v[0], v[1]] }),
             _ => [comp.w as f64, comp.h as f64],
@@ -534,14 +536,61 @@ impl Project {
     pub fn contains(&self, a: u64, b: u64) -> bool {
         a == b || self.comp(a).is_some_and(|c| c.layers.iter().any(|l| matches!(l.kind, LayerKind::Item(i) if self.contains(i, b))))
     }
+    /// Apakah comp `a` memuat `b` lewat paling sedikit satu layer.
+    pub fn contains_strict(&self, a: u64, b: u64) -> bool {
+        self.comp(a).is_some_and(|c| c.layers.iter().any(|l| matches!(l.kind, LayerKind::Item(i) if self.contains(i, b))))
+    }
+    /// Betulkan isi yang tidak mungkin dibuat dari aplikasi (berkas rusak atau disunting tangan):
+    /// ukuran dan durasi di luar batas, comp yang memuat dirinya sendiri, induk yang melingkar.
+    fn sane(&mut self) {
+        let num = |v: f64, a: f64, b: f64, d: f64| if v.is_finite() { v.clamp(a, b) } else { d };
+        for it in &mut self.items {
+            let ItemKind::Comp(c) = &mut Arc::make_mut(it).kind else { continue };
+            c.w = c.w.clamp(1, 30000);
+            c.h = c.h.clamp(1, 30000);
+            c.fps = num(c.fps, 1., 999., 25.);
+            c.dur = num(c.dur, 0.001, 86400., 10.);
+            for i in 0..c.layers.len() {
+                let l = &mut c.layers[i];
+                (l.start, l.tin, l.tout) = (num(l.start, -1e6, 1e6, 0.), num(l.tin, -1e6, 1e6, 0.), num(l.tout, -1e6, 1e6, 0.));
+                l.stretch = num(l.stretch, -9900., 9900., 100.);
+                if l.stretch == 0. { l.stretch = 100. }
+                let (id, mut up) = (l.id, l.parent);
+                for _ in 0..=c.layers.len() {
+                    let Some(u) = up else { break };
+                    if u == id { c.layers[i].parent = None; break }
+                    up = c.layers.iter().find(|l| l.id == u).and_then(|l| l.parent);
+                }
+            }
+        }
+        // Telusuri comp bersarang; layer yang menutup lingkaran dibuang.
+        fn visit(p: &Project, a: u64, path: &mut Vec<u64>, done: &mut Vec<u64>, cut: &mut Vec<(u64, u64)>) {
+            if done.contains(&a) { return }
+            path.push(a);
+            for l in p.comp(a).map_or(&[][..], |c| &c.layers) {
+                if let LayerKind::Item(i) = l.kind { if path.contains(&i) { cut.push((a, l.id)) } else { visit(p, i, path, done, cut) } }
+            }
+            path.pop();
+            done.push(a);
+        }
+        let (mut done, mut cut) = (vec![], vec![]);
+        for i in self.items.iter().map(|i| i.id).collect::<Vec<_>>() { visit(self, i, &mut vec![], &mut done, &mut cut) }
+        for (a, l) in cut { if let Some(c) = self.comp_mut(a) { c.layers.retain(|x| x.id != l) } }
+    }
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("model selalu bisa diserialisasi")
     }
     pub fn from_json(s: &str) -> Result<Project, String> {
-        let mut p: Project = serde_json::from_str(s).map_err(|e| format!("Berkas proyek rusak: {e}"))?;
-        if p.format > FORMAT {
-            return Err(format!("Proyek dibuat dengan versi yang lebih baru (format {}).", p.format));
+        // Nomor format dibaca lebih dulu: isi dari versi mendatang bisa saja tidak dikenali.
+        #[derive(Deserialize)]
+        struct Head { #[serde(default)] format: u32 }
+        if let Ok(h) = serde_json::from_str::<Head>(s) {
+            if h.format > FORMAT {
+                return Err(format!("Proyek dibuat dengan Bernka Motion yang lebih baru (format {}). Perbarui aplikasi untuk membukanya.", h.format));
+            }
         }
+        let mut p: Project = serde_json::from_str(s).map_err(|e| format!("Berkas proyek rusak: {e}"))?;
+        p.sane();
         p.format = FORMAT;
         let sizes: Vec<(u64, [f64; 2])> = p.items.iter().filter_map(|i| p.item_size(i.id).map(|s| (i.id, s.0))).collect();
         for it in &mut p.items {
@@ -554,6 +603,7 @@ impl Project {
                     let s = match l.kind { LayerKind::Item(i) => sizes.iter().find(|s| s.0 == i).map_or(cs, |s| s.1), _ => cs };
                     if matches!(l.kind, LayerKind::Shape | LayerKind::Text) && l.root.child("geometry").is_none() { l.root.items.push(Node::Group(new_group("geometry", s))) }
                     migrate(&mut l.root, s);
+                    crate::registry::repair(&mut l.root, s);
                     reserve(l.root.max_id());
                 }
             }

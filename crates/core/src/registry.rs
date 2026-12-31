@@ -865,6 +865,59 @@ pub fn prop_spec(kind: &str, key: &str) -> Option<&'static PSpec> {
     static XYZ: [PSpec; 3] = [n("position_x", "X Position", 0., -1e6, 1e6), n("position_y", "Y Position", 0., -1e6, 1e6), n("position_z", "Z Position", 0., -1e6, 1e6)];
     group_spec(kind)?.props.iter().find(|p| p.key == key).or_else(|| XYZ.iter().find(|p| p.key == key))
 }
+/// Sisi terpanjang layer dalam piksel, sama dengan batas After Effects.
+pub const MAX_SIZE: f64 = 30000.;
+/// Jaga nilai di dalam batas kendalinya. Ekspresi, keyframe yang melambung, dan berkas rusak
+/// bisa menghasilkan angka yang tidak mungkin diketik di panel.
+pub fn bounded(kind: &str, key: &str, mut v: Value) -> Value {
+    const FAR: f64 = 1e7;
+    let fix = |x: &mut f64, a: f64, b: f64, d: f64| if !(*x >= a && *x <= b) { *x = if x.is_nan() { d } else { x.clamp(a, b) } };
+    match &mut v {
+        Value::Num(x) => {
+            let (a, b, d) = match prop_spec(kind, key) {
+                Some(PSpec { kind: PKind::Num(a, b, _) | PKind::Percent(a, b), def: Def::N(d), .. }) => (*a, *b, *d),
+                Some(PSpec { kind: PKind::Choice(c), .. }) => (0., c.len() as f64 - 1., 0.),
+                Some(PSpec { kind: PKind::Layer, .. }) => (0., 9e15, 0.),
+                _ => (-FAR, FAR, 0.),
+            };
+            fix(x, a, b, d);
+        }
+        Value::V2(c) => {
+            let m = if matches!(prop_spec(kind, key), Some(PSpec { kind: PKind::Size, .. })) { MAX_SIZE } else { FAR };
+            c.iter_mut().for_each(|x| fix(x, -m, m, 0.))
+        }
+        Value::V3(c) => c.iter_mut().for_each(|x| fix(x, -FAR, FAR, 0.)),
+        Value::Color(c) => c.iter_mut().enumerate().for_each(|(i, x)| fix(x, 0., if i == 3 { 1. } else { 1000. }, 0.)),
+        _ => {}
+    }
+    v
+}
+/// Betulkan properti yang jenis nilainya keliru atau waktunya mustahil (berkas proyek rusak).
+pub fn repair(g: &mut Group, size: [f64; 2]) {
+    let kind = g.kind.clone();
+    fn path(v: &mut Value) {
+        if let Value::Path(p) = v {
+            for q in &mut p.pts { for x in q.p.iter_mut().chain(&mut q.i).chain(&mut q.o) { if !(x.abs() <= 1e7) { *x = if x.is_nan() { 0. } else { x.clamp(-1e7, 1e7) } } } }
+        }
+    }
+    for it in &mut g.items {
+        match it {
+            Node::Group(c) => repair(c, size),
+            Node::Prop(p) => {
+                if let Some(s) = prop_spec(&kind, &p.key) {
+                    let d = def_value(s, size);
+                    // V2 dan V3 saling menggantikan antara layer 2D dan 3D.
+                    let same = |v: &Value| std::mem::discriminant(v) == std::mem::discriminant(&d) || matches!((v, &d), (Value::V2(_) | Value::V3(_), Value::V2(_) | Value::V3(_)));
+                    if !same(&p.value) { p.value = d.clone() }
+                    p.keys.retain(|k| same(&k.v));
+                }
+                p.keys.retain(|k| k.t.abs() <= 1e6);
+                path(&mut p.value);
+                p.keys.iter_mut().for_each(|k| path(&mut k.v));
+            }
+        }
+    }
+}
 /// Semua efek yang tersedia.
 pub fn effects() -> impl Iterator<Item = &'static GSpec> {
     let p = PLUGINS.read().unwrap().clone();

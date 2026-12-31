@@ -43,7 +43,7 @@ pub struct Params<'a> {
 impl<'a> Params<'a> {
     pub fn get(&self, k: &str) -> Value {
         match self.group.prop(k) {
-            Some(p) => eval_prop(self.proj, self.comp, self.layer, p, self.t),
+            Some(p) => crate::registry::bounded(&self.group.kind, k, eval_prop(self.proj, self.comp, self.layer, p, self.t)),
             None => {
                 debug_assert!(false, "{} tidak punya {k}", self.group.kind);
                 Value::Num(0.)

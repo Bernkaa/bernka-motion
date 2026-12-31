@@ -112,7 +112,7 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.dialog = Some(Dialog::Unsaved(After::Quit));
             } else {
-                let _ = std::fs::remove_file(autosave_path());
+                session().clear();
                 self.arm_update(false);
             }
         }

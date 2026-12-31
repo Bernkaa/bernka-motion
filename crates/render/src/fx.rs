@@ -947,7 +947,7 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
                 let k = luma(l) - luma(c);
                 let gr = (rnd(sd, (y * 1_000_003 + x / 2) as u64) as f32 - 0.5) * no * 0.6;
                 let al = q[3];
-                std::array::from_fn(|i| if i == 3 { al } else { let v = (c[i] + k) * 0.94 + 0.04 * al + gr * al; lerp(q[i], v.clamp(0., al), a.min(1.)) })
+                std::array::from_fn(|i| if i == 3 { al } else { let v = (c[i] + k) * 0.94 + 0.04 * al + gr * al; lerp(q[i], v.max(0.).min(al), a.min(1.)) })
             });
             b
         }

@@ -48,3 +48,74 @@ pub fn save(root: &Path, project: &Path, json: &str) -> std::io::Result<()> {
     }
     write_atomic(project, json)
 }
+
+// ---------- Salinan otomatis per jendela ----------
+/// Salinan otomatis milik satu jendela aplikasi. Selama hidup, berkas kuncinya dipegang
+/// sehingga jendela lain tahu salinan ini bukan sisa sesi yang terputus.
+pub struct Session {
+    pub file: PathBuf,
+    lock: PathBuf,
+    held: Option<std::fs::File>,
+}
+impl Session {
+    pub fn start(root: &Path) -> Session {
+        let d = root.join("otomatis");
+        let _ = std::fs::create_dir_all(&d);
+        let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let mut n = 0;
+        loop {
+            let name = format!("{}-{ms}-{n}", std::process::id());
+            let lock = d.join(format!("{name}.kunci"));
+            let file = d.join(format!("{name}.bmotion"));
+            match std::fs::File::options().write(true).create_new(true).open(&lock) {
+                Ok(f) => { let _ = f.lock(); return Session { file, lock, held: Some(f) } }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 100 => n += 1,
+                Err(_) => return Session { file, lock, held: None },
+            }
+        }
+    }
+    pub fn write(&self, json: &str) -> std::io::Result<()> {
+        if let Some(d) = self.file.parent() { std::fs::create_dir_all(d)? }
+        write_atomic(&self.file, json)
+    }
+    /// Proyek sudah aman di tempat lain.
+    pub fn clear(&self) {
+        let _ = std::fs::remove_file(&self.file);
+    }
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.held = None;
+        let _ = std::fs::remove_file(&self.lock);
+    }
+}
+/// Salinan otomatis dari sesi yang tidak ditutup normal, terbaru lebih dulu.
+pub fn orphans(root: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<(SystemTime, PathBuf)> = vec![];
+    for f in std::fs::read_dir(root.join("otomatis")).into_iter().flatten().flatten() {
+        let p = f.path();
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let lock = p.with_extension("kunci");
+        let alive = std::fs::File::options().write(true).open(&lock).is_ok_and(|f| f.try_lock().is_err());
+        if alive { continue }
+        // Sisa kunci tanpa proyek dan tulisan setengah jadi tidak berguna lagi.
+        if ext == "kunci" && !p.with_extension("bmotion").exists() || ext == "tmp" { let _ = std::fs::remove_file(&p); }
+        if ext == "bmotion" { v.push((f.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH), p)) }
+    }
+    // Letak salinan otomatis sebelum versi 1.0.
+    let old = root.join("autosave.bmotion");
+    if let Ok(m) = std::fs::metadata(&old) { v.push((m.modified().unwrap_or(UNIX_EPOCH), old)) }
+    v.sort_by_key(|x| std::cmp::Reverse(x.0));
+    v.into_iter().map(|x| x.1).collect()
+}
+/// Singkirkan salinan otomatis yang ditolak pengguna; isinya masih disimpan sebagai cadangan.
+pub fn retire(backups: &Path, orphan: &Path) {
+    if let Ok(s) = std::fs::read_to_string(orphan) {
+        let keep = backups.join("Tidak dipulihkan.bmotion");
+        let _ = std::fs::create_dir_all(backups);
+        // Lewat `save` supaya salinan yang ditolak sebelumnya ikut tersimpan bertingkat.
+        if save(backups, &keep, &s).is_err() { return }
+    }
+    let _ = std::fs::remove_file(orphan);
+    let _ = std::fs::remove_file(orphan.with_extension("kunci"));
+}

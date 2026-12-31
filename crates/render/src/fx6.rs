@@ -275,7 +275,7 @@ fn jpegdmg(b: Buf, p: &Params, lt: f64) -> Buf {
             for y in 0..n { for u in 0..n { t[y * n + u] = (0..n).map(|v| f[v * n + u] * cosv[v * n + y]).sum() } }
             for y in 0..n { for x in 0..n { ch[y * n + x][c] = (0..n).map(|u| t[y * n + u] * cosv[u * n + x]).sum() } }
         }
-        ch.iter().map(|q| { let (r, bl) = (q[0] + q[2], q[0] + q[1]); let g = (q[0] - 0.299 * r - 0.114 * bl) / 0.587; [r.clamp(0., q[3]), g.clamp(0., q[3]), bl.clamp(0., q[3]), q[3]] }).collect()
+        ch.iter().map(|q| { let (r, bl) = (q[0] + q[2], q[0] + q[1]); let g = (q[0] - 0.299 * r - 0.114 * bl) / 0.587; [r.max(0.).min(q[3]), g.max(0.).min(q[3]), bl.max(0.).min(q[3]), q[3]] }).collect()
     }).collect();
     let mut o = b.like();
     o.map(|x, y, _| blocks[y / n * bx + x / n][y % n * n + x % n]);
@@ -368,7 +368,7 @@ fn bandpass(b: Buf, p: &Params) -> Buf {
         let i = y * w + x;
         let d: [f32; 3] = std::array::from_fn(|k| (a.px[i][k] - z.px[i][k]) * g);
         let v = match m { 0 => d.map(|d| d + 0.5 * q[3]), 1 => std::array::from_fn(|k| q[k] + d[k]), _ => d.map(|d| d.abs()) };
-        [v[0].clamp(0., q[3]), v[1].clamp(0., q[3]), v[2].clamp(0., q[3]), q[3]]
+        [v[0].max(0.).min(q[3]), v[1].max(0.).min(q[3]), v[2].max(0.).min(q[3]), q[3]]
     });
     o
 }

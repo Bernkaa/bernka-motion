@@ -418,9 +418,11 @@ impl App {
                         // Tandai belum disimpan supaya pengguna diminta memilih lokasi.
                         self.saved = std::sync::Arc::new(Project::default());
                         self.say("Proyek dipulihkan. Simpan ke lokasi pilihan Anda.");
+                        // Pindah menjadi salinan otomatis jendela ini; salinan lama baru dibuang setelah yang baru tertulis.
+                        if session().write(&self.proj.to_json()).is_ok() { let _ = std::fs::remove_file(&f); let _ = std::fs::remove_file(f.with_extension("kunci")); }
                     }
                 }
-                if r == 2 { let _ = std::fs::remove_file(f); }
+                if r == 2 { bm_media::backup::retire(&backup_dir(), f) }
                 keep = r == 0;
             }
             Dialog::Keys => keep &= window(ctx, "Keyboard Shortcuts", 520., |ui| {

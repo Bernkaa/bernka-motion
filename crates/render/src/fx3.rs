@@ -529,7 +529,7 @@ fn twitch(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
             let q = |o: f32| b.sample(fold(an[0] + u / z + o, w), fold(an[1] + v / z, h));
             let (r, g, l) = (q(ca), q(0.), q(-ca));
             let a = r[3].max(g[3]).max(l[3]);
-            let v = [(r[0] * j.light * j.tint[0]).clamp(0., a), (g[1] * j.light * j.tint[1]).clamp(0., a), (l[2] * j.light * j.tint[2]).clamp(0., a), a];
+            let v = [(r[0] * j.light * j.tint[0]).max(0.).min(a), (g[1] * j.light * j.tint[1]).max(0.).min(a), (l[2] * j.light * j.tint[2]).max(0.).min(a), a];
             for k in 0..4 { o[k] += v[k] / n as f32 }
         }
         o
@@ -986,7 +986,7 @@ fn slice(b: Buf, p: &Params) -> Buf {
 
 // ---------- Waktu ----------
 fn seamless(b: Buf, p: &Params, cx: &Ctx) -> Buf {
-    let (l, f) = (p.n("length").max(0.04), p.n("fade").clamp(0., p.n("length")));
+    let (l, f) = (p.n("length").max(0.04), p.n("fade").max(0.).min(p.n("length")));
     let u = (cx.t - cx.layer.tin).rem_euclid(l);
     let g = |o: f64| at_time(cx, cx.layer.tin + o, b.scale);
     let Some(a) = g(u) else { return b };
