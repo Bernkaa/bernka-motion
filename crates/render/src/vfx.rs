@@ -5,7 +5,7 @@ use crate::{blend, Buf, ContentCache, Media, Renderer};
 use bm_core::data::{Blob, Cam, CamPoint, Data, Plane, Roto};
 use bm_core::eval::Params;
 use bm_core::{Comp, ItemKind, Key, Layer, LayerKind, Project, Value};
-use bm_vision::roto::{select, work_size, Dab, Mask, Propagator, Stroke};
+use bm_vision::roto::{from_guide, select_with, work_size, Dab, Mask, Propagator, Stroke};
 use bm_vision::{camera, planar, Gray, Pyr, Rgb, Tick};
 use glam::{DMat3, DVec2, DVec3};
 use rayon::prelude::*;
@@ -88,7 +88,22 @@ pub fn roto_stroke(src: &Source, m: &dyn Media, cache: &ContentCache, old: Optio
     list.push((add, dabs.to_vec()));
     let st: Vec<Stroke> = list.iter().map(|(add, dabs)| Stroke { add: *add, dabs: dabs.iter().map(|d| Dab { x: d[0] * s, y: d[1] * s, r: d[2] * s }).collect() }).collect();
     let prev = old.and_then(|r| r.at(k)).map(|(_, s)| Mask::decode(w, h, s));
-    let n = select(&img, &st, prev.as_ref());
+    let guide = if prev.is_none() { bm_vision::ai::guided(&img, &st) } else { None };
+    let n = select_with(&img, &st, prev.as_ref(), guide.as_ref());
+    Ok(keyed(src, old, k, (w, h), n, list))
+}
+/// Pilih objek utama pada frame `k` tanpa coretan.
+pub fn roto_subject(src: &Source, m: &dyn Media, cache: &ContentCache, old: Option<&Roto>, k: i64) -> Result<Roto, String> {
+    let (w, h) = work_size(src.size[0] as usize, src.size[1] as usize);
+    let b = src.frame(m, cache, k).ok_or("Frame ini tidak bisa dibaca")?;
+    let img = rgb(&b, src.size, w, h);
+    let g = bm_vision::ai::subject(&img).ok_or("Model pengenal objek tidak bisa dijalankan di komputer ini")?;
+    let n = from_guide(&img, &g);
+    if n.count() < w * h / 2000 { return Err("Tidak ada objek yang menonjol di frame ini. Coret objeknya secara manual.".into()) }
+    Ok(keyed(src, old, k, (w, h), n, vec![]))
+}
+/// Jadikan `n` frame kunci dan buang hasil penerusan yang bergantung pada isi lamanya.
+fn keyed(src: &Source, old: Option<&Roto>, k: i64, (w, h): (usize, usize), n: Mask, list: Vec<(bool, Vec<[f32; 3]>)>) -> Roto {
     let mut r = old.cloned().unwrap_or(Roto { w, h, fps: src.fps, ..Default::default() });
     (r.w, r.h) = (w, h);
     // Hasil penerusan di sekitar frame ini sudah usang; frame kunci lain tetap.
@@ -99,7 +114,7 @@ pub fn roto_stroke(src: &Source, m: &dyn Media, cache: &ContentCache, old: Optio
     if !r.keys.contains(&k) { r.keys.push(k); r.keys.sort_unstable() }
     r.frames.insert(k, n.encode());
     r.strokes.insert(k, list);
-    Ok(r)
+    r
 }
 /// Frame dalam rentang yang belum punya seleksi.
 pub fn roto_missing(r: &Roto, (a, z): (i64, i64)) -> usize {
@@ -153,7 +168,6 @@ pub(crate) fn roto(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let k = cx.r.source_frame(cx.comp, cx.layer, cx.t);
     let Some((at, txt)) = r.at(k) else { return b };
     let (w, h) = (r.w, r.h);
-    let kx = w as f32 / cx.size[0] as f32;
     let mut sd = Mask::decode(w, h, txt).distance();
     let sm = p.f("smooth") / 100. * 0.6;
     if sm > 0. && at == k {
@@ -161,6 +175,29 @@ pub(crate) fn roto(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let side: Vec<Vec<f32>> = [k - 1, k + 1].iter().filter_map(|k| r.frames.get(k)).map(|s| Mask::decode(w, h, s).distance()).collect();
         if side.len() == 2 { sd.par_iter_mut().enumerate().for_each(|(i, v)| { let a = (side[0][i] + side[1][i]) / 2.; if (a - *v).abs() < 3. { *v += (a - *v) * sm } }) }
     }
+    edge(b, p, cx, sd, w, h)
+}
+/// Matte otomatis: objek utama dikenali di setiap frame.
+pub(crate) fn ai_matte(b: Buf, p: &Params, cx: &Ctx) -> Buf {
+    let (w, h) = work_size(cx.size[0].max(1.) as usize, cx.size[1].max(1.) as usize);
+    let one = |b: &Buf| { let i = rgb(b, cx.size, w, h); bm_vision::ai::subject(&i).map(|g| (i, g)) };
+    let Some((img, mut g)) = one(&b) else { return b };
+    let sm = p.f("smooth") / 100.;
+    if sm > 0. {
+        // Peluang tiga frame dirata-rata berbobot; lubang yang muncul sesaat tertutup.
+        let f = 1. / source_fps(cx.r.proj, cx.comp, cx.layer).max(1.);
+        let side: Vec<Gray> = [-f, f].iter().filter(|d| cx.layer.active(cx.t + **d)).filter_map(|d| one(&crate::fx::at_time(cx, cx.t + d, b.scale)?)).map(|x| x.1).collect();
+        let k = sm * 0.6 / 2.;
+        for (i, v) in g.d.iter_mut().enumerate() { let mut s = *v; let mut n = 1.; for o in &side { s += o.d[i] * k; n += k } *v = s / n }
+    }
+    let m = from_guide(&img, &g);
+    let mut sd = m.distance();
+    // Rambut dan kain tipis: di sekitar tepi, peluang model ikut menentukan.
+    for (d, q) in sd.iter_mut().zip(&g.d) { if d.abs() < 6. { *d = *d * 0.6 + (q - 0.5) * 3. } }
+    edge(b, p, cx, sd, w, h)
+}
+fn edge(b: Buf, p: &Params, cx: &Ctx, sd: Vec<f32>, w: usize, h: usize) -> Buf {
+    let kx = w as f32 / cx.size[0] as f32;
     let sh = p.f("shift") * kx;
     let m = Gray { w, h, d: sd.iter().map(|d| (d + sh + 0.5).clamp(0., 1.)).collect() };
     let rad = (p.f("refine") * kx * 1.2).round() as usize;

@@ -300,6 +300,20 @@ fn logit(p: f32) -> f32 {
 /// Seleksi satu frame dari coretan. `prev` = seleksi yang sedang dikoreksi oleh coretan terakhir;
 /// coretan sebelumnya tetap berlaku sebagai pegangan.
 pub fn select(img: &Rgb, strokes: &[Stroke], prev: Option<&Mask>) -> Mask {
+    select_with(img, strokes, prev, None)
+}
+/// Seleksi dari peta peluang objek saja, dirapikan mengikuti tepi gambar.
+pub fn from_guide(img: &Rgb, g: &Gray) -> Mask {
+    let un = |i: usize| { let l = 1.4 * logit(g.d[i].clamp(0.02, 0.98)); ((-l).max(0.), l.max(0.)) };
+    let mut m = cut(img, &un, &|i| if g.d[i] > 0.985 { Some(true) } else if g.d[i] < 0.015 { Some(false) } else { None }, 2.5);
+    // Serpihan jauh lebih kecil dari benda utamanya dibuang.
+    let (l, sz) = parts(&m, true);
+    let big = sz.iter().skip(1).copied().max().unwrap_or(0);
+    for (o, l) in m.d.iter_mut().zip(&l) { if *l > 0 && sz[*l as usize] * 25 < big { *o = false } }
+    m
+}
+/// Seperti `select`; `guide` = peluang tiap piksel milik objek menurut model pengenal.
+pub fn select_with(img: &Rgb, strokes: &[Stroke], prev: Option<&Mask>, guide: Option<&Gray>) -> Mask {
     let (w, h) = (img.w, img.h);
     let s = paint(w, h, strokes);
     let fg: Vec<usize> = (0..w * h).filter(|i| s[*i] > 0).collect();
@@ -359,7 +373,8 @@ pub fn select(img: &Rgb, strokes: &[Stroke], prev: Option<&Mask>) -> Mask {
         let un = |i: usize| {
             let r = ratio(&mf, &mb, &soft.d[i]).clamp(0.02, 0.98);
             let g = (db[i] - df[i]) / (db[i] + df[i]).max(1e-3);
-            let l = 1.1 * logit(r) + 2.6 * g - 0.25 * (far[i] / (diag * 0.12)).min(2.);
+            // Bila bentuknya sudah dikenali, warna dan jarak hanya merapikan tepinya.
+            let l = match guide { Some(q) => 0.45 * logit(r) + 0.5 * g + 1.7 * logit(q.d[i].clamp(0.02, 0.98)), None => 1.1 * logit(r) + 2.6 * g - 0.25 * (far[i] / (diag * 0.12)).min(2.) };
             ((-l).max(0.), l.max(0.))
         };
         let n = tidy(cut(&soft, &un, &|i| (s[i] != 0).then_some(s[i] > 0), 3.), &s, None);

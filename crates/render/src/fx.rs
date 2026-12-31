@@ -402,6 +402,8 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             })
         }
         "fx.roto" => crate::vfx::roto(b, p, cx),
+        "fx.cafill" => crate::fill::apply(b, p, cx),
+        "fx.aimatte" => crate::vfx::ai_matte(b, p, cx),
         "fx.planar" => crate::vfx::plane(b, p, cx),
         "fx.puppet" => {
             let pins = puppet_pins(p, cx);

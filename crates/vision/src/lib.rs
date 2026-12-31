@@ -1,5 +1,6 @@
 //! Visi komputer Bernka Motion: pelacak fitur, pelacak bidang, pelacak kamera 3D, dan seleksi objek.
 //! Crate ini hanya mengenal piksel dan angka; tidak tahu soal proyek, layer, atau berkas.
+pub mod ai;
 pub mod camera;
 pub mod dense;
 pub mod flow;

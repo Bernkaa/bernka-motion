@@ -132,6 +132,26 @@ impl App {
             if !a.fxui.next.is_empty() { let (add, pts) = a.fxui.next.remove(0); a.roto_paint(add, &pts) }
         });
     }
+    /// Pilih objek utama di frame ini dengan model pengenal.
+    pub fn roto_subject(&mut self) {
+        let (Some(cid), Some(l)) = (self.comp, self.one().filter(|l| Self::is_clip(l) && !l.lock)) else { return self.err("Pilih satu layer video atau gambar dulu") };
+        if self.task.is_some() { return }
+        let (lid, t) = (l.id, self.time);
+        let old = self.fx_on(l, "fx.roto").and_then(data_of).and_then(|b| b.roto()).cloned();
+        let Some(fx) = self.ensure_fx(lid, "fx.roto") else { return };
+        self.group = Some(fx);
+        self.set_tool(Tool::Roto);
+        self.left = LeftTab::Effects;
+        self.work("Selecting Subject", move |p, e, _| {
+            let src = vfx::Source::new(p, cid, lid, fx).ok_or("Layer tidak ditemukan")?;
+            let c = p.comp(cid).ok_or("Komposisi tidak ditemukan")?;
+            let k = bm_render::Renderer::new(p, &e.media, &e.content).source_frame(c, c.layer(lid).ok_or("Layer tidak ditemukan")?, t);
+            vfx::roto_subject(&src, &e.media, &e.content, old.as_ref(), k)
+        }, move |a, r| {
+            a.set_fx("Select Subject", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
+            a.say("Objek utama terpilih. Rapikan dengan coretan bila perlu, lalu klik Propagate.");
+        });
+    }
     /// (efek, jumlah frame yang belum diproses) untuk layer terpilih.
     fn roto_left(&self) -> Option<(u64, u64, usize)> {
         let (c, l) = (self.cur()?, self.one()?);
@@ -566,6 +586,7 @@ impl App {
             Tool::Roto => {
                 let left = self.roto_left();
                 let mut go = false;
+                let mut subject = false;
                 let view = left.and_then(|(l, g, _)| self.layer(l)?.root.find_group(g)?.prop("view").map(|p| (l, p.uid, p.value.num() as usize)));
                 let busy = self.task.is_some();
                 let mut v = view.map_or(0, |v| v.2);
@@ -573,6 +594,7 @@ impl App {
                     ui.selectable_value(&mut self.fxui.minus, false, format!("{} Foreground", ic::PLUS));
                     ui.selectable_value(&mut self.fxui.minus, true, format!("{} Background", ic::MINUS)).on_hover_text("Atau tahan Alt sambil mencoret");
                     ui.separator();
+                    if ui.add_enabled(!busy, egui::Button::new(format!("{} Select Subject", ic::USER_FOCUS))).on_hover_text("Kenali objek utama di frame ini tanpa mencoret. Dihitung di komputer Anda").clicked() { subject = true }
                     ui.label("Brush");
                     ui.add(egui::Slider::new(&mut self.fxui.brush, 2. ..=200.).logarithmic(true).max_decimals(0));
                     if let Some((_, _, n)) = left {
@@ -583,6 +605,7 @@ impl App {
                 });
                 if let Some((l, u, old)) = view { if v != old { self.set_prop(l, u, Value::Num(v as f64)) } }
                 if go { self.roto_spread() }
+                if subject { self.roto_subject() }
             }
             Tool::Puppet => bar(ctx, "fxpup", area, Align2::CENTER_TOP, |ui| {
                 ui.selectable_value(&mut self.fxui.stiff, false, "Position Pin");

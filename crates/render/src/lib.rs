@@ -5,6 +5,7 @@ pub mod blend;
 pub mod buf;
 mod fx8;
 mod fx9;
+mod fill;
 pub mod view;
 pub mod lut;
 pub use fx3::twitches;

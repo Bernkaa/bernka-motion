@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 glam.workspace = true
 rayon.workspace = true
+tract-onnx = "0.23"

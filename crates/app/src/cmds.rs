@@ -125,6 +125,7 @@ cmds! {
     TrackCamera, "Animation", "Track Camera...", k(CA, Key::M);
     TrackPlane, "Animation", "Track Mask (Planar)...", k(CA, Key::P);
     TrackMotion, "Animation", "Track Motion", None;
+    Subject, "Animation", "Select Subject", None;
     RotoSpread, "Animation", "Propagate Roto Brush", None;
     ZoomFit, "View", "Fit in Window", k(S, Key::Slash);
     TlFit, "View", "Zoom Timeline to Entire Duration", None;
@@ -632,6 +633,7 @@ impl App {
             TrackPlane => self.ask_plane(),
             TrackCamera => self.ask_camera(),
             RotoSpread => self.roto_spread(),
+            Subject => self.roto_subject(),
             ToolRoto => self.start_roto(),
             ToolPuppet => self.start_puppet(),
             ToolPoints => { self.fxui.pts.clear(); self.set_tool(Tool::Points) }

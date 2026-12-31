@@ -245,7 +245,7 @@ pub(crate) fn swarm(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
     out
 }
 pub(crate) fn time_dependent(k: &str) -> bool {
-    k == "fx.swarm" || crate::fx9::time_dependent(k)
+    matches!(k, "fx.swarm" | "fx.aimatte" | "fx.cafill") || crate::fx9::time_dependent(k)
 }
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     match p.group.kind.as_str() {
