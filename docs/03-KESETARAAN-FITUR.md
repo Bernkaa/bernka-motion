@@ -1,6 +1,6 @@
 # Kesetaraan dengan After Effects
 
-Status per 0.18. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 1.0. **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
@@ -11,24 +11,24 @@ Status per 0.18. **Ada** berarti berfungsi, bukan berarti identik.
 | Parenting, track matte alpha/luma, mode blend | Ada | 31 mode |
 | Mask bezier: feather, expansion, mode, animasi path | Ada | Tanpa feather per titik |
 | Shape: rect, elips, polystar, path, fill, gradien, stroke, trim, merge, offset, round, repeater, wiggle, zig zag, pucker | Ada | |
-| Animator teks per karakter, kata, baris | Ada | Termasuk teks di sepanjang path; karakter tidak berputar sendiri-sendiri di ruang 3D |
+| Animator teks per karakter, kata, baris | Ada | Termasuk teks di sepanjang path; X dan Y Rotation per huruf dengan perspektif; hurufnya tetap datar dan tidak saling menembus |
 | 3D: kamera, orbit, cahaya ambient/point/spot/parallel, depth of field, bayangan, layer berpotongan | Ada | Lingkungan bawaan atau dari layer panorama lewat 3D Environment; ambient occlusion lewat 3D Ambient Occlusion |
 | Bentuk 3D, teks dan shape berketebalan | Ada | Tujuh bentuk dasar; bevel, bahan metalik, tekstur dari layer |
 | Model 3D | Sebagian | glTF, GLB, OBJ, dan STL; bagian model bisa digerakkan sendiri; animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek 2D langsung pada model |
 | Motion blur, time remap, stretch, mundur | Ada | Termasuk Frame Mix dan Pixel Motion |
-| Ekspresi | Sebagian | Subset JavaScript; tanpa `sampleImage` dan ekspresi gaya teks |
-| Efek | Sebagian | 221 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
+| Ekspresi | Sebagian | Subset JavaScript, termasuk `sampleImage`; tanpa ekspresi gaya teks |
+| Efek | Sebagian | 223 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
 | Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
-| Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, koreksi lensa, dan penghapusan objek |
+| Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, dan koreksi lensa |
 | Pelacak kamera 3D | Sebagian | Fokus otomatis atau manual, kamera tripod; tanpa zoom berubah, distorsi lensa kuat, dan bidang tanah |
 | Audio: level, pan, EQ, delay, reverb, spektrum, waveform, audio ke keyframe | Ada | |
 | RAM preview | Ada | Dengan cache disk |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
-| Akselerasi GPU | Sebagian | 89 dari 221 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
-| Seleksi objek (Roto Brush) | Sebagian | Coretan, penerusan dua arah, koreksi, tepi halus; tanpa model AI, jadi butuh coretan lebih banyak pada latar yang mirip |
+| Akselerasi GPU | Sebagian | 115 dari 223 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
+| Seleksi objek (Roto Brush) | Sebagian | Select Subject memilih objek utama dengan model AI yang berjalan di komputer sendiri; lalu coretan, penerusan dua arah, koreksi, tepi halus. Modelnya kecil: objek kecil, rambut tipis, atau beberapa orang sering masih perlu coretan |
 | Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
-| Content-Aware Fill | Belum | |
+| Content-Aware Fill | Sebagian | Lubang mask diisi dari frame lain, lalu tekstur sekitar; tanpa frame acuan buatan sendiri; paling baik bila latarnya diam atau bidang datar. Belum diuji pada rekaman nyata yang panjang |
 | Template yang bisa dibagikan | Ada | Format sendiri `.bmtemplate`; berkas MOGRT tidak bisa dibuka |
 | Preset sendiri | Ada | Efek, animator teks, dan keyframe transform |
 | Plugin | Sebagian | Paket bawaan, plugin buatan pengguna (`.bmplugin`), dan standar OpenFX, hanya CPU. Tanpa kendali di viewer milik plugin dan plugin khusus GPU. Plugin After Effects (`.aex`) tidak bisa dipakai |
@@ -36,7 +36,7 @@ Status per 0.18. **Ada** berarti berfungsi, bukan berarti identik.
 | Impor PSD/PSB berlapis | Sebagian | Tanpa Layer Style, adjustment layer, isian pola, dan teks yang bisa diketik ulang |
 | Impor SVG menjadi shape | Sebagian | Tanpa filter, pola, dan gambar tertanam; gradien elips dibulatkan |
 | Buka `.aep`, impor AI berlapis | Belum | |
-| Manajemen warna ICC/ACES, 32-bit linear | Belum | Hitungan internal sudah f32; footage log kamera dibuka lewat efek Input Transform |
+| Manajemen warna | Sebagian | Penggabungan linear, 32-bit di atas putih, view transform bergaya film, EXR dan PNG 16-bit masuk dan keluar, H.265 10-bit, ekspor LUT `.cube`; tanpa profil ICC, OCIO, dan ruang kerja selain sRGB/Rec.709 |
 
 ## Delapan plugin acuan
 
@@ -44,17 +44,17 @@ Dibuat dari nol berdasarkan alur kerjanya. Hasil per piksel tidak sama, dan proy
 
 | Plugin | Yang sudah setara alurnya | Yang belum |
 |---|---|---|
-| Magic Bullet Looks | Look bergambar di atas gambar sendiri, lima tahap alat (Input sampai Color), masukan log kamera, titik alat digeser di gambar, scope, pembanding; alat utamanya di GPU | ACES, profil lensa, ekspor LUT dari look |
+| Magic Bullet Looks | Look bergambar di atas gambar sendiri, lima tahap alat (Input sampai Color), masukan log kamera, titik alat digeser di gambar, scope, pembanding; alat utamanya di GPU | Profil lensa |
 | Twitch | Enam operator dengan sakelar, kecepatan, dan benih sendiri; mengikuti marker, atau tiap hentakan diatur sebagai keyframe | Penyuntingan hentakan per operator di timeline |
 | Trapcode Suite | Banyak sistem, partikel anak, ledakan sekali, arah cakram dan ke dalam, aliran fluida, kawanan, permukaan model 3D sebagai emitter, bayangan antarpartikel, kurva dan gradien sepanjang umur, medan gaya, jejak, sprite, padanan Form, Mir, 3D Stroke, Shine, Starglow, Lux, Horizon, Tao sebagian | Simulasi fluida sungguhan (yang ada: medan pusaran), Sound Keys di dalam jendela, jutaan partikel |
 | Optical Flares | Susunan elemen, 52 preset, cahaya 3D, penghalang, pemicu dinamis, kedip, tekstur lensa | Tekstur lensa dari foto, kurva warna per elemen |
 | Element 3D | Scene Setup, lima grup, ekstrusi, bahan termasuk tembus cahaya dan kawat, penggandaan, pantulan lingkungan dan antarobjek, urutan OBJ, bayangan, AO | Pustaka model, impor C4D, pantulan antarlayer; pantulan antarobjek dan bahan tembus cahaya masih dihitung CPU |
-| Twixtor | Kecepatan atau nomor frame, titik dan garis pemandu, tiga matte, vektor gerak dari luar, tampilan vektor, peringatan ganti adegan | Mode interlace, vektor gerak EXR 32-bit |
+| Twixtor | Kecepatan atau nomor frame, titik dan garis pemandu, tiga matte, vektor gerak dari luar, tampilan vektor, peringatan ganti adegan | Mode interlace, vektor gerak bertanda |
 | Sapphire | Peramban preset, glow, cahaya, gaya, distorsi, transisi yang paling sering dipakai; mask, matte, dan opasitas di setiap efek | Sebagian besar dari 270 lebih efeknya, Builder berbasis simpul |
-| Continuum | Glitch, film, cahaya, transisi, partikel, tambal klon, light wrap, dan perbaikan gambar yang umum | Efek berbasis model AI, Title Studio, pelacak Mocha di dalam tiap efek |
-| Universe | Glitch, VHS, retro, hologram, HUD dan kemajuan, mosaik simbol, transisi | Alat teks khusus (Hacker Text, Type Cast), Logo Motion |
-| VFX Suite | Light wrap, glow, pelacak bidang, bayangan, tambal klon, keyer | Supercomp sebagai satu jendela, klon yang melacak sendiri |
-| Shooter Suite | Penyelaras suara, pemasangan LUT | Ekspor LUT, pembesaran gambar khusus |
+| Continuum | Glitch, film, cahaya, transisi, partikel, tambal klon, light wrap, dan perbaikan gambar yang umum | Efek AI selain hapus latar, Title Studio, pelacak Mocha di dalam tiap efek |
+| Universe | Teks ketik dan teks acak, glitch, VHS, retro, hologram, HUD dan kemajuan, mosaik simbol, transisi | Logo Motion |
+| VFX Suite | Light wrap, glow, pelacak bidang, bayangan, tambal klon yang melacak, keyer | Supercomp sebagai satu jendela |
+| Shooter Suite | Penyelaras suara, pemasangan dan ekspor LUT | Pembesaran gambar khusus |
 
 ## Padanan plugin populer
 
@@ -75,6 +75,8 @@ Efek bawaan dengan fungsi serupa. Ditulis dari nol, jadi hasil dan pilihannya ti
 | Simulasi organik, nebula, garis gelombang | Slime Mold, Nebula, Wave Lines |
 | Slit scan, putaran mulus | Time Displacement, Seamless Loop |
 | Bocoran cahaya, transisi cahaya, pelangi lensa | Light Leak, Light Transition, Spectral Warp |
+| Hapus latar tanpa green screen | Remove Background, Select Subject |
+| Hapus objek dari video | Content-Aware Fill, Clone Patch dengan Track Target |
 | Penghalus kulit | Skin Retouch |
 | Pembersih bintik, kedip, kabut | Remove Grain, Flicker Removal, Clarity & Dehaze |
 | Penyelaras suara multikamera | Synchronize Layers by Audio |

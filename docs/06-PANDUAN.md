@@ -102,7 +102,7 @@ effect("Slider Control")("Slider")                  // dikendalikan slider
 [value[0], thisComp.height / 2]                     // satu sumbu saja
 ```
 
-Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOut key nearestKey numKeys valueAtTime velocityAtTime linear ease easeIn easeOut clamp random seedRandom gaussRandom noise length add sub mul div normalize lookAt timeToFrames framesToTime toComp toWorld marker Math`, ditambah variabel, `if`, `for`, `while`, fungsi, larik, dan template teks.
+Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOut key nearestKey numKeys sampleImage valueAtTime velocityAtTime linear ease easeIn easeOut clamp random seedRandom gaussRandom noise length add sub mul div normalize lookAt timeToFrames framesToTime toComp toWorld marker Math`, ditambah variabel, `if`, `for`, `while`, fungsi, larik, dan template teks.
 
 ## Visual musik
 Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk menggerakkan properti lain, pilih layer musik lalu **Animation > Keyframe Assistant > Convert Audio to Keyframes**, dan rujuk slider hasilnya lewat ekspresi.
@@ -118,6 +118,23 @@ Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk me
 - **Partikel dari model 3D**: Emitter Type **3D Model Surface**, lalu pilih layer 3D-nya. **Emitter Behavior: Explode** melepas semua partikel sekaligus. **Turbulence Type: Fluid Swirl** membuat aliran seperti asap, dan **Self Shadow** memberi kedalaman.
 - **Vektor gerak dari luar**: pilih layernya di **Motion Vector Layer** pada Motion Retime, lalu isi **Vector Displacement** dengan jarak terjauh dalam piksel. Merah berarti ke kanan, abu-abu berarti diam.
 - **Twitch** dengan Trigger **Composition Markers** menghentak tepat di marker, misalnya setelah **Ctrl+Alt+B**.
+
+## Warna dan 32-bit
+**File > Project Settings (Color)**. **Blend Colors in Linear Light** menggabungkan layer seperti cahaya sungguhan: glow, blur, dan opasitas tampak lebih alami. **Keep Values Above White** mempertahankan cahaya yang lebih terang dari putih, lalu **View Transform** (ACES Filmic atau Soft Highlights) menggulungnya supaya tidak terpotong. Mengaktifkannya pada proyek lama mengubah tampilannya.
+
+Untuk hasil bermutu tinggi, pilih **OpenEXR**, **PNG 16-bit**, atau **H.265 10-bit** di Render Queue. **Effect > Export Look as LUT** menyimpan warna layer terpilih sebagai `.cube` untuk aplikasi lain; efek yang bergantung pada letak piksel dilewati dan disebutkan.
+
+## Menghapus latar dan objek
+- **Remove Background** (Effect > Matte) membuang latar tanpa green screen. Paling baik untuk satu objek utama yang jelas.
+- **Select Subject** di Roto Brush memilih objek utama sebagai coretan awal; lanjutkan dengan **Propagate** seperti biasa. Pakai ini bila tepi atau pilihannya perlu dibetulkan.
+- **Content-Aware Fill** (Effect > Matte) mengisi bagian yang transparan. Buat mask di sekeliling benda yang ingin dihilangkan, setel mode mask ke **Subtract**, beri keyframe pada Mask Path bila bendanya bergerak, lalu pasang efeknya. Latarnya diambil dari frame lain saat tidak tertutup; yang tidak pernah terlihat disusun dari tekstur sekitarnya.
+- **Track Target** di Clone Patch menempelkan tambalan pada gerakan gambar.
+
+## Teks ketik, acak, dan 3D per huruf
+Preset teks di Effects & Presets memuat ketikan dengan kursor dan huruf teracak. Pengaturannya ada di layer teks: **Type On**, **Cursor**, dan **Scramble Characters**. Animator **X Rotation** dan **Y Rotation** memutar tiap huruf dengan perspektif.
+
+## Bila sesuatu terputus
+Bila aplikasi tidak ditutup normal, salinan otomatisnya ditawarkan saat dibuka lagi. **File > Previous Versions** membuka salah satu dari 20 simpanan terakhir. Berkas proyek yang rusak dibuka dari simpanan terakhir yang masih utuh.
 
 ## Membatasi efek dan menyatukan gambar
 - **Mask, matte, atau opasitas pada satu efek**: klik kanan nama efek, lalu **Compositing Options**. Setel mode mask ke **None** bila mask itu hanya untuk efeknya.

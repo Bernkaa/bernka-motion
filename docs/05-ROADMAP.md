@@ -19,8 +19,17 @@
 | 0.15 | Flare Designer, Effect Stack, OBJ/STL, ambient occlusion, retime dengan matte, benda 3D dan partikel di GPU | Selesai; kecepatan di kartu grafis sungguhan belum diukur |
 | 0.16 | Perancang look, flare, partikel, dan adegan 3D; 59 efek baru; 356 preset bergambar; retime berpemandu | Selesai; efek baru masih dihitung CPU |
 | 0.17 | Manage Plugins baru: paket bawaan, plugin buatan pengguna, Pixel Formula | Selesai |
-| **0.18** | Menutup selisih plugin acuan: input log, mask per efek, partikel, pantulan 3D, retime, 10 efek baru, 19 efek lagi di GPU | Selesai |
-| 0.19 | Sisa efek di GPU, Roto Brush berbasis model AI, manajemen warna | |
-| 1.0 | Stabil: manajemen warna, format proyek dibekukan | Tidak ada bug kehilangan data yang terbuka |
+| 0.18 | Menutup selisih plugin acuan: input log, mask per efek, partikel, pantulan 3D, retime, 10 efek baru, 19 efek lagi di GPU | Selesai |
+| 0.19 | Manajemen warna: ruang kerja linear, view transform, EXR dan 16-bit, ekspor LUT | Selesai |
+| 0.20 | Select Subject dan Remove Background berbasis model AI | Selesai |
+| 0.21 | Content-Aware Fill, tambal klon yang melacak | Selesai |
+| 0.22 | Teks ketik dan acak, putaran 3D per huruf, `sampleImage` | Selesai |
+| 0.23 | 26 efek lagi dan penggabungan linear di GPU | Selesai; kecepatan di kartu grafis sungguhan belum diukur |
+| **1.0** | Format proyek dibekukan, pemulihan per jendela, uji ketahanan berkas | Selesai; belum ada laporan kehilangan data yang terbuka |
+
+Versi 0.19 sampai 0.23 adalah tahap pengerjaan dan terbit sekaligus sebagai 1.0.
+
+## Setelah 1.0
+Belum dijadwalkan: feather mask per titik, impor AI berlapis, Mesh Warp dan koreksi lensa di pelacak bidang, efek berbasis simpul, skrip.
 
 Urutan bisa berubah menurut masukan pengguna.

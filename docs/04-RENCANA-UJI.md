@@ -16,6 +16,10 @@
 | Plugin | `crates/ofx-host/tests` | Plugin contoh lewat proses terpisah: arah sumbu, frame lain, nilai beranimasi, plugin rusak, plugin tidak terpasang |
 | Efek unggulan | `crates/render/tests/unggulan.rs` | Gambar antara Motion Retime terhadap gambar sebenarnya, laju beranimasi, gravitasi dan perspektif partikel, letak dan penghalang flare, jumlah salinan 3D, warna lingkungan, tekstur kulit, hentakan di marker |
 | Fitur 0.18 | `crates/render/tests/acuan.rs` | Mask dan matte per efek, Twitch manual, emitter permukaan model, kawanan, urutan OBJ, garis pemandu dan vektor gerak, pantulan, light wrap, tambal klon |
+| Warna | `crates/media/tests/warna.rs` | Penggabungan linear, cahaya di atas putih, view transform, EXR dan 16-bit bolak-balik, LUT, cadangan proyek |
+| Seleksi dan isian | `crates/render/tests/pintar.rs` | Siluet orang dari model, isian lubang dari frame lain dan dari tekstur |
+| Teks dan ekspresi | `crates/media/tests/teks.rs` | Ketikan, acakan huruf, putaran per huruf, `sampleImage` |
+| Ketahanan | `crates/media/tests/stabil.rs` | Proyek 0.9.1 sampai 0.18 terbuka tanpa nilai berubah, simpan-buka tanpa selisih, berkas terpotong dan teracak, semua kendali di ujung batasnya, pemulihan sesi, simpan yang gagal |
 | Efek 0.16 | `crates/render/tests/baru.rs` | Semua efek baru di ukuran apa pun, preset pustaka di GPU dan CPU, partikel anak, grup adegan, titik pemandu |
 | Plugin buatan pengguna | `crates/core/src/plugin.rs`, `crates/render/tests/plugin_sendiri.rs` | Gambar plugin sama dengan efek penyusunnya, berkas rusak ditolak, plugin hilang dilewati, rumus salah tidak menghentikan aplikasi |
 | Plugin sungguhan | contoh `coba` di `crates/ofx` | Memindai folder plugin dan merender tiap efek sekali |
@@ -43,6 +47,23 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | TUM fr1/xyz, 200 frame lain | pose sebenarnya | lintasan meleset 1,40% |
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
+
+## Ketahanan 1.0
+| Yang diuji | Hasil |
+|---|---|
+| Proyek berisi semua efek dari 0.9.1, 0.12, 0.15, dan 0.18 | semua nilai dan keyframe tetap |
+| 200 berkas terpotong dan 300 berkas teracak | ditolak atau terbuka, tidak ada yang berhenti |
+| Semua efek dengan semua kendali di ujung atas, ujung bawah, dan bukan angka | semuanya selesai |
+| 40 proyek dengan angka ekstrem acak | yang lolos dibuka semuanya bisa digambar |
+
+Uji ini menemukan dan menutup dua masalah: kendali tanpa batas yang bisa menggantungkan render, dan warna dengan alpha negatif yang menghentikan sebuah frame.
+
+## Isian dan seleksi 0.20 sampai 0.21
+| Yang diuji | Hasil |
+|---|---|
+| Content-Aware Fill pada kamera bergerak, gambar asli diketahui | galat rata-rata 0,0014 sampai 0,0053 (skala 0 sampai 1); piksel di luar lubang tidak berubah |
+
+Belum diukur pada rekaman nyata yang panjang.
 
 ## Perancang 0.16
 | Yang diuji | Hasil |

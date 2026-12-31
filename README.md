@@ -44,6 +44,7 @@ Linux butuh `libasound2-dev`. Render tanpa GUI:
 | [docs/07-UX.md](docs/07-UX.md) | Prinsip UX dan aksesibilitas |
 | [docs/09-PAKET-PLUGIN.md](docs/09-PAKET-PLUGIN.md) | Paket plugin bawaan dan isinya |
 | [docs/08-DUKUNGAN-WINDOWS.md](docs/08-DUKUNGAN-WINDOWS.md) | Windows 10 dan 11: penanganan dan uji |
+| [docs/10-FORMAT-PROYEK.md](docs/10-FORMAT-PROYEK.md) | Format proyek dan janji kompatibilitas |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Alur kerja, cara menambah efek, cara merilis |
 
-Lisensi MIT. FFmpeg di dalam installer adalah program terpisah berlisensi GPL v3, lihat `installer/ffmpeg`. Font bawaan berlisensi SIL OFL, lihat `assets/fonts`.
+Lisensi MIT. FFmpeg di dalam installer adalah program terpisah berlisensi GPL v3, lihat `installer/ffmpeg`. Model U²-Net-p berlisensi Apache 2.0, lihat `THIRD-PARTY.md`. Font bawaan berlisensi SIL OFL, lihat `assets/fonts`.

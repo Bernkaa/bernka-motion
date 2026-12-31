@@ -1,5 +1,31 @@
 # Catatan perubahan
 
+## 1.0.0 (31 Desember 2026)
+Versi stabil pertama. Format proyek dibekukan: proyek dari versi mana pun tetap terbuka di seluruh seri 1.x.
+
+**Warna**
+- **Project Settings (Color)**: penggabungan layer dalam cahaya linear, 32-bit di atas putih, dan tampilan ACES Filmic atau Soft Highlights. Proyek lama tidak berubah kecuali Anda mengaktifkannya
+- Impor dan ekspor **OpenEXR**, PNG 16-bit, dan H.265 10-bit
+- **Export Look as LUT** menyimpan warna sebuah layer sebagai `.cube`
+
+**Seleksi dan pembersihan**
+- **Remove Background** membuang latar tanpa green screen, dan **Select Subject** memulai Roto Brush tanpa mencoret. Keduanya memakai model AI yang berjalan di komputer Anda, tanpa internet
+- **Content-Aware Fill** mengisi bekas objek dengan latar dari frame lain
+- **Track Target** membuat Clone Patch mengikuti gerakan gambar
+
+**Teks dan ekspresi**
+- Efek ketik dengan kursor, huruf teracak, putaran X dan Y per huruf, dan 10 preset teks baru
+- `sampleImage` di ekspresi
+
+**Kecepatan**
+- 26 efek lagi dihitung di GPU, kini 115 dari 223. Penggabungan linear juga berjalan di GPU
+
+**Keamanan data**
+- **Previous Versions** menyimpan 20 versi terakhir tiap proyek
+- Tiap jendela punya salinan otomatis sendiri, dan pemulihan juga ditawarkan saat aplikasi dibuka lewat berkas proyek
+- Berkas proyek yang rusak dibuka dari simpanan terakhir yang masih utuh
+- Nilai kendali dari ekspresi dijaga di batasnya, sehingga angka yang terlalu besar tidak lagi menggantungkan render
+
 ## 0.18.0 (30 Desember 2026)
 Fokus: menutup selisih dengan plugin After Effects yang paling banyak dipakai.
 - **Compositing Options**: klik kanan efek apa pun untuk membatasinya dengan mask, layer matte, atau opasitas

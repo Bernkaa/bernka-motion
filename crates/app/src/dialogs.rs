@@ -259,7 +259,7 @@ impl App {
                         ui.end_row();
                     });
                     ui.add_space(4.);
-                    ui.label(RichText::new("View Transform berlaku di Composition panel dan semua hasil render, kecuali OpenEXR yang disimpan sebagai cahaya linear apa adanya. Blending linear dihitung di CPU, jadi pratinjaunya lebih lambat.").small().color(MUTED));
+                    ui.label(RichText::new("View Transform berlaku di Composition panel dan semua hasil render, kecuali OpenEXR yang disimpan sebagai cahaya linear apa adanya.").small().color(MUTED));
                     ui.add_space(6.);
                     if ui.add_enabled(!k.plain(), egui::Button::new("Reset to Default")).clicked() { k = ColorSettings::default() }
                 });
