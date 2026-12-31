@@ -1,7 +1,7 @@
 //! Ruang 3D bersama: urutan kedalaman, layer yang saling memotong, bayangan, dan model.
 use crate::buf::{self, mix, mul, over, Buf, Px};
 use crate::mesh::{self, Model, Posed, Surf, Texture};
-use crate::{blend, Light, Plan, Renderer, Scene, Step};
+use crate::{Light, Plan, Renderer, Scene, Step};
 use bm_core::eval::{camera_view, layer_matrix, CameraView, Params};
 use bm_core::{Blend, Comp, Footage, FootageKind, Group, Layer, LayerKind};
 use glam::{DMat4, DVec3, Mat3, Vec2, Vec3};
@@ -486,7 +486,7 @@ impl<'r> Renderer<'r> {
                 for (_, i) in h.iter() {
                     let f = &v[*i as usize];
                     let q = mul(f.b.get(x as i32 - f.b.ox, y as i32 - f.b.oy), f.op);
-                    d = if f.mode == Blend::Normal { over(q, d) } else { blend::blend(f.mode, d, q, if f.mode == Blend::Dissolve { bm_core::noise::rnd(f.seed, (y * 65_537 + x) as u64) as f32 } else { 0. }) };
+                    d = crate::view::lay(&self.proj.color, f.mode, d, q, if f.mode == Blend::Dissolve { bm_core::noise::rnd(f.seed, (y * 65_537 + x) as u64) as f32 } else { 0. });
                 }
                 d
             };

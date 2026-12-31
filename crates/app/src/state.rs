@@ -87,11 +87,7 @@ impl Prefs {
     }
 }
 /// Tulis ke berkas sementara lalu ganti nama, supaya berkas lama tidak pernah rusak setengah jalan.
-pub fn write_atomic(p: &std::path::Path, s: &str) -> std::io::Result<()> {
-    let t = p.with_extension("tmp~");
-    std::fs::write(&t, s)?;
-    std::fs::rename(&t, p)
-}
+pub use bm_media::backup::write_atomic;
 
 #[derive(Clone, PartialEq)]
 pub enum JobState {
@@ -121,6 +117,8 @@ pub struct CompForm {
 pub enum Dialog {
     Comp(CompForm),
     Prefs,
+    Color,
+    Versions,
     Palette { q: String, sel: usize },
     Expr { layer: u64, prop: u64, src: String, err: Option<String> },
     Precomp { name: String },
@@ -285,7 +283,7 @@ impl App {
     pub fn edit(&mut self, label: &str, merge: bool, f: impl FnOnce(&mut Project)) {
         let mut n = (*self.proj).clone();
         f(&mut n);
-        let same = n.items.len() == self.proj.items.len() && n.items.iter().zip(&self.proj.items).all(|(a, b)| Arc::ptr_eq(a, b));
+        let same = n.color == self.proj.color && n.items.len() == self.proj.items.len() && n.items.iter().zip(&self.proj.items).all(|(a, b)| Arc::ptr_eq(a, b));
         if same {
             return;
         }
@@ -596,7 +594,7 @@ impl App {
                 }
             }
         };
-        match write_atomic(&p, &self.proj.to_json()) {
+        match bm_media::backup::save(&backup_dir(), &p, &self.proj.to_json()) {
             Ok(()) => {
                 self.saved = self.proj.clone();
                 self.remember(&p);
@@ -860,10 +858,13 @@ pub fn reveal(p: &std::path::Path) {
 }
 /// Nama berkas pertama urutan PNG; format lain memakai tujuan apa adanya.
 pub fn output_file(s: &export::Settings) -> PathBuf {
-    if s.format != export::Format::PngSeq {
+    if !s.format.sequence() {
         return s.out.clone();
     }
     s.out.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+}
+pub fn backup_dir() -> PathBuf {
+    config_dir().join("versi")
 }
 pub fn autosave_path() -> PathBuf {
     config_dir().join("autosave.bmotion")

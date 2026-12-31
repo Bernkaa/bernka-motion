@@ -47,7 +47,7 @@ pub struct Meta {
 /// Hanya komposisi `root` beserta isinya.
 fn subset(p: &Project, root: u64) -> Project {
     let ids = bm_render::dependencies(p, root);
-    Project { format: p.format, items: p.items.iter().filter(|i| ids.contains(&i.id)).map(|i| { let mut i = i.clone(); Arc::make_mut(&mut i).folder = None; i }).collect() }
+    Project { format: p.format, color: p.color.clone(), items: p.items.iter().filter(|i| ids.contains(&i.id)).map(|i| { let mut i = i.clone(); Arc::make_mut(&mut i).folder = None; i }).collect() }
 }
 /// Semua layer teks dan media yang bisa diganti di dalam komposisi.
 pub fn fields(p: &Project, root: u64) -> Vec<Field> {

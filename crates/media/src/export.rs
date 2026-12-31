@@ -17,6 +17,9 @@ pub enum Format {
     Gif,
     PngSeq,
     Wav,
+    Mp4H265x10,
+    PngSeq16,
+    ExrSeq,
 }
 impl Format {
     pub const ALL: &'static [(Format, &'static str, &'static str)] = &[
@@ -26,6 +29,9 @@ impl Format {
         (Format::WebmVp9, "WebM (VP9 + alpha)", "webm"),
         (Format::Gif, "GIF animasi", "gif"),
         (Format::PngSeq, "Urutan PNG + alpha", "png"),
+        (Format::Mp4H265x10, "MP4 (H.265 10-bit)", "mp4"),
+        (Format::PngSeq16, "Urutan PNG 16-bit + alpha", "png"),
+        (Format::ExrSeq, "Urutan OpenEXR 32-bit + alpha", "exr"),
         (Format::Wav, "Audio WAV", "wav"),
     ];
     pub fn label(self) -> &'static str {
@@ -35,10 +41,18 @@ impl Format {
         Self::ALL.iter().find(|f| f.0 == self).map_or("", |f| f.2)
     }
     pub fn needs_ffmpeg(self) -> bool {
-        !matches!(self, Format::Gif | Format::PngSeq | Format::Wav)
+        !matches!(self, Format::Gif | Format::Wav) && !self.sequence()
     }
     pub fn alpha(self) -> bool {
-        matches!(self, Format::MovProRes | Format::WebmVp9 | Format::PngSeq)
+        matches!(self, Format::MovProRes | Format::WebmVp9) || self.sequence()
+    }
+    /// Satu berkas per frame.
+    pub fn sequence(self) -> bool {
+        matches!(self, Format::PngSeq | Format::PngSeq16 | Format::ExrSeq)
+    }
+    /// Frame dikirim 16 bit per kanal supaya gradasi halus tidak bergaris.
+    pub fn deep(self) -> bool {
+        matches!(self, Format::MovProRes | Format::Mp4H265x10 | Format::PngSeq16)
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -88,7 +102,7 @@ fn write_wav(p: &Path, r: &Renderer, cid: u64, t0: f64, dur: f64, pr: &Progress,
 /// Render sesuai pengaturan. Berkas setengah jadi dihapus bila gagal atau dibatalkan.
 pub fn render(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress) -> Result<(), String> {
     let r = run(proj, media, cid, s, pr);
-    if r.is_err() && s.format != Format::PngSeq {
+    if r.is_err() && !s.format.sequence() {
         let _ = std::fs::remove_file(part(&s.out));
     }
     r
@@ -121,20 +135,41 @@ fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress)
         if pr.cancel.load(Relaxed) {
             return Err("Dibatalkan".into());
         }
-        let (bw, bh, d) = r.frame_rgba8(cid, c.time_of(f0 + i), s.scale, !alpha, false);
+        let t = c.time_of(f0 + i);
+        let px = if s.format.deep() { 8 } else { 4 };
+        let (bw, bh, d) = if px == 8 {
+            let b = r.shown(cid, t, s.scale, !alpha);
+            (b.w, b.h, b.px.iter().flat_map(|p| { let k = if p[3] > 0. { 1. / p[3] } else { 0. }; [p[0] * k, p[1] * k, p[2] * k, p[3]] }).flat_map(|v| ((v.clamp(0., 1.) * 65_535. + 0.5) as u16).to_ne_bytes()).collect())
+        } else { r.frame_rgba8(cid, t, s.scale, !alpha, false) };
         pr.done.store(i as u64 + 1, Relaxed);
         if (bw, bh) == (w, h) {
             return Ok(d);
         }
         // Ukuran digenapkan dengan mengulang baris dan kolom terakhir.
-        Ok((0..w * h).flat_map(|k| { let j = ((k / w).min(bh - 1) * bw + (k % w).min(bw - 1)) * 4; [d[j], d[j + 1], d[j + 2], d[j + 3]] }).collect())
+        Ok((0..w * h).flat_map(|k| { let j = ((k / w).min(bh - 1) * bw + (k % w).min(bw - 1)) * px; d[j..j + px].to_vec() }).collect())
     };
     match s.format {
-        Format::PngSeq => {
+        Format::ExrSeq => {
+            let stem = s.out.file_stem().and_then(|x| x.to_str()).unwrap_or("frame").trim_end_matches('_').to_string();
+            for i in 0..n {
+                if pr.cancel.load(Relaxed) {
+                    return Err("Dibatalkan".into());
+                }
+                // Cahaya linear, premultiplied, tanpa view transform: bahan mentah untuk aplikasi lain.
+                let b = r.frame_f32(cid, c.time_of(f0 + i), s.scale, !alpha);
+                let v: Vec<f32> = b.px.iter().flat_map(|p| { let k = if p[3] > 0. { 1. / p[3] } else { 1. }; let l = |c: usize| bm_render::view::lin(p[c] * k) / k; [l(0), l(1), l(2), p[3]] }).collect();
+                let p = s.out.with_file_name(format!("{stem}_{:05}.exr", f0 + i));
+                let img = image::Rgba32FImage::from_raw(b.w as u32, b.h as u32, v).ok_or("Ukuran frame salah")?;
+                img.save(&p).map_err(|e| format!("Gagal menulis {}: {e}", p.display()))?;
+                pr.done.store(i as u64 + 1, Relaxed);
+            }
+            Ok(())
+        }
+        Format::PngSeq | Format::PngSeq16 => {
             let stem = s.out.file_stem().and_then(|x| x.to_str()).unwrap_or("frame").trim_end_matches('_').to_string();
             for i in 0..n {
                 let p = s.out.with_file_name(format!("{stem}_{:05}.png", f0 + i));
-                image::save_buffer(&p, &frame(i)?, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| format!("Gagal menulis {}: {e}", p.display()))?;
+                image::save_buffer(&p, &frame(i)?, w as u32, h as u32, if s.format.deep() { image::ColorType::Rgba16 } else { image::ColorType::Rgba8 }).map_err(|e| format!("Gagal menulis {}: {e}", p.display()))?;
             }
             Ok(())
         }
@@ -168,7 +203,7 @@ fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress)
             if audio {
                 write_wav(&wav, &r, cid, t0, n as f64 / c.fps, pr, false)?;
             }
-            let mut a: Vec<String> = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"].map(String::from).to_vec();
+            let mut a: Vec<String> = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", if s.format.deep() { "rgba64le" } else { "rgba" }, "-s"].map(String::from).to_vec();
             a.extend([format!("{w}x{h}"), "-r".into(), format!("{}", c.fps), "-i".into(), "-".into()]);
             if audio {
                 a.extend(["-i".into(), wav.to_string_lossy().to_string()]);
@@ -179,6 +214,10 @@ fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress)
             let to709 = "scale=out_color_matrix=bt709:out_range=tv";
             let tag = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
             let v: Vec<String> = match s.format {
+                Format::Mp4H265x10 => {
+                    if pick(&["libx265"]).is_none() { return Err("FFmpeg ini tidak punya libx265 untuk H.265 10-bit".into()) }
+                    ["-vf", to709, "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-crf", &q, "-preset", "medium", "-tag:v", "hvc1", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "256k"].into_iter().chain(tag).map(String::from).collect()
+                }
                 Format::Mp4H264 | Format::Mp4H265 => {
                     let l: &[&'static str] = if s.format == Format::Mp4H264 { &["libx264", "h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "libopenh264"] } else { &["libx265", "hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_mf"] };
                     let e = pick(l).ok_or("FFmpeg ini tidak punya encoder H.264/H.265")?;

@@ -15,13 +15,14 @@ Pemakaian:
 
 Opsi:
   --comp NAMA        komposisi yang dirender (bawaan: komposisi pertama)
-  -o, --out BERKAS   .mp4 .mov .webm .gif .png (urutan) .wav
+  -o, --out BERKAS   .mp4 .mov .webm .gif .png .exr (urutan) .wav
   --hevc             pakai H.265 untuk .mp4
+  --deep             .mp4 menjadi H.265 10-bit, .png menjadi 16-bit
   --scale N          0.5 = setengah resolusi (bawaan 1)
   --quality N        CRF 0-51, makin kecil makin bagus (bawaan 18)
   --range A:B        rentang detik, mis. 0:2.5 (bawaan: seluruh durasi)
   --work-area        pakai work area komposisi
-  --alpha            simpan transparansi (.mov .webm .png)
+  --alpha            simpan transparansi (.mov .webm .png .exr)
   --no-audio         tanpa suara
   --cpu              jangan pakai GPU
   --csv BERKAS       render satu video per baris; judul kolom = nama layer,
@@ -32,6 +33,7 @@ fn go() -> Result<(), String> {
     let mut a = std::env::args().skip(1);
     let (mut file, mut comp, mut out, mut scale, mut q, mut range) = (None, None, None, 1f32, 18, None);
     let (mut csv, mut fmt): (Option<PathBuf>, String) = (None, "mp4".into());
+    let mut ten = false;
     let (mut hevc, mut work, mut alpha, mut audio, mut list) = (false, false, false, true, false);
     while let Some(x) = a.next() {
         let mut v = |n: &str| a.next().ok_or(format!("{n} butuh nilai"));
@@ -54,6 +56,7 @@ fn go() -> Result<(), String> {
             }
             "--csv" => csv = Some(PathBuf::from(v("--csv")?)),
             "--format" => fmt = v("--format")?.trim_start_matches('.').to_lowercase(),
+            "--deep" => ten = true,
             "--hevc" => hevc = true,
             "--work-area" => work = true,
             "--alpha" => alpha = true,
@@ -87,12 +90,15 @@ fn go() -> Result<(), String> {
     let out = out.ok_or("Tujuan belum diberikan (-o)")?;
     let ext = if csv.is_some() { fmt } else { out.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase() };
     let format = match ext.as_str() {
+        "mp4" if ten => Format::Mp4H265x10,
         "mp4" if hevc => Format::Mp4H265,
         "mp4" => Format::Mp4H264,
         "mov" => Format::MovProRes,
         "webm" => Format::WebmVp9,
         "gif" => Format::Gif,
+        "png" if ten => Format::PngSeq16,
         "png" => Format::PngSeq,
+        "exr" => Format::ExrSeq,
         "wav" => Format::Wav,
         e => return Err(format!("Ekstensi keluaran tidak didukung: .{e}")),
     };

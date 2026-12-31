@@ -1,5 +1,6 @@
 //! Media: impor berkas, decode gambar/video/audio, dan ekspor.
 //! Video dan audio terkompresi ditangani proses FFmpeg terpisah; gambar, WAV, GIF, dan PNG ditangani langsung.
+pub mod backup;
 pub mod disk;
 pub mod export;
 pub mod ffmpeg;
@@ -104,6 +105,20 @@ pub fn sequence(path: &Path, fps: f64) -> Result<Footage, String> {
 
 fn load_image(p: &str) -> Result<Buf, String> {
     let i = image::ImageReader::open(p).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.decode().map_err(|e| e.to_string())?;
+    // Berkas lebih dari 8 bit dibaca utuh. EXR dan HDR berisi cahaya linear, jadi dikodekan dulu.
+    let light = matches!(i.color(), image::ColorType::Rgb32F | image::ColorType::Rgba32F);
+    if light || i.color().bytes_per_pixel() / i.color().channel_count() > 1 {
+        let i = i.into_rgba32f();
+        let mut b = Buf::new(i.width() as usize, i.height() as usize, 1.);
+        // EXR menyimpan warna premultiplied.
+        let pre = light && ext(Path::new(p)) == "exr";
+        for (o, q) in b.px.iter_mut().zip(i.pixels()) {
+            let a = if q[3].is_finite() { q[3].clamp(0., 1.) } else { 0. };
+            let k = if pre && a > 0. { 1. / a } else { 1. };
+            *o = [0, 1, 2, 3].map(|c| if c == 3 { a } else { let v = if q[c].is_finite() { (q[c] * k).clamp(-64., 65_504.) } else { 0. }; (if light { bm_render::view::enc(v) } else { v }) * a });
+        }
+        return Ok(b);
+    }
     let i = i.into_rgba8();
     Ok(Buf::from_rgba8(i.width() as usize, i.height() as usize, &i))
 }

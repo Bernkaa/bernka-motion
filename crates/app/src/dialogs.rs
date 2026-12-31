@@ -241,6 +241,59 @@ impl App {
                     self.prefs.save();
                 }
             }
+            Dialog::Color => {
+                let mut k = self.proj.color.clone();
+                keep &= window(ctx, "Project Settings", 440., |ui| {
+                    egui::Grid::new("pc").num_columns(2).spacing([14., 10.]).show(ui, |ui| {
+                        ui.label("Blending");
+                        ui.vertical(|ui| {
+                            ui.checkbox(&mut k.linear, "Blend Colors in Linear Light").on_hover_text("Cahaya, transparansi, dan tepi halus bercampur seperti di kamera. Mengubah tampilan proyek yang sudah jadi.");
+                            ui.checkbox(&mut k.hdr, "Keep Values Above White").on_hover_text("Cahaya yang dijumlahkan tidak dipotong di putih, sehingga bisa diturunkan lagi oleh View Transform atau disimpan ke EXR.");
+                        });
+                        ui.end_row();
+                        ui.label("View Transform");
+                        egui::ComboBox::from_id_salt("vt").selected_text(ColorSettings::VIEWS[(k.view as usize).min(2)]).width(230.).show_ui(ui, |ui| for (i, n) in ColorSettings::VIEWS.iter().enumerate() { ui.selectable_value(&mut k.view, i as u32, *n); });
+                        ui.end_row();
+                        ui.label("View Exposure");
+                        ui.add(egui::Slider::new(&mut k.exposure, -6. ..=6.).suffix(" stop"));
+                        ui.end_row();
+                    });
+                    ui.add_space(4.);
+                    ui.label(RichText::new("View Transform berlaku di Composition panel dan semua hasil render, kecuali OpenEXR yang disimpan sebagai cahaya linear apa adanya. Blending linear dihitung di CPU, jadi pratinjaunya lebih lambat.").small().color(MUTED));
+                    ui.add_space(6.);
+                    if ui.add_enabled(!k.plain(), egui::Button::new("Reset to Default")).clicked() { k = ColorSettings::default() }
+                });
+                if k != self.proj.color { self.edit("Project Settings", true, |p| p.color = k); self.engine.clear() }
+            }
+            Dialog::Versions => {
+                let Some(path) = self.path.clone() else { return };
+                let v = bm_media::backup::list(&backup_dir(), &path);
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let mut pick = None;
+                keep &= window(ctx, "Previous Versions", 440., |ui| {
+                    if v.is_empty() { ui.label("Belum ada versi sebelumnya. Setiap kali Anda menyimpan, isi yang lama disimpan di sini."); }
+                    else { ui.label("Versi yang dibuka menjadi proyek baru tanpa nama. Berkas aslinya tidak berubah."); }
+                    ui.add_space(6.);
+                    egui::ScrollArea::vertical().max_height(320.).show(ui, |ui| for (f, t) in &v {
+                        let s = now.saturating_sub(*t);
+                        let ago = match s { 0..=59 => "baru saja".into(), 60..=3599 => format!("{} menit lalu", s / 60), 3600..=86_399 => format!("{} jam lalu", s / 3600), _ => format!("{} hari lalu", s / 86_400) };
+                        ui.horizontal(|ui| {
+                            if ui.button("Open").clicked() { pick = Some(f.clone()) }
+                            ui.label(ago);
+                            ui.label(RichText::new(format!("{} KB", std::fs::metadata(f).map_or(0, |m| m.len() >> 10))).small().color(MUTED));
+                        });
+                    });
+                });
+                if let Some(f) = pick {
+                    if self.dirty() { self.err("Simpan perubahan Anda dulu, lalu buka versi sebelumnya") } else {
+                        match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|s| Project::from_json(&s)) {
+                            Ok(mut p) => { if let Some(d) = path.parent() { bm_media::relink(&mut p, d); } self.reset(p); self.missing_plugins(); self.say("Versi sebelumnya dibuka. Simpan dengan nama baru.") }
+                            Err(e) => self.err(format!("Versi itu tidak bisa dibuka: {e}")),
+                        }
+                        keep = false;
+                    }
+                }
+            }
             Dialog::Palette { q, sel } => {
                 let mut run = None;
                 keep &= window(ctx, "Quick Search", 440., |ui| {

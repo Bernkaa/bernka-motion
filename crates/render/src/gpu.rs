@@ -507,6 +507,18 @@ impl<'r> Renderer<'r> {
             None
         })
     }
+    /// Frame premultiplied titik mengambang, untuk view transform dan ekspor lebih dari 8 bit.
+    pub(crate) fn gpu_float(&self, g: &'r Gpu, cid: u64, t: f64, scale: f32) -> Option<Buf> {
+        let _turn = g.turn.lock().unwrap_or_else(|e| e.into_inner());
+        if g.dead.load(Relaxed) {
+            return None;
+        }
+        let _inside = benda::Turn::start();
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let c = self.proj.comp(cid)?; let b = self.gcomp(g, c, t, scale, 0)?; g.download(&b) })).unwrap_or_else(|_| {
+            g.dead.store(true, Relaxed);
+            None
+        })
+    }
     fn gpu_frame_raw(&self, g: &'r Gpu, cid: u64, t: f64, scale: f32, bg: bool, premul: bool) -> Option<(usize, usize, Vec<u8>)> {
         let c = self.proj.comp(cid)?;
         let b = self.gcomp(g, c, t, scale, 0)?;

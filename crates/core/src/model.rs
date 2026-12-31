@@ -447,15 +447,45 @@ pub struct Item {
 /// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah, dan model 3D. 4 = bentuk dan teks 3D.
 pub const FORMAT: u32 = 4;
 
+/// Cara warna digabung dan ditampilkan. Bawaannya sama dengan proyek sebelum 0.19.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColorSettings {
+    /// Layer digabung sebagai cahaya linear.
+    pub linear: bool,
+    /// Nilai di atas putih dipertahankan saat layer digabung.
+    pub hdr: bool,
+    /// 0 = apa adanya, 1 = ACES Filmic, 2 = Soft Highlights.
+    pub view: u32,
+    /// Pencahayaan tampilan dalam stop, sebelum view transform.
+    pub exposure: f64,
+}
+impl Default for ColorSettings {
+    fn default() -> Self {
+        ColorSettings { linear: false, hdr: false, view: 0, exposure: 0. }
+    }
+}
+impl ColorSettings {
+    pub const VIEWS: [&'static str; 3] = ["None (sRGB / Rec.709)", "ACES Filmic", "Soft Highlights"];
+    pub fn plain(&self) -> bool {
+        *self == Self::default()
+    }
+    pub fn has_view(&self) -> bool {
+        self.view > 0 || self.exposure != 0.
+    }
+}
+
 /// Proyek. Item dibungkus `Arc` sehingga snapshot undo dan thread render murah.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub format: u32,
     pub items: Vec<Arc<Item>>,
+    #[serde(default, skip_serializing_if = "ColorSettings::plain")]
+    pub color: ColorSettings,
 }
 impl Default for Project {
     fn default() -> Self {
-        Project { format: FORMAT, items: vec![] }
+        Project { format: FORMAT, items: vec![], color: ColorSettings::default() }
     }
 }
 

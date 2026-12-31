@@ -649,7 +649,7 @@ impl App {
                             if j.set.format != old { j.set.out.set_extension(j.set.format.ext()); }
                             let sc = [(1., "Full"), (0.5, "Half"), (1. / 3., "Third"), (0.25, "Quarter"), (2., "2x")];
                             egui::ComboBox::from_id_salt(("sc", i)).selected_text(sc.iter().find(|s| (s.0 - j.set.scale).abs() < 0.01).map_or("", |s| s.1)).width(90.).show_ui(ui, |ui| for (s, n) in sc { ui.selectable_value(&mut j.set.scale, s, n); });
-                            if matches!(j.set.format, Format::Mp4H264 | Format::Mp4H265 | Format::WebmVp9) { ui.add(egui::DragValue::new(&mut j.set.quality).range(0..=51).prefix("CRF ")).on_hover_text("Makin kecil makin bagus dan makin besar berkasnya. 18 hampir tanpa rugi."); }
+                            if matches!(j.set.format, Format::Mp4H264 | Format::Mp4H265 | Format::Mp4H265x10 | Format::WebmVp9) { ui.add(egui::DragValue::new(&mut j.set.quality).range(0..=51).prefix("CRF ")).on_hover_text("Makin kecil makin bagus dan makin besar berkasnya. 18 hampir tanpa rugi."); }
                             ui.checkbox(&mut j.work, "Work Area Only");
                             if j.set.format.alpha() { ui.checkbox(&mut j.set.alpha, "Alpha"); }
                             if j.set.format.needs_ffmpeg() { ui.checkbox(&mut j.set.audio, "Audio"); }

@@ -91,7 +91,7 @@ pub(crate) fn input(p: &Params) -> Input {
     }
 }
 /// Rendering layar bergaya film: bahu panjang, kaki lembut, dan warna sangat terang memutih.
-fn filmic(c: Vec3) -> Vec3 {
+pub(crate) fn filmic(c: Vec3) -> Vec3 {
     // Pendekatan RRT + ODT (Stephen Hill).
     let v = Vec3::new(0.59719 * c.x + 0.35458 * c.y + 0.04823 * c.z, 0.07600 * c.x + 0.90834 * c.y + 0.01566 * c.z, 0.02840 * c.x + 0.13383 * c.y + 0.83777 * c.z).max(Vec3::ZERO);
     let r = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);

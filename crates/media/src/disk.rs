@@ -95,6 +95,7 @@ impl DiskCache {
         let mut h = Fnv::default();
         h.put(env!("CARGO_PKG_VERSION").as_bytes());
         h.put(&comp.to_le_bytes());
+        h.put(format!("{:?}", p.color).as_bytes());
         for id in bm_render::dependencies(p, comp) {
             let Some(it) = p.items.iter().find(|i| i.id == id) else { continue };
             h.put(&self.item_key(it).to_le_bytes());

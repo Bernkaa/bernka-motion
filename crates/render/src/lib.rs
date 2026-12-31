@@ -5,6 +5,8 @@ pub mod blend;
 pub mod buf;
 mod fx8;
 mod fx9;
+pub mod view;
+pub mod lut;
 pub use fx3::twitches;
 pub mod formula;
 pub mod fx;
@@ -33,7 +35,7 @@ pub mod vfx;
 pub use buf::Buf;
 use bm_core::eval::{camera_view, layer_matrix, CameraView, Params};
 use bm_core::{Comp, Footage, FrameBlend, Group, ItemKind, Layer, LayerKind, MatteMode, Project, Value};
-use buf::{luma, mix, mul, over, Px};
+use buf::{luma, mix, mul, Px};
 use glam::{DMat3, DMat4, DVec3, DVec4};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -403,10 +405,10 @@ impl<'r> Renderer<'r> {
     /// Frame RGBA8 siap tampil (`premul`) atau siap tulis ke berkas. GPU lebih dulu, CPU sebagai cadangan.
     pub fn frame_rgba8(&self, cid: u64, t: f64, scale: f32, bg: bool, premul: bool) -> (usize, usize, Vec<u8>) {
         #[cfg(feature = "gpu")]
-        if let Some(r) = self.gpu.and_then(|g| self.gpu_frame(g, cid, t, scale, bg, premul)) {
+        if let Some(r) = self.gpu.filter(|_| self.proj.color.plain()).and_then(|g| self.gpu_frame(g, cid, t, scale, bg, premul)) {
             return r;
         }
-        let b = self.frame(cid, t, scale, bg);
+        let b = self.shown(cid, t, scale, bg);
         let v = if premul {
             let mut o = vec![0u8; b.px.len() * 4];
             o.par_chunks_exact_mut(4).zip(b.px.par_iter()).for_each(|(o, p)| (0..4).for_each(|k| o[k] = (p[k].clamp(0., 1.) * 255. + 0.5) as u8));
@@ -416,15 +418,31 @@ impl<'r> Renderer<'r> {
         };
         (b.w, b.h, v)
     }
+    /// Frame titik mengambang tanpa view transform, memakai GPU bila bisa.
+    pub fn frame_f32(&self, cid: u64, t: f64, scale: f32, bg: bool) -> Buf {
+        #[cfg(feature = "gpu")]
+        if let Some(b) = self.gpu.filter(|_| !self.proj.color.linear && !self.proj.color.hdr).and_then(|g| self.gpu_float(g, cid, t, scale)) {
+            return self.backed(cid, b, bg);
+        }
+        self.frame(cid, t, scale, bg)
+    }
+    /// Seperti `frame_f32`, sudah melewati view transform proyek.
+    pub fn shown(&self, cid: u64, t: f64, scale: f32, bg: bool) -> Buf {
+        let mut b = self.frame_f32(cid, t, scale, bg);
+        view::apply(&self.proj.color, &mut b);
+        b
+    }
+    fn backed(&self, cid: u64, mut b: Buf, bg: bool) -> Buf {
+        if let (true, Some(c)) = (bg, self.proj.comp(cid)) {
+            let k = [c.bg[0] as f32, c.bg[1] as f32, c.bg[2] as f32, 1.];
+            b.map(|_, _, p| view::lay(&self.proj.color, bm_core::Blend::Normal, k, p, 0.));
+        }
+        b
+    }
     /// Frame komposisi pada resolusi `scale`; latar transparan bila `bg` salah.
     pub fn frame(&self, cid: u64, t: f64, scale: f32, bg: bool) -> Buf {
         let Some(c) = self.proj.comp(cid) else { return Buf::new(1, 1, 1.) };
-        let mut b = self.comp(c, t, scale, 0);
-        if bg {
-            let k = [c.bg[0] as f32, c.bg[1] as f32, c.bg[2] as f32, 1.];
-            b.map(|_, _, p| over(p, k));
-        }
-        b
+        self.backed(cid, self.comp(c, t, scale, 0), bg)
     }
     pub fn params<'a>(&self, c: &'a Comp, l: &'a Layer, g: &'a Group, t: f64) -> Params<'a>
     where
@@ -504,6 +522,7 @@ impl<'r> Renderer<'r> {
             return self.adjust(canvas, c, l, t, sc, depth, op);
         }
         use bm_core::Blend::*;
+        let col = &self.proj.color;
         let full = matches!(l.blend, StencilAlpha | StencilLuma);
         let Some(plan) = self.plan(c, l, t, s, sc, (canvas.w, canvas.h), |k| self.layer_content(c, l, t, k, depth, None)) else { return };
         if l.matte.is_none() && !full && plan.steps.len() == 1 {
@@ -514,7 +533,7 @@ impl<'r> Renderer<'r> {
                 row(y, &mut |x, q: Px| {
                     let d = &mut r[px + x];
                     let q = mul(q, op);
-                    *d = if m == Normal { over(q, *d) } else { blend::blend(m, *d, q, if m == Dissolve { bm_core::noise::rnd(seed, (y * 65_537 + x) as u64) as f32 } else { 0. }) };
+                    *d = view::lay(col, m, *d, q, if m == Dissolve { bm_core::noise::rnd(seed, (y * 65_537 + x) as u64) as f32 } else { 0. });
                 });
                 debug_assert!(pw <= r.len());
             });
@@ -537,7 +556,7 @@ impl<'r> Renderer<'r> {
             for (x, (d, q)) in row[ox..ox + iw].iter_mut().zip(src).enumerate() {
                 if q[3] > 0. || q[0] > 0. {
                     let r = if m == Dissolve { bm_core::noise::rnd(seed, (y * 65_537 + x) as u64) as f32 } else { 0. };
-                    *d = blend::blend(m, *d, mul(*q, op), r);
+                    *d = view::lay(col, m, *d, mul(*q, op), r);
                 }
             }
         });
@@ -575,7 +594,7 @@ impl<'r> Renderer<'r> {
                 return d;
             }
             let q = fx.get(x as i32 - fx.ox, y as i32 - fx.oy);
-            mix(d, if bm == bm_core::Blend::Normal { q } else { blend::blend(bm, d, q, 0.) }, k)
+            mix(d, if bm == bm_core::Blend::Normal { q } else { view::lay(&self.proj.color, bm, d, q, 0.) }, k)
         });
     }
 

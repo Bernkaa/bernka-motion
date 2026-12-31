@@ -30,6 +30,8 @@ cmds! {
     ImportSeq, "File>Import", "Image Sequence...", k(CS, Key::I);
     Subtitle, "File>Import", "Subtitles as Captions...", k(CA, Key::I);
     Relink, "File>Dependencies", "Find Missing Footage...", None;
+    Versions, "File", "Previous Versions...", None;
+    ColorSet, "File", "Project Settings (Color)...", None;
     SaveTemplate, "File>Templates", "Save Composition as Template...", None;
     AddTemplate, "File>Templates", "Import Template or Preset...", None;
     Quit, "File", "Exit", k(C, Key::Q);
@@ -93,6 +95,7 @@ cmds! {
     Precompose, "Layer", "Pre-compose...", k(CS, Key::C);
     ManageFx, "Effect", "Manage Plugins...", None;
     MakeFx, "Effect", "Create Plugin from Layer...", None;
+    ExportLut, "Effect", "Export Look as LUT...", None;
     Presets, "Animation", "Browse Presets...", None;
     SavePreset, "Animation", "Save Animation Preset...", None;
     KeyPos, "Animation>Add Keyframe", "Position", k(A, Key::P);
@@ -243,7 +246,9 @@ impl App {
         match c {
             Undo => self.hist.undo_label().is_some(),
             Redo => self.hist.redo_label().is_some(),
-            New | Open | Save | SaveAs | AddTemplate | ManageFx | Import | ImportSeq | NewFolder | Relink | Prefs | Quit | Palette | NewComp | Keys | Guide | LogDir | About | WhatsNew | CheckUpdate | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
+            New | Open | Save | SaveAs | AddTemplate | ManageFx | Import | ImportSeq | NewFolder | Relink | Prefs | ColorSet | Quit | Palette | NewComp | Keys | Guide | LogDir | About | WhatsNew | CheckUpdate | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
+            Versions => self.path.is_some(),
+            ExportLut => self.sel.len() == 1,
             Cut | Copy => !self.sel.is_empty(),
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
             Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
@@ -423,6 +428,22 @@ impl App {
                 match std::fs::write(&f, s) { Ok(()) => self.say("Contoh CSV disimpan. Isi satu baris untuk tiap versi video."), Err(e) => self.err(format!("CSV tidak bisa disimpan: {e}")) }
             },
             Prefs => self.dialog = Some(Dialog::Prefs),
+            ColorSet => self.dialog = Some(Dialog::Color),
+            Versions => self.dialog = Some(Dialog::Versions),
+            ExportLut => if let (Some(id), Some(l)) = (self.comp, self.sel.first().copied()) {
+                let r = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).look_lut(id, l, t, 33);
+                let name = self.layer(l).map_or(String::new(), |l| l.name.clone());
+                match r {
+                    Some(k) if self.layer(l).is_some_and(|l| l.effects().any(|e| e.enabled)) => if let Some(f) = rfd::FileDialog::new().set_file_name(format!("{name}.cube")).add_filter("LUT", &["cube"]).save_file() {
+                        match std::fs::write(&f, k.text(&name)) {
+                            Ok(()) if k.skipped.is_empty() => self.say("LUT disimpan"),
+                            Ok(()) => self.say(format!("LUT disimpan. Tidak ikut karena bukan perubahan warna murni: {}", k.skipped.join(", "))),
+                            Err(e) => self.err(format!("LUT tidak bisa disimpan: {e}")),
+                        }
+                    },
+                    _ => self.err("Layer ini belum punya efek warna"),
+                }
+            },
             Undo | Redo => {
                 let r = if c == Undo { self.hist.undo(&self.proj) } else { self.hist.redo(&self.proj) };
                 if let Some((_, p)) = r { self.set_proj(p) }
@@ -467,7 +488,7 @@ impl App {
             Marker => self.edit_layers("Add Marker", false, &ids, |l| { let t = l.local(t); l.markers.push(bm_core::Marker { t, text: String::new() }) }),
             Queue => self.queue(),
             SaveFrame => if let (Some(id), Some(f)) = (self.comp, rfd::FileDialog::new().set_file_name("frame.png").add_filter("PNG", &["png"]).save_file()) {
-                let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).frame(id, t, 1., false);
+                let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).shown(id, t, 1., false);
                 match image::save_buffer(&f, &b.to_rgba8(), b.w as u32, b.h as u32, image::ColorType::Rgba8) { Ok(()) => self.say("Frame disimpan"), Err(e) => self.err(format!("Frame tidak bisa disimpan: {e}")) }
             },
             New3dText => {
