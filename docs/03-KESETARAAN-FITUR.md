@@ -1,6 +1,6 @@
 # Kesetaraan dengan After Effects
 
-Status per 1.3. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 1.4. Perbandingan satu per satu ada di [11-AUDIT-AFTER-EFFECTS.md](11-AUDIT-AFTER-EFFECTS.md). **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
@@ -17,20 +17,20 @@ Status per 1.3. **Ada** berarti berfungsi, bukan berarti identik.
 | Model 3D | Sebagian | glTF, GLB, OBJ, dan STL; bagian model bisa digerakkan sendiri; animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek 2D langsung pada model |
 | Motion blur, time remap, stretch, mundur | Ada | Termasuk Frame Mix dan Pixel Motion |
 | Ekspresi | Ada | JavaScript modern tanpa `class`, `Date`, dan lookaround pada regex; fungsi After Effects yang umum, gaya teks untuk seluruh teks, path, dan per huruf. Tanpa gaya untuk sebagian huruf dan berkas data JSON/CSV sebagai footage |
-| Efek | Sebagian | 226 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
+| Efek | Sebagian | 321 efek dan 8 kontrol, ditambah plugin OpenFX; dari 285 efek bawaan After Effects, 49 belum ada padanannya |
 | Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
 | Pelacakan bidang (planar) dan stabilisasi | Sebagian | Satu bidang per proses; tanpa Mesh Warp, dan koreksi lensa |
 | Pelacak kamera 3D | Sebagian | Fokus otomatis atau manual, kamera tripod; tanpa zoom berubah, distorsi lensa kuat, dan bidang tanah |
 | Audio: level, pan, EQ, delay, reverb, spektrum, waveform, audio ke keyframe | Ada | |
-| RAM preview | Ada | Dengan cache disk; frame yang terlambat dilewati supaya waktunya tepat. Video dibaca dengan CPU, tanpa dekode perangkat keras |
+| RAM preview | Ada | Dengan cache disk, disiapkan saat aplikasi diam, dan bertahan saat hal yang tidak tampak diubah; frame yang terlambat dilewati supaya waktunya tepat. Video dibaca dengan CPU, tanpa dekode perangkat keras |
 | Panel Footage | Ada | Putar, Set In/Out, tambahkan ke komposisi; tanpa Overlay Edit dan Ripple Insert |
 | Marker komposisi dan layer | Ada | Durasi, warna, komentar, bernomor; tanpa Chapter dan Web Link |
 | Penggaris, garis bantu, grid | Ada | Perekatan hanya saat menggeser layer 2D tanpa induk; ukuran grid tetap |
 | Interpret Footage | Sebagian | Frame rate dan ulangan; tanpa pilihan alpha, field, dan pulldown |
 | Layer Styles | Sebagian | Delapan gaya sebagai efek biasa; tanpa Satin |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
-| Akselerasi GPU | Sebagian | 122 dari 226 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
+| Akselerasi GPU | Sebagian | 122 dari 321 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
 | Seleksi objek (Roto Brush) | Sebagian | Select Subject memilih objek utama dengan model AI yang berjalan di komputer sendiri; lalu coretan, penerusan dua arah, koreksi, tepi halus. Model cepat sering masih perlu coretan; model teliti (unduhan terpisah) jauh lebih rapi tetapi beberapa detik per frame. Object Box memilih benda lain satu per satu; benda yang rumit atau kabur sering masih perlu coretan |
 | Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
 | Content-Aware Fill | Sebagian | Lubang mask diisi dari frame lain, lalu tekstur sekitar; tanpa frame acuan buatan sendiri; paling baik bila latarnya diam atau bidang datar. Belum diuji pada rekaman nyata yang panjang |

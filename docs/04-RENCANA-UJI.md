@@ -48,6 +48,16 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
 
+## Pratinjau, beat, dan efek 1.4
+| Yang diuji | Hasil |
+|---|---|
+| Delapan marker diketuk saat lagu 120 BPM diputar | semua tertaruh; 300 dari 300 frame tetap siap, 30 dari 30 gambar per detik |
+| Perubahan yang tampak dan yang tidak tampak | hanya yang tampak membuang cache; ekspresi yang membaca marker dihitung sebagai tampak |
+| Tujuh transisi baru pada 0%, 50%, dan 100% | utuh, sebagian, dan kosong |
+| Gate, Compressor, High-Low Pass, Tone | level keluaran sesuai perhitungan |
+| Efek gambar baru pada foto nyata | diperiksa dengan mata satu per satu |
+| Semua efek dengan nilai ekstrem | tidak ada yang berhenti |
+
 ## Pratinjau, marker, dan menu 1.3
 Mesin uji: dua inti, tanpa kartu grafis.
 

@@ -15,6 +15,10 @@
 - Angka di bawah viewer, misalnya `28 / 30 fps`, menunjukkan gambar yang sempat tampil. Bila rendah, pilih **1/2** atau **1/4** di sebelah zoom. Hasil render tidak terpengaruh.
 - **Composition > Preview > Play Every Frame** menampilkan semua frame walau lebih lambat.
 
+- **Ctrl+3** membuka panel Preview. Nyalakan **Cache Before Playback** bila ingin pemutaran mulus sejak frame pertama.
+- Frame juga disiapkan sendiri saat Anda berhenti sejenak; garis hijau di penggaris menunjukkan yang sudah siap.
+- **Shift+F5** mengambil snapshot, tahan **F5** untuk membandingkan.
+
 ## Marker
 - **\*** di papan angka atau **Ctrl+8** menambah marker pada waktu sekarang: di layer yang dipilih, atau di komposisi bila tidak ada yang dipilih.
 - **Shift+angka** menaruh marker bernomor, angkanya saja melompat ke sana.
@@ -137,7 +141,7 @@ Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk me
 - **Twitch: Convert to Keyframes** di Effect Controls mengubah hentakan otomatis menjadi keyframe pada **Twitch Now**. Geser, hapus, atau ubah nilainya di timeline.
 - **Partikel dari model 3D**: Emitter Type **3D Model Surface**, lalu pilih layer 3D-nya. **Emitter Behavior: Explode** melepas semua partikel sekaligus. **Turbulence Type: Fluid Swirl** membuat aliran seperti asap, dan **Self Shadow** memberi kedalaman.
 - **Vektor gerak dari luar**: pilih layernya di **Motion Vector Layer** pada Motion Retime, lalu isi **Vector Displacement** dengan jarak terjauh dalam piksel. Merah berarti ke kanan, abu-abu berarti diam.
-- **Twitch** dengan Trigger **Composition Markers** menghentak tepat di marker, misalnya setelah **Ctrl+Alt+B**.
+- **Twitch** dengan Trigger **Composition Markers** menghentak tepat di marker, misalnya setelah **Ctrl+Shift+B**.
 
 ## Warna dan 32-bit
 **File > Project Settings (Color)**. **Blend Colors in Linear Light** menggabungkan layer seperti cahaya sungguhan: glow, blur, dan opasitas tampak lebih alami. **Keep Values Above White** mempertahankan cahaya yang lebih terang dari putih, lalu **View Transform** (ACES Filmic atau Soft Highlights) menggulungnya supaya tidak terpotong. Mengaktifkannya pada proyek lama mengubah tampilannya.
@@ -187,7 +191,8 @@ Turunkan Resolution di bawah viewer, matikan motion blur komposisi selagi menyun
 **Ctrl+Alt+I**, atau seret berkas `.srt`, `.vtt`, `.ass` ke jendela. Waktu per kata diperkirakan dari panjang kata, karena subtitle hanya menyimpan waktu per baris. Geser keyframe Start dan End pada animator bila perlu lebih tepat.
 
 ## Mengikuti musik
-1. Masukkan lagu, lalu **Ctrl+Alt+B**. Beat menjadi marker.
+1. Masukkan lagu. Gelombang suaranya tampil di bar layer; tekan **L** dua kali untuk melihatnya lebih besar.
+2. Cara otomatis: **Ctrl+Shift+B** menandai semua beat. Cara manual: **Spasi** untuk memutar, lalu ketuk **\*** atau **Ctrl+8** mengikuti irama.
 2. Pasang preset **Beat: Pulse, Shake, Flash, Quarter Turn, Zoom Step** pada layer apa pun.
 3. Untuk montase, pilih beberapa klip sesuai urutan, lalu **Animation > Beat > Sequence Layers to Beat**.
 

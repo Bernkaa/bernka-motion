@@ -1,5 +1,31 @@
 # Catatan perubahan
 
+## 1.4.0 (1 Januari 2027)
+Fokus: pratinjau dan alur beat yang bekerja seperti di After Effects, dan efek bawaan yang selama ini belum ada.
+
+**Pratinjau**
+- **Tidak hilang lagi saat mengedit**: menaruh marker, mengganti nama, label, atau work area tidak membuang frame yang sudah siap. Undo juga memakai lagi frame lama
+- **Cache Frames When Idle**: frame dan suara disiapkan sendiri saat Anda berhenti sejenak
+- **Panel Preview** (Ctrl+3): rentang putar, titik mulai, Skip, resolusi, Cache Before Playback, dan pengukur suara
+- Suara langsung terdengar pada komposisi panjang; **Audio Only** dengan Ctrl+Alt+Spasi; Ctrl+seret playhead untuk mendengar sambil menggeser
+- **Snapshot**: Shift+F5 sampai F8 mengambil, tahan F5 sampai F8 untuk membandingkan
+- Tombol **`** memperbesar viewer, Alt+1 sampai 4 menampilkan satu kanal
+
+**Beat dan marker**
+- **Gelombang suara** tampil di bar layer, dan besar dengan **LL**
+- Ketuk `*` atau Ctrl+8 mengikuti lagu yang sedang diputar; pratinjaunya tetap mulus
+- Ctrl+klik menghapus marker, ujung durasinya bisa ditarik, dan marker komposisi bersarang ikut menjadi marker layer
+
+**Efek**
+- 97 entri baru: 85 efek gambar, 10 efek suara, serta Dropdown Menu dan 3D Point Control. Antara lain Warp, Bezier Warp, Spherize, Calculations, Set Channels, Minimax, Levels (Individual Controls), Auto Levels, Change Color, Leave Color, Equalize, Light Sweep, Radio Waves, Scribble, Write-on, Fractal, Numbers, Timecode, Matte Choker, Linear Color Key, Compressor, dan Gate
+- Kategori baru **Text** dan **Utility**
+
+**Pintasan** dicocokkan dengan After Effects, antara lain Enter untuk mengganti nama, Ctrl+Alt+V menempel di waktu sekarang, Alt+Home, Shift+Home, serta tekan dua kali TT, MM, RR, AA, LL, dan SS. Yang berubah: Mark Music Beats kini **Ctrl+Shift+B**, karena Ctrl+Alt+B mengatur work area ke layer terpilih.
+
+**Perbaikan**: komposisi baru dari lagu atau video kini memakai seluruh durasinya sebagai work area.
+
+Perbandingan lengkap, termasuk yang belum ada, di [docs/11](docs/11-AUDIT-AFTER-EFFECTS.md).
+
 ## 1.3.0 (1 Januari 2027)
 Fokus: pratinjau video yang benar-benar berjalan, marker di penggaris waktu, dan menu yang lengkap.
 

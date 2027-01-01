@@ -95,7 +95,7 @@ cmds! {
     Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", None;
     BatchCsv, "Composition>Batch Render", "Render Versions from CSV...", None;
     SampleCsv, "Composition>Batch Render", "Save Sample CSV...", None;
-    NewText, "Layer>New", "Text", k(CS, Key::T);
+    NewText, "Layer>New", "Text", k(CAS, Key::T);
     NewSolid, "Layer>New", "Solid", k(C, Key::Y);
     NewLight, "Layer>New", "Light", k(CAS, Key::L);
     NewCamera, "Layer>New", "Camera", k(CAS, Key::C);
@@ -325,7 +325,7 @@ pub const MENUS: &[&str] = &["File", "Edit", "Composition", "Layer", "Effect", "
 pub const ALIAS: &[(Cmd, Sc)] = &[
     (Cmd::Deselect, Sc::new(N, Key::F2)), (Cmd::NextFrame, Sc::new(C, Key::ArrowRight)), (Cmd::PrevFrame, Sc::new(C, Key::ArrowLeft)), (Cmd::Fwd10, Sc::new(CS, Key::ArrowRight)), (Cmd::Back10, Sc::new(CS, Key::ArrowLeft)),
     (Cmd::Home, Sc::new(CA, Key::ArrowLeft)), (Cmd::End, Sc::new(CA, Key::ArrowRight)), (Cmd::Up, Sc::new(CA, Key::ArrowUp)), (Cmd::Down, Sc::new(CA, Key::ArrowDown)), (Cmd::Front, Sc::new(CAS, Key::ArrowUp)), (Cmd::Back, Sc::new(CAS, Key::ArrowDown)),
-    (Cmd::NewText, Sc::new(CAS, Key::T)), (Cmd::Queue, Sc::new(CS, Key::Slash)), (Cmd::Prefs, Sc::new(CA, Key::Semicolon)), (Cmd::KeyPos, Sc::new(AS, Key::P)), (Cmd::KeyScale, Sc::new(AS, Key::S)), (Cmd::KeyRot, Sc::new(AS, Key::R)), (Cmd::KeyOpacity, Sc::new(AS, Key::T)),
+    (Cmd::Queue, Sc::new(CS, Key::Slash)), (Cmd::Prefs, Sc::new(CA, Key::Semicolon)), (Cmd::KeyPos, Sc::new(AS, Key::P)), (Cmd::KeyScale, Sc::new(AS, Key::S)), (Cmd::KeyRot, Sc::new(AS, Key::R)), (Cmd::KeyOpacity, Sc::new(AS, Key::T)),
     (Cmd::WinFx, Sc::new(CS, Key::T)), (Cmd::WinProject, Sc::new(C, Key::Num0)), (Cmd::WinQueue, Sc::new(CA, Key::Num0)), (Cmd::Play, Sc::new(S, Key::Space)),
 ];
 const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::TrimComp, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
