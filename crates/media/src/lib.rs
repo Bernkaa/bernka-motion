@@ -147,11 +147,13 @@ pub struct MediaStore {
     psd: Mutex<Option<(String, Arc<psd::Psd>)>>,
     /// Kesalahan pertama per berkas, untuk ditampilkan di GUI.
     pub errors: Mutex<HashMap<String, String>>,
+    /// Kanal tambahan beberapa OpenEXR terakhir.
+    aux: Mutex<Vec<(String, Option<Arc<bm_render::Aux>>)>>,
     pub limit: usize,
 }
 impl Default for MediaStore {
     fn default() -> Self {
-        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), models: Mutex::default(), errors: Mutex::default(), limit: 640 << 20 }
+        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), models: Mutex::default(), errors: Mutex::default(), aux: Mutex::default(), limit: 640 << 20 }
     }
 }
 impl MediaStore {
@@ -161,6 +163,7 @@ impl MediaStore {
         self.readers.lock().unwrap().clear();
         *self.psd.lock().unwrap() = None;
         self.models.lock().unwrap().clear();
+        self.aux.lock().unwrap().clear();
         self.errors.lock().unwrap().clear();
     }
     fn get(&self, k: &(String, i64)) -> Option<Arc<Buf>> {
@@ -201,7 +204,47 @@ impl MediaStore {
         self.errors.lock().unwrap().entry(path.into()).or_insert(e);
     }
 }
+/// Semua kanal OpenEXR beserta metadata teksnya.
+pub fn load_aux(p: &str) -> Result<bm_render::Aux, String> {
+    use exr::prelude::*;
+    let i = read_all_flat_layers_from_file(p).map_err(|e| e.to_string())?;
+    let win = i.attributes.display_window;
+    let (w, h) = (win.size.0, win.size.1);
+    if w == 0 || h == 0 || w * h > 1 << 28 { return Err("ukuran gambar tidak wajar".into()) }
+    let (mut ch, mut meta) = (vec![], vec![]);
+    let mut put = |a: &std::collections::HashMap<Text, attribute::AttributeValue>| for (k, v) in a { if let attribute::AttributeValue::Text(t) = v { let q = (k.to_string(), t.to_string()); if !meta.contains(&q) { meta.push(q) } } };
+    put(&i.attributes.other);
+    for l in &i.layer_data {
+        put(&l.attributes.other);
+        let pre = l.attributes.layer_name.as_ref().map(|n| n.to_string()).unwrap_or_default();
+        let (dx, dy) = (l.attributes.layer_position.0 - win.position.0, l.attributes.layer_position.1 - win.position.1);
+        for c in &l.channel_data.list {
+            // Hanya kanal beresolusi penuh.
+            if c.sampling != Vec2(1, 1) { continue }
+            let n = c.name.to_string();
+            let name = if pre.is_empty() || n.starts_with(&pre) { n } else { format!("{pre}.{n}") };
+            let mut d = vec![0f32; w * h];
+            for (k, v) in c.sample_data.values_as_f32().enumerate() {
+                let (x, y) = ((k % l.size.0) as i32 + dx, (k / l.size.0) as i32 + dy);
+                if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h { d[y as usize * w + x as usize] = v }
+            }
+            ch.push((name, d));
+        }
+    }
+    Ok(bm_render::Aux { w, h, ch, meta })
+}
 impl Media for MediaStore {
+    fn aux(&self, f: &Footage, t: f64) -> Option<Arc<bm_render::Aux>> {
+        let p = match &f.kind { FootageKind::Image => f.path.clone(), FootageKind::Sequence { files } => files.get(((t * f.fps + 1e-3).floor().max(0.) as usize) % files.len().max(1))?.clone(), _ => return None };
+        if ext(Path::new(&p)) != "exr" { return None }
+        let mut g = self.aux.lock().unwrap();
+        if let Some(a) = g.iter().find(|a| a.0 == p) { return a.1.clone() }
+        // Berkas rusak tidak boleh menghentikan aplikasi.
+        let a = std::panic::catch_unwind(|| load_aux(&p)).ok().and_then(Result::ok).map(Arc::new);
+        if g.len() > 3 { g.remove(0); }
+        g.push((p, a.clone()));
+        a
+    }
     fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>> {
         self.frame_small(f, t, 1.)
     }

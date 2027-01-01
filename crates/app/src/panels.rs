@@ -239,7 +239,7 @@ impl App {
         self.prop_list(ui, p, c, l, g);
         if g.kind == "opt.mask" && g.prop("mask").is_some_and(|m| m.value.num() > l.masks().count() as f64) { ui.label(RichText::new("Mask itu belum ada di layer ini. Gambar mask dulu dengan Pen atau Rectangle Tool.").small().color(ROSE)); }
         ui.add_space(4.);
-        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("paint.") || x.kind.starts_with("part.") || x.kind.starts_with("opt.")) {
+        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("paint.") || x.kind.starts_with("liq.") || x.kind.starts_with("part.") || x.kind.starts_with("opt.")) {
             ui.horizontal(|ui| { ui.add_space(12.); ui.vertical(|ui| self.group_box(ui, p, c, l, x)) });
         }
     }

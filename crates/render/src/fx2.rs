@@ -811,6 +811,8 @@ pub fn audio<'a>(v: &mut [[f32; 2]], rate: u32, at: impl Fn(usize) -> Params<'a>
                 }
             }
         }
+        // Arahnya dibalik saat suara dibaca; di sini hanya tukar kanal.
+        "fx.a_back" => if at(0).b("swap") { v.iter_mut().for_each(|s| s.swap(0, 1)) },
         "fx.a_mixer" | "fx.a_dist" | "fx.a_tone" => for (k, ch) in v.chunks_mut(64).enumerate() {
             let p = at(k * 64);
             match kind.as_str() {

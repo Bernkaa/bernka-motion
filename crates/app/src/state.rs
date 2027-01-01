@@ -28,6 +28,7 @@ pub enum Tool {
     Brush,
     Clone,
     Eraser,
+    Liquify,
     /// Menggambar Region of Interest.
     Roi,
     Puppet,

@@ -54,6 +54,7 @@ impl App {
             Tool::Brush => "Seret untuk mencoret. Ctrl + seret mengubah ukuran kuas. Ctrl+B berganti Clone Stamp dan Eraser.",
             Tool::Clone => "Alt + klik memasang sumber, lalu coret di tempat tujuan. Ctrl + seret mengubah ukuran kuas.",
             Tool::Eraser => "Seret untuk menghapus bagian layer. Coretan tetap bisa diubah atau dihapus di Effect Controls.",
+            Tool::Liquify => "Seret untuk mendorong gambar. Pilih alatnya di bilah atas. Ctrl + seret mengubah ukuran kuas.",
             Tool::Roi => "Seret kotak di viewer untuk membatasi daerah yang ditampilkan.",
             Tool::Puppet => "Klik menaruh pin, seret pin menggerakkan gambar. Ctrl + seret merekam gerak sambil waktu berjalan.",
             Tool::Points => "Klik titik di sebuah permukaan, atau seret kotak. Lalu pilih yang ingin ditaruh di sana.",

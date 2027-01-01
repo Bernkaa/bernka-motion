@@ -7,6 +7,10 @@ mod fx8;
 pub use fx8::ocio_proc;
 mod fx9;
 mod fx10;
+mod fx11;
+pub use fx11::crypto_hash;
+/// Efek yang ditambahkan di 1.5.
+pub fn is_new(k: &str) -> bool { fx9::NEW.contains(&k) || k.starts_with("fx.ch_") || k.starts_with("fx.vr_") }
 mod paint;
 mod fill;
 pub mod view;
@@ -63,6 +67,17 @@ pub trait Media: Sync {
     fn model(&self, _: &Footage) -> Option<Arc<mesh::Model>> {
         None
     }
+    /// Kanal tambahan berkas OpenEXR: kedalaman, ID objek, Cryptomatte.
+    fn aux(&self, _: &Footage, _: f64) -> Option<Arc<Aux>> {
+        None
+    }
+}
+/// Semua kanal sebuah gambar apa adanya, beserta metadatanya.
+pub struct Aux {
+    pub w: usize,
+    pub h: usize,
+    pub ch: Vec<(String, Vec<f32>)>,
+    pub meta: Vec<(String, String)>,
 }
 /// Tanpa media sama sekali; dipakai test dan sebagai cadangan.
 pub struct NoMedia;
@@ -1067,7 +1082,9 @@ impl<'r> Renderer<'r> {
         if a >= z {
             return out;
         }
-        let at = |k: usize| self.source_time(c, l, t0 + k as f64 / r);
+        // Backwards: suara dibaca dari ujung layer ke awalnya.
+        let back = l.fx_on && l.effects().any(|g| g.enabled && g.kind == "fx.a_back");
+        let at = |k: usize| { let t = t0 + k as f64 / r; self.source_time(c, l, if back { l.tin + l.tout - t } else { t }) };
         // Waktu sumber dianggap linear dalam blok kecil supaya time remap tetap akurat.
         const B: usize = 512;
         match self.proj.item(i).map(|x| &x.kind) {
@@ -1092,7 +1109,8 @@ impl<'r> Renderer<'r> {
                 }
             }
             Some(ItemKind::Comp(x)) if !l.remap && (l.stretch - 100.).abs() < 1e-6 => {
-                let v = self.comp_audio(x, at(a), z - a, rate, depth + 1);
+                let mut v = self.comp_audio(x, if back { at(z - 1) } else { at(a) }, z - a, rate, depth + 1);
+                if back { v.reverse() }
                 out[a..z].copy_from_slice(&v);
             }
             _ => return out,

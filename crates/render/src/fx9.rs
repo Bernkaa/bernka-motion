@@ -12,6 +12,7 @@ use std::f32::consts::{PI, TAU};
 pub(crate) fn time_dependent(k: &str) -> bool {
     matches!(k, "fx.symbols" | "fx.holo" | "fx.hud" | "fx.lightwrap" | "fx.muzzle")
 }
+pub const NEW: &[&str] = &["fx.shakedeblur", "fx.vectorblur", "fx.psmap", "fx.bender", "fx.blobby", "fx.ripplepulse", "fx.pushsmear", "fx.upscale", "fx.liquify", "fx.reshape", "fx.smear", "fx.rollshutter", "fx.warpstab", "fx.glue", "fx.threads", "fx.vegas", "fx.innerkey", "fx.keyclean", "fx.matchgrain", "fx.carddance", "fx.bubbles", "fx.foam", "fx.mercury", "fx.hair", "fx.waveworld", "fx.smoothie", "fx.warpo"];
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let lt = cx.layer.local(cx.t);
     match p.group.kind.as_str() {
@@ -22,6 +23,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.clone" => clone(b, p),
         "fx.unmult" => unmult(b, p),
         "fx.muzzle" => muzzle(b, p, cx, lt),
+        k if NEW.contains(&k) || k.starts_with("fx.ch_") || k.starts_with("fx.vr_") => crate::fx11::apply(b, p, cx),
         _ => crate::fx10::apply(b, p, cx),
     }
 }

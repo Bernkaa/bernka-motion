@@ -201,7 +201,7 @@ impl App {
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return self.welcome(ui, area) };
         let cs = vec2(c.w as f32, c.h as f32);
         // Beri ruang untuk bilah alat supaya tidak menutupi gambar.
-        let stage = if matches!(self.tool, Tool::Roto | Tool::Puppet | Tool::Points | Tool::Brush | Tool::Clone | Tool::Eraser) { Rect::from_min_max(area.min + vec2(0., 36.), area.max) } else { area };
+        let stage = if matches!(self.tool, Tool::Roto | Tool::Puppet | Tool::Points | Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify) { Rect::from_min_max(area.min + vec2(0., 36.), area.max) } else { area };
         if self.view.fit {
             let k = ((stage.width() - 40.) / cs.x).min((stage.height() - 40.) / cs.y).max(0.02);
             self.view.zoom = k;
@@ -637,7 +637,7 @@ impl App {
             }
         }
         // Coretan terpilih bisa dibentuk ulang titik demi titik.
-        for g in l.effects().filter(|g| g.kind == "fx.paint").flat_map(|g| g.groups()).filter(|g| self.group == Some(g.uid) || g.prop("path").is_some_and(|p| self.prop == Some((l.id, p.uid)))) {
+        for g in l.effects().filter(|g| matches!(g.kind.as_str(), "fx.paint" | "fx.liquify")).flat_map(|g| g.groups()).filter(|g| self.group == Some(g.uid) || g.prop("path").is_some_and(|p| self.prop == Some((l.id, p.uid)))) {
             if let Some(p) = g.prop("path") { if let Value::Path(b) = p.at(lt) { let o = g.prop("position").map_or([0.; 2], |p| p.at(lt).v2()); v.push((p.uid, b, true, Box::new(move |q| [q[0] + o[0], q[1] + o[1]]))) } }
         }
         fn rec<'a>(g: &'a Group, off: [f64; 2], lt: f64, s: &App, l: &Layer, v: &mut Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)>) {
@@ -678,7 +678,7 @@ impl App {
         let press = ui.input(|i| i.pointer.press_origin());
         let now = r.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()));
         if r.hovered() {
-            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points | Tool::Roi | Tool::Feather => egui::CursorIcon::Crosshair, Tool::Roto | Tool::Brush | Tool::Clone | Tool::Eraser => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
+            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points | Tool::Roi | Tool::Feather => egui::CursorIcon::Crosshair, Tool::Roto | Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
             ui.ctx().set_cursor_icon(cur);
         }
         if self.tool == Tool::Roto {
@@ -759,7 +759,7 @@ impl App {
         let (t, q) = (self.time, from(m));
         if self.paint.sketch.is_some() { self.sketch_begin(); return Some(Drag::Sketch) }
         match self.tool {
-            Tool::Brush | Tool::Clone | Tool::Eraser => { self.paint_begin(m, q); return Some(Drag::Paint) }
+            Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify => { self.paint_begin(m, q); return Some(Drag::Paint) }
             Tool::Feather => return self.feather_begin(p, c, m, q, to).map(|(layer, mask, i)| Drag::Feather { layer, mask, i }),
             Tool::Roi => return Some(Drag::Roi { start: q }),
             Tool::Roto if self.fxui.object => return Some(Drag::Object { start: q, add: self.fxui.minus == self.alt }),
@@ -1167,7 +1167,7 @@ impl App {
                 self.right = RightTab::Props;
                 self.focus_text = true;
             }
-            Tool::Brush | Tool::Clone | Tool::Eraser => { self.paint_begin(m, q); self.paint_end() }
+            Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify => { self.paint_begin(m, q); self.paint_end() }
             Tool::Feather => { self.feather_begin(p, c, m, q, to); }
             Tool::Track => self.track(q),
             Tool::Roto if self.fxui.object => self.say("Seret kotak mengelilingi bendanya"),

@@ -744,6 +744,7 @@ impl App {
         match kind {
             "fx.roto" => self.run(Cmd::ToolRoto, ctx),
             "fx.puppet" => self.run(Cmd::ToolPuppet, ctx),
+            "fx.liquify" => self.start_paint(Tool::Liquify),
             "fx.paint" => self.start_paint(Tool::Brush),
             "fx.planar" => self.run(Cmd::TrackPlane, ctx),
             "fx.camtrack" => self.run(Cmd::TrackCamera, ctx),

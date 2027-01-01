@@ -62,3 +62,137 @@ fn feather_berbeda_di_tiap_sisi_mask() {
     assert!(a(100, 50) > 0.99 && a(152, 50) < 0.01, "kanan tajam");
     assert!((a(30, 50) - 0.5).abs() < 0.06 && a(8, 50) < 0.01 && a(45, 50) > 0.9, "{} {} {}", a(30, 50), a(8, 50), a(45, 50));
 }
+
+// ---------- Efek 1.5 ----------
+use bm_render::{Audio, Aux, Buf, Media};
+use std::sync::Arc;
+/// Pola bergerak 2 piksel per frame ke kanan, dengan guncangan naik turun.
+struct Clip;
+fn pat(x: f32, y: f32) -> [f32; 4] {
+    let n = |s: u32, k: f32| bm_core::noise::noise3(x / k, y / k, 0.3, s) * 0.5 + 0.5;
+    [n(1, 9.) * 0.8 + 0.1, n(2, 13.) * 0.7 + 0.1, n(3, 7.) * 0.8, 1.]
+}
+fn shake(i: i64) -> [f32; 2] { [i as f32 * 2., if i % 2 == 0 { 3. } else { -3. }] }
+impl Media for Clip {
+    fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>> {
+        let i = (t * f.fps + 1e-3).floor() as i64;
+        let d = shake(i);
+        let mut b = Buf::new(f.w as usize, f.h as usize, 1.);
+        b.map(|x, y, _| pat(x as f32 - d[0], y as f32 - d[1]));
+        Some(Arc::new(b))
+    }
+    fn audio(&self, _: &Footage) -> Option<Arc<Audio>> { Some(Arc::new(Audio { rate: 1000, data: (0..4000).map(|i| [i as f32 / 4000.; 2]).collect() })) }
+    fn aux(&self, f: &Footage, _: f64) -> Option<Arc<Aux>> {
+        let (w, h) = (f.w as usize, f.h as usize);
+        let g = |k: &dyn Fn(usize, usize) -> f32| (0..w * h).map(|i| k(i % w, i / w)).collect::<Vec<f32>>();
+        let id = |n: &str| f32::from_bits(bm_render::crypto_hash(n));
+        let (a, b) = (id("bola"), id("lantai"));
+        Some(Arc::new(Aux { w, h, ch: vec![("Z".into(), g(&|x, _| x as f32)), ("objectid".into(), g(&|x, _| if x < w / 2 { 1. } else { 2. })), ("CryptoObject00.R".into(), g(&|x, _| if x < w / 2 { a } else { b })), ("CryptoObject00.G".into(), g(&|_, _| 1.))], meta: vec![("cryptomatte/ab12/name".into(), "CryptoObject".into())] }))
+    }
+}
+fn clip(kind: FootageKind, f: impl Fn(&mut Layer), t: f64) -> Buf {
+    let (mut p, id) = clip_proj(kind, f);
+    p.color = Default::default();
+    let cc = Default::default();
+    Renderer::new(&p, &Clip, &cc).frame(id, t, 1., false)
+}
+fn clip_proj(kind: FootageKind, f: impl Fn(&mut Layer)) -> (Project, u64) {
+    let mut p = Project::default();
+    let (w, h) = (320, 180);
+    let foot = |p: &mut Project, n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: kind.clone(), w, h, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1 }), None);
+    let (a, b) = (foot(&mut p, "a"), foot(&mut p, "b"));
+    let mut c = Comp::new(w, h, 25., 4.);
+    let mut l = Layer::new("a", LayerKind::Item(a), 4., [w as f64, h as f64]);
+    l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
+    f(&mut l);
+    let mut k = Layer::new("b", LayerKind::Item(b), 4., [w as f64, h as f64]);
+    k.visible = false;
+    k.id = 777;
+    c.layers = vec![l, k];
+    let id = p.add("c", ItemKind::Comp(c), None);
+    (p, id)
+}
+fn put(l: &mut Layer, kind: &str, v: &[(&str, Value)]) {
+    let mut g = new_group(kind, [320., 180.]);
+    for (k, x) in v { g.prop_mut(k).unwrap_or_else(|| panic!("{kind}.{k}")).value = x.clone() }
+    l.root.child_mut("effects").unwrap().items.push(Node::Group(g));
+}
+fn diff(a: &Buf, b: &Buf) -> f32 {
+    if (a.w, a.h) != (b.w, b.h) { return 1. }
+    a.px.iter().zip(&b.px).map(|(a, b)| (0..4).map(|i| (a[i] - b[i]).abs()).sum::<f32>()).sum::<f32>() / a.px.len() as f32
+}
+#[test]
+fn semua_efek_baru_bekerja() {
+    let n = |v: f64| Value::Num(v);
+    let base = clip(FootageKind::Video, |_| {}, 1.);
+    let mask = |l: &mut Layer| for (x, y, r) in [(120., 90., 35.), (190., 90., 45.)] { l.root.child_mut("masks").unwrap().items.push(Node::Group(new_group("mask", [1.; 2]).with("mode", n(4.)).with("path", Value::Path(BPath::ellipse(x, y, r, r))))) };
+    let mut bad = vec![];
+    for s in registry::effects().filter(|e| e.kind.starts_with("fx.")) {
+        let k = s.kind;
+        let more: Vec<(&str, Value)> = match k {
+            "fx.reshape" => vec![("percent", n(100.))], "fx.smear" => vec![("bound", n(0.)), ("offset", Value::V2([40., 0.]))], "fx.ripplepulse" => vec![("pulse", n(0.))], "fx.psmap" => vec![("phase", n(60.))],
+            "fx.carddance" => vec![("pz_src", n(1.)), ("rx_src", n(2.))], "fx.warpo" | "fx.matchgrain" => vec![("layer", n(777.))], "fx.keyclean" => vec![("contrast", n(200.))], "fx.vr_rotate" | "fx.vr_convert" | "fx.vr_toflat" | "fx.vr_tosphere" => vec![("pan", n(40.)), ("tilt", n(20.))],
+            "fx.blobby" => vec![("cut", n(50.))], "fx.innerkey" => vec![("bg", n(2.)), ("fg", n(1.))], "fx.upscale" => vec![("scale", n(300.))], "fx.ch_crypto" => vec![], _ if bm_render::is_new(k) => vec![], _ => continue,
+        };
+        let b = clip(if k.starts_with("fx.ch_") { FootageKind::Image } else { FootageKind::Video }, |l| { mask(l); put(l, k, &more) }, 1.);
+        assert!(b.px.iter().flatten().all(|v| v.is_finite()), "{k} tidak berhingga");
+        // Yang wajar tidak mengubah gambar ini pada nilai bawaannya.
+        let idle = ["fx.liquify", "fx.ripplepulse", "fx.keyclean", "fx.matchgrain", "fx.shakedeblur"].contains(&k);
+        if !idle && diff(&base, &b) <= 0.002 { bad.push(k); continue }
+        assert!(idle || diff(&base, &b) > 0.002, "{k} tidak berpengaruh: {}", diff(&base, &b));
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+#[test]
+fn kanal_exr() {
+    let run = |k: &str, v: &[(&str, Value)]| clip(FootageKind::Image, |l| put(l, k, v), 0.);
+    let (n, a) = (|v: f64| Value::Num(v), |b: &Buf, x: usize| b.px[90 * b.w + x]);
+    let z = run("fx.ch_extract", &[("white", n(320.))]);
+    assert!((a(&z, 160)[0] - 0.5).abs() < 0.01);
+    let d = run("fx.ch_depth", &[("depth", n(100.))]);
+    assert!(a(&d, 50)[3] > 0.99 && a(&d, 150)[3] < 0.01);
+    let i = run("fx.ch_idmatte", &[("id", n(2.))]);
+    assert!(a(&i, 50)[3] < 0.01 && a(&i, 250)[3] > 0.99);
+    let c = run("fx.ch_crypto", &[("select", Value::Text("lantai".into())), ("output", n(2.))]);
+    assert!(a(&c, 50)[0] < 0.01 && a(&c, 250)[0] > 0.99);
+}
+#[test]
+fn stabilisasi_meredam_guncangan() {
+    // Guncangan 6 piksel antarframe harus tinggal sedikit setelah Warp Stabilizer.
+    let run = |on: bool| -> f32 {
+        let f = |t: f64| clip(FootageKind::Video, |l| if on { put(l, "fx.warpstab", &[("zoom", Value::Num(100.)), ("method", Value::Num(0.))]) }, t);
+        let (a, b) = (f(1.), f(1.04));
+        // Cari geseran tegak yang paling cocok di tengah gambar.
+        let cost = |d: i32| { let mut s = 0.; for y in 60..120i32 { for x in 100..220i32 { let (p, q) = (a.px[(y * a.w as i32 + x) as usize], b.get(x + 2, y + d)); s += (p[0] - q[0]).abs() + (p[1] - q[1]).abs() } } s };
+        (-10..=10).min_by(|a, b| cost(*a).total_cmp(&cost(*b))).unwrap() as f32
+    };
+    assert_eq!(run(false).abs(), 6.);
+    assert!(run(true).abs() <= 1., "{}", run(true));
+}
+#[test]
+fn bola_berputar_penuh_kembali() {
+    let n = |v: f64| Value::Num(v);
+    let base = clip(FootageKind::Image, |_| {}, 0.);
+    let half = clip(FootageKind::Image, |l| { put(l, "fx.vr_rotate", &[("pan", n(180.))]); }, 0.);
+    let full = clip(FootageKind::Image, |l| { put(l, "fx.vr_rotate", &[("pan", n(180.))]); put(l, "fx.vr_rotate", &[("pan", n(180.))]) }, 0.);
+    assert!(diff(&base, &half) > 0.1 && diff(&base, &full) < 0.02, "{} {}", diff(&base, &half), diff(&base, &full));
+}
+#[test]
+fn liquify_mendorong_dan_kabur_bila_nol() {
+    let st = |m: f64| { let mut g = new_group("fx.liquify", [320., 180.]); g.items.push(Node::Group(new_group("liq.stroke", [320., 180.]).with("mode", Value::Num(m)).with("path", line([100., 90.], [200., 90.])).with("pressure", Value::Num(100.)))); g };
+    let base = clip(FootageKind::Image, |_| {}, 0.);
+    for m in 0..6 { let b = clip(FootageKind::Image, |l| l.root.child_mut("effects").unwrap().items.push(Node::Group(st(m as f64))), 0.); assert!(diff(&base, &b) > 0.01, "{m}"); assert!((b.px[5 * b.w + 5][0] - base.px[5 * b.w + 5][0]).abs() < 1e-5) }
+}
+#[test]
+fn suara_mundur() {
+    let (p, id) = clip_proj(FootageKind::Video, |l| put(l, "fx.a_back", &[]));
+    let cc = Default::default();
+    let d = Renderer::new(&p, &Clip, &cc).audio(id, 0., 4000, 1000);
+    let d: Vec<f32> = d.iter().map(|s| s[0]).collect();
+    // Layer kedua ikut berbunyi maju, jadi jumlah keduanya mendekati tetap.
+    assert!((d[1000] - d[3000]).abs() < 0.01 && (d[1000] - 1.).abs() < 0.02, "{} {}", d[1000], d[3000]);
+}
+#[test]
+fn nama_efek_tidak_memakai_merek() {
+    for s in registry::effects() { assert!(!s.label.starts_with("CC ") && !s.label.contains("Mr. Mercury") && !s.label.contains("Keylight"), "{}", s.label) }
+}

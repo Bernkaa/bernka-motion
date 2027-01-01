@@ -659,6 +659,7 @@ version = "1.4.0"
 dependencies = [
  "bm-core",
  "bm-render",
+ "exr",
  "flate2",
  "glam",
  "gltf",

@@ -30,6 +30,9 @@ pub struct PaintUi {
     pub color: [f64; 4],
     /// 0 Constant, 1 Write On, 2 Single Frame, 3 Custom
     pub dur: usize,
+    /// Alat dan tekanan Liquify.
+    pub liq: usize,
+    pub press: f64,
     pub frames: u32,
     pub aligned: bool,
     pub lock: bool,
@@ -43,11 +46,12 @@ pub struct PaintUi {
 }
 impl Default for PaintUi {
     fn default() -> Self {
-        PaintUi { size: 30., hard: 80., opacity: 100., color: [1., 0.25, 0.2, 1.], dur: 0, frames: 10, aligned: true, lock: false, src: None, off: None, now: None, sketch: None, resize: None }
+        PaintUi { size: 30., hard: 80., opacity: 100., color: [1., 0.25, 0.2, 1.], dur: 0, liq: 0, press: 50., frames: 10, aligned: true, lock: false, src: None, off: None, now: None, sketch: None, resize: None }
     }
 }
+const LIQ: [&str; 7] = ["Warp", "Twirl Clockwise", "Twirl Counterclockwise", "Pucker", "Bloat", "Shift Pixels", "Reconstruction"];
 pub fn is_paint(t: Tool) -> bool {
-    matches!(t, Tool::Brush | Tool::Clone | Tool::Eraser)
+    matches!(t, Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify)
 }
 impl App {
     pub fn start_paint(&mut self, t: Tool) {
@@ -114,6 +118,13 @@ impl App {
         let (size, u) = (self.proj.layer_size(c, l), &self.paint);
         let q: Vec<[f64; 2]> = s.pts.iter().map(|p| p.0).collect();
         let path = if q.len() < 2 { BPath { pts: vec![BPt::corner(q[0][0], q[0][1])], closed: false } } else { assist::trace(&q, 0.6 / self.view.zoom.max(0.05) as f64) };
+        if self.tool == Tool::Liquify {
+            let (n, u) = (LIQ[u.liq], (u.liq, u.size, u.press));
+            let mut g = new_group("liq.stroke", size).with("path", Value::Path(path)).with("mode", Value::Num(u.0 as f64)).with("size", Value::Num(u.1)).with("pressure", Value::Num(u.2));
+            g.name = n.into();
+            let Some(fx) = self.ensure_fx(s.layer, "fx.liquify") else { return };
+            return self.edit_layers("Liquify", false, &[s.layer], |l| if let Some(f) = l.root.find_group_mut(fx) { f.items.push(Node::Group(g.clone())) });
+        }
         let mode = match self.tool { Tool::Eraser => 1, Tool::Clone => 2, _ => 0 };
         let mut g = new_group("paint.stroke", size).with("path", Value::Path(path)).with("mode", Value::Num(mode as f64)).with("size", Value::Num(u.size)).with("hard", Value::Num(u.hard)).with("opacity", Value::Num(u.opacity)).with("color", Value::Color(u.color));
         if let (Some((o, d)), 2) = (u.off, mode) {
@@ -148,7 +159,7 @@ impl App {
         let rad = m.and_then(|m| { let pl = pl.as_ref()?; let o = self.view.img.min; let q = pl.inv([((m.x - o.x) / z) as f64, ((m.y - o.y) / z) as f64])?; Some(to(pl.fwd([q[0] + u.size / 2., q[1]])?).distance(to(pl.fwd(q)?))) }).unwrap_or(u.size as f32 / 2. * z).max(1.5);
         if let (Some(s), Some(pl)) = (&u.now, &pl) {
             let v: Vec<Pos2> = s.pts.iter().filter_map(|q| pl.fwd(q.0)).map(to).collect();
-            let col = match self.tool { Tool::Brush => crate::widgets::to32(u.color), Tool::Eraser => ROSE.gamma_multiply(0.5), _ => MINT.gamma_multiply(0.45) }.gamma_multiply(u.opacity as f32 / 100.);
+            let col = match self.tool { Tool::Brush => crate::widgets::to32(u.color), Tool::Eraser => ROSE.gamma_multiply(0.5), Tool::Liquify => SKY.gamma_multiply(0.25), _ => MINT.gamma_multiply(0.45) }.gamma_multiply(u.opacity as f32 / 100.);
             if v.len() > 1 { pt.add(Shape::line(v, Stroke::new(rad * 2., col))); } else if let Some(o) = v.first() { pt.circle_filled(*o, rad, col); }
         }
         let cross = |o: Pos2| for (s, c) in [(3f32, Color32::from_black_alpha(160)), (1.5f32, MINT)] { pt.line_segment([o - vec2(8., 0.), o + vec2(8., 0.)], Stroke::new(s, c)); pt.line_segment([o - vec2(0., 8.), o + vec2(0., 8.)], Stroke::new(s, c)); };
@@ -167,6 +178,17 @@ impl App {
     pub fn paint_bar(&mut self, ctx: &egui::Context, area: Rect) {
         let t = self.tool;
         if !is_paint(t) { return }
+        if t == Tool::Liquify {
+            let u = &mut self.paint;
+            crate::vfx::bar(ctx, "fxliq", area, Align2::CENTER_TOP, |ui| {
+                egui::ComboBox::from_id_salt("liqt").selected_text(LIQ[u.liq]).width(170.).height(300.).show_ui(ui, |ui| for (i, n) in LIQ.iter().enumerate() { ui.selectable_value(&mut u.liq, i, *n); });
+                ui.label("Brush Size");
+                ui.add(egui::DragValue::new(&mut u.size).range(2. ..=4000.).speed(0.5).max_decimals(0).suffix(" px")).on_hover_text("Atau Ctrl + seret menyamping di gambar");
+                ui.label("Brush Pressure");
+                ui.add(egui::DragValue::new(&mut u.press).range(1. ..=100.).max_decimals(0).suffix("%"));
+            });
+            return;
+        }
         let strokes = self.paint_target().and_then(|i| self.layer(i)).and_then(|l| l.effects().find(|g| g.kind == "fx.paint")).map_or(0, |g| g.groups().count());
         let mut pick = None;
         let u = &mut self.paint;
