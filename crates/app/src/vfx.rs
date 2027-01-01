@@ -586,7 +586,7 @@ impl App {
             Tool::Roto => {
                 let left = self.roto_left();
                 let mut go = false;
-                let mut subject = false;
+                let (mut subject, mut more) = (false, false);
                 let view = left.and_then(|(l, g, _)| self.layer(l)?.root.find_group(g)?.prop("view").map(|p| (l, p.uid, p.value.num() as usize)));
                 let busy = self.task.is_some();
                 let mut v = view.map_or(0, |v| v.2);
@@ -595,6 +595,7 @@ impl App {
                     ui.selectable_value(&mut self.fxui.minus, true, format!("{} Background", ic::MINUS)).on_hover_text("Atau tahan Alt sambil mencoret");
                     ui.separator();
                     if ui.add_enabled(!busy, egui::Button::new(format!("{} Select Subject", ic::USER_FOCUS))).on_hover_text("Kenali objek utama di frame ini tanpa mencoret. Dihitung di komputer Anda").clicked() { subject = true }
+                    if !bm_vision::ai::fine_ready() && ui.add_enabled(!busy, egui::Button::new(ic::DOWNLOAD_SIMPLE)).on_hover_text("Unduh model AI teliti (170 MB) supaya tepi dan celah halus lebih rapi").clicked() { more = true }
                     ui.label("Brush");
                     ui.add(egui::Slider::new(&mut self.fxui.brush, 2. ..=200.).logarithmic(true).max_decimals(0));
                     if let Some((_, _, n)) = left {
@@ -606,6 +607,7 @@ impl App {
                 if let Some((l, u, old)) = view { if v != old { self.set_prop(l, u, Value::Num(v as f64)) } }
                 if go { self.roto_spread() }
                 if subject { self.roto_subject() }
+                if more { self.get_model() }
             }
             Tool::Puppet => bar(ctx, "fxpup", area, Align2::CENTER_TOP, |ui| {
                 ui.selectable_value(&mut self.fxui.stiff, false, "Position Pin");

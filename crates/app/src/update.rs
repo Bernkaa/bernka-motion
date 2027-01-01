@@ -5,6 +5,7 @@
 use crate::dialogs::{primary, window};
 use crate::state::*;
 use crate::theme::*;
+use bm_core::{Node, Value};
 use eframe::egui::{self, RichText};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -113,23 +114,36 @@ fn work(state: &Mutex<State>, auto: bool, tired: Option<Version>) -> Result<Stat
     let total = r.header("Content-Length").and_then(|l| l.parse::<u64>().ok()).unwrap_or(0);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let part = dir.join(format!("{name}.part"));
+    let tick = |n: u64| { *state.lock().unwrap() = State::Downloading(v, (n * 100).checked_div(total).unwrap_or(0).min(100) as u8); true };
+    save(r, &part, &out, &want, &tick).map(|_| State::Ready(v, out, want))
+}
+/// Tulis jawaban server ke `part`, cocokkan sidik jarinya, lalu beri nama akhirnya.
+fn save(r: ureq::Response, part: &Path, out: &Path, want: &str, tick: &dyn Fn(u64) -> bool) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
-        let mut f = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut f = std::fs::File::create(part).map_err(|e| e.to_string())?;
         let (mut src, mut b, mut n) = (r.into_reader().take(MAX), vec![0u8; 256 << 10], 0u64);
         loop {
             let k = src.read(&mut b).map_err(|_| "unduhan terputus")?;
             if k == 0 { break }
             f.write_all(&b[..k]).map_err(|e| e.to_string())?;
             n += k as u64;
-            *state.lock().unwrap() = State::Downloading(v, (n * 100).checked_div(total).unwrap_or(0).min(100) as u8);
+            if !tick(n) { return Err("Unduhan dibatalkan".into()) }
         }
         f.sync_all().map_err(|e| e.to_string())?;
         drop(f);
-        if hash(&part).map_err(|e| e.to_string())? != want { return Err("berkas unduhan tidak cocok dengan sidik jarinya dan sudah dihapus".into()) }
-        std::fs::rename(&part, &out).map_err(|e| e.to_string())
+        if hash(part).map_err(|e| e.to_string())? != want { return Err("berkas unduhan tidak cocok dengan sidik jarinya dan sudah dihapus".into()) }
+        std::fs::rename(part, out).map_err(|e| e.to_string())
     })();
-    if r.is_err() { let _ = std::fs::remove_file(&part); }
-    r.map(|_| State::Ready(v, out, want))
+    if r.is_err() { let _ = std::fs::remove_file(part); }
+    r
+}
+/// Unduh model AI teliti ke komputer ini.
+fn fetch_model(tick: bm_vision::Tick) -> Result<(), String> {
+    use bm_vision::ai;
+    let (out, url) = (ai::fine_path(), if home() == HOME { ai::FINE_URL.to_string() } else { format!("{}/isnet.onnx", home()) });
+    let r = agent()?.get(&url).call().map_err(|e| match e { ureq::Error::Status(c, _) => format!("Server menjawab {c}. Coba lagi nanti."), _ => "Tidak bisa terhubung ke GitHub. Periksa internet Anda.".to_string() })?;
+    std::fs::create_dir_all(out.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    save(r, &out.with_extension("part"), &out, ai::FINE_SHA256, &|n| tick((n >> 10) as usize, (ai::FINE_BYTES >> 10) as usize))
 }
 /// Yang dikerjakan setelah jendela tertutup: installer, sidik jarinya, dan apakah aplikasi dibuka lagi.
 static PENDING: Mutex<Option<(PathBuf, String, bool)>> = Mutex::new(None);
@@ -177,6 +191,16 @@ pub fn reopen() -> Option<PathBuf> {
 impl App {
     pub fn update_state(&self) -> State {
         self.updater.state.lock().unwrap().clone()
+    }
+    /// Effect > Download Detailed AI Model.
+    pub fn get_model(&mut self) {
+        if bm_vision::ai::fine_ready() { return self.say("Model AI teliti sudah terpasang. Pilih Detailed di kendali AI Model.") }
+        self.work("Downloading AI Model", |_, _, t| fetch_model(t), |a, _| {
+            // Efek yang sudah terpasang di layer terpilih langsung memakainya.
+            let ids = a.sel.clone();
+            a.edit_layers("AI Model", false, &ids, |l| if let Some(e) = l.root.child_mut("effects") { for n in &mut e.items { if let Node::Group(g) = n { if g.kind == "fx.aimatte" { if let Some(p) = g.prop_mut("model") { p.value = Value::Num(1.) } } } } });
+            a.say("Model AI teliti terpasang. Select Subject dan Remove Background kini lebih rapi, tetapi lebih lama.");
+        });
     }
     pub fn check_update(&mut self, ctx: &egui::Context) {
         let mut g = self.updater.state.lock().unwrap();

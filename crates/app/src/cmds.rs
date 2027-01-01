@@ -96,6 +96,7 @@ cmds! {
     ManageFx, "Effect", "Manage Plugins...", None;
     MakeFx, "Effect", "Create Plugin from Layer...", None;
     ExportLut, "Effect", "Export Look as LUT...", None;
+    AiModel, "Effect", "Download Detailed AI Model (170 MB)", None;
     Presets, "Animation", "Browse Presets...", None;
     SavePreset, "Animation", "Save Animation Preset...", None;
     KeyPos, "Animation>Add Keyframe", "Position", k(A, Key::P);
@@ -431,6 +432,7 @@ impl App {
             Prefs => self.dialog = Some(Dialog::Prefs),
             ColorSet => self.dialog = Some(Dialog::Color),
             Versions => self.dialog = Some(Dialog::Versions),
+            AiModel => self.get_model(),
             ExportLut => if let (Some(id), Some(l)) = (self.comp, self.sel.first().copied()) {
                 let r = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).look_lut(id, l, t, 33);
                 let name = self.layer(l).map_or(String::new(), |l| l.name.clone());

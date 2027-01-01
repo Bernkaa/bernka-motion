@@ -97,8 +97,10 @@ pub fn roto_subject(src: &Source, m: &dyn Media, cache: &ContentCache, old: Opti
     let (w, h) = work_size(src.size[0] as usize, src.size[1] as usize);
     let b = src.frame(m, cache, k).ok_or("Frame ini tidak bisa dibaca")?;
     let img = rgb(&b, src.size, w, h);
-    let g = bm_vision::ai::subject(&img).ok_or("Model pengenal objek tidak bisa dijalankan di komputer ini")?;
-    let n = from_guide(&img, &g);
+    let n = match bm_vision::ai::subject_fine(&img) {
+        Some(g) => bm_vision::roto::from_sharp(&g),
+        None => from_guide(&img, &bm_vision::ai::subject(&img).ok_or("Model pengenal objek tidak bisa dijalankan di komputer ini")?),
+    };
     if n.count() < w * h / 2000 { return Err("Tidak ada objek yang menonjol di frame ini. Coret objeknya secara manual.".into()) }
     Ok(keyed(src, old, k, (w, h), n, vec![]))
 }
@@ -180,7 +182,8 @@ pub(crate) fn roto(b: Buf, p: &Params, cx: &Ctx) -> Buf {
 /// Matte otomatis: objek utama dikenali di setiap frame.
 pub(crate) fn ai_matte(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let (w, h) = work_size(cx.size[0].max(1.) as usize, cx.size[1].max(1.) as usize);
-    let one = |b: &Buf| { let i = rgb(b, cx.size, w, h); bm_vision::ai::subject(&i).map(|g| (i, g)) };
+    let fine = p.i("model") == 1 && bm_vision::ai::fine_ready();
+    let one = |b: &Buf| { let i = rgb(b, cx.size, w, h); fine.then(|| bm_vision::ai::subject_fine(&i)).flatten().or_else(|| bm_vision::ai::subject(&i)).map(|g| (i, g)) };
     let Some((img, mut g)) = one(&b) else { return b };
     let sm = p.f("smooth") / 100.;
     if sm > 0. {
@@ -190,7 +193,7 @@ pub(crate) fn ai_matte(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let k = sm * 0.6 / 2.;
         for (i, v) in g.d.iter_mut().enumerate() { let mut s = *v; let mut n = 1.; for o in &side { s += o.d[i] * k; n += k } *v = s / n }
     }
-    let m = from_guide(&img, &g);
+    let m = if fine { bm_vision::roto::from_sharp(&g) } else { from_guide(&img, &g) };
     let mut sd = m.distance();
     // Rambut dan kain tipis: di sekitar tepi, peluang model ikut menentukan.
     for (d, q) in sd.iter_mut().zip(&g.d) { if d.abs() < 6. { *d = *d * 0.6 + (q - 0.5) * 3. } }

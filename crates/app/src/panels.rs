@@ -229,6 +229,7 @@ impl App {
         if g.kind == "fx.formula" { self.formula_help(ui, l, g) }
         if g.kind == "fx.twitch" && g.prop("trigger").is_some_and(|p| p.value.num() == 0.) && ui.button("Convert to Keyframes").on_hover_text("Ubah hentakan otomatis menjadi keyframe pada Twitch Now, supaya tiap hentakan bisa digeser, dihapus, atau dikuatkan di timeline").clicked() { self.bake_twitch(l.id, g.uid) }
         if g.kind == "fx.clone" && ui.add_enabled(self.pending == 0, egui::Button::new("Track Target")).on_hover_text("Ikuti gerak gambar di Target Point dari waktu sekarang sampai akhir work area. Source Point ikut bergerak dengan jarak yang sama").clicked() { self.track_clone(l.id, g.uid) }
+        if g.kind == "fx.aimatte" && !bm_vision::ai::fine_ready() && ui.add_enabled(self.task.is_none(), egui::Button::new(format!("{}  Get Detailed Model (170 MB)", ic::DOWNLOAD_SIMPLE))).on_hover_text("Tepi, rambut, dan celah halus lebih rapi. Diunduh sekali dari GitHub, lalu berjalan tanpa internet").clicked() { self.get_model() }
         self.prop_list(ui, p, c, l, g);
         if g.kind == "opt.mask" && g.prop("mask").is_some_and(|m| m.value.num() > l.masks().count() as f64) { ui.label(RichText::new("Mask itu belum ada di layer ini. Gambar mask dulu dengan Pen atau Rectangle Tool.").small().color(ROSE)); }
         ui.add_space(4.);
@@ -594,6 +595,8 @@ impl App {
         if kind.starts_with("fx.a_") && !ids.iter().filter_map(|i| c.layer(*i)).any(|l| crate::timeline::has_sound(&p, l)) { return self.err("Efek audio butuh layer yang punya suara") }
         let (mut last, mut cut, mut bare) = (None, false, false);
         self.edit_layers("Add Effect", false, &ids, |l| {
+            // Model teliti dipakai sejak awal bila sudah diunduh.
+            let fine = kind == "fx.aimatte" && bm_vision::ai::fine_ready();
             // Mask di sekeliling benda yang mau dihapus biasanya masih bermode Add: jadikan lubang.
             if kind == "fx.cafill" {
                 let m = l.root.child_mut("masks");
@@ -607,6 +610,7 @@ impl App {
                 let mut n = new_group(kind, s);
                 let k = g.groups().filter(|x| x.kind == kind).count();
                 if k > 0 { n.name = format!("{} {}", n.name, k + 1) }
+                if let (true, Some(p)) = (fine, n.prop_mut("model")) { p.value = Value::Num(1.) }
                 last = Some(n.uid);
                 g.items.push(Node::Group(n));
             }

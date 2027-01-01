@@ -312,6 +312,14 @@ pub fn from_guide(img: &Rgb, g: &Gray) -> Mask {
     for (o, l) in m.d.iter_mut().zip(&l) { if *l > 0 && sz[*l as usize] * 25 < big { *o = false } }
     m
 }
+/// Seperti `from_guide` untuk model teliti: bentuknya sudah tajam, jadi celah kecil tidak ditutup lagi oleh pencocokan warna.
+pub fn from_sharp(g: &Gray) -> Mask {
+    let mut m = Mask { w: g.w, h: g.h, d: g.d.iter().map(|v| *v > 0.5).collect() };
+    let (l, sz) = parts(&m, true);
+    let big = sz.iter().skip(1).copied().max().unwrap_or(0);
+    for (o, l) in m.d.iter_mut().zip(&l) { if *l > 0 && sz[*l as usize] * 60 < big { *o = false } }
+    m
+}
 /// Seperti `select`; `guide` = peluang tiap piksel milik objek menurut model pengenal.
 pub fn select_with(img: &Rgb, strokes: &[Stroke], prev: Option<&Mask>, guide: Option<&Gray>) -> Mask {
     let (w, h) = (img.w, img.h);
