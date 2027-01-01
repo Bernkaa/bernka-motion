@@ -26,7 +26,7 @@ pub fn eval_prop_result(p: &Project, c: &Comp, l: &Layer, prop: &Prop, t: f64) -
     }
     let base = prop.at(l.local(t));
     match (&prop.expr, prop.expr_on) {
-        (Some(src), true) if !src.trim().is_empty() => expr::run(src, &expr::Env { proj: p, comp: c, layer: l, prop, t }, base),
+        (Some(src), true) if !src.trim().is_empty() && !expr::plain(prop.uid) => expr::run(src, &expr::Env { proj: p, comp: c, layer: l, prop, t }, base),
         _ => Ok(base),
     }
 }
@@ -42,6 +42,14 @@ pub struct Params<'a> {
 }
 impl<'a> Params<'a> {
     pub fn get(&self, k: &str) -> Value {
+        // Ekspresi Source Text boleh ikut menentukan gaya hurufnya.
+        if self.group.kind == "text" && k != "text" {
+            if let Some(Prop { expr: Some(s), expr_on: true, .. }) = self.group.prop("text") {
+                if let Some(v) = self.group.prop("text").and_then(|p| expr::text_style(s, &expr::Env { proj: self.proj, comp: self.comp, layer: self.layer, prop: p, t: self.t }, p.at(self.layer.local(self.t)))).and_then(|mut m| m.remove(k)) {
+                    return crate::registry::bounded("text", k, v);
+                }
+            }
+        }
         match self.group.prop(k) {
             Some(p) => crate::registry::bounded(&self.group.kind, k, eval_prop(self.proj, self.comp, self.layer, p, self.t)),
             None => {

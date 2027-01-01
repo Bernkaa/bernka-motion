@@ -395,6 +395,16 @@ fn half_aligned(b: &Buf) -> Buf {
 }
 
 impl<'r> Renderer<'r> {
+    /// Hidupkan `sourceRectAtTime` untuk teks dan shape. Aman dipanggil berulang.
+    pub fn enable_bounds() {
+        let _ = bm_core::expr::BOUNDS.set(|p, comp, layer, t| {
+            let (c, l) = (p.comp(comp)?, p.comp(comp)?.layer(layer)?);
+            let g = |k: &str| l.root.child(k).map(|group| bm_core::eval::Params { proj: p, comp: c, layer: l, group, t });
+            let d = match l.kind { LayerKind::Text => text::draws(&g("text")?, l.root.child("animators"))?, LayerKind::Shape => vector::shape_draws(&g("contents")?), _ => return None };
+            let b = vector::bounds(&d)?;
+            Some([b.left() as f64, b.top() as f64, b.width() as f64, b.height() as f64])
+        });
+    }
     /// Rata-rata warna (tidak premultiplied) di sekitar titik `p` pada layer, untuk `sampleImage`.
     pub fn sample_layer(&self, comp: u64, layer: u64, p: [f64; 2], r: [f64; 2], post: bool, t: f64) -> [f64; 4] {
         let Some((c, l)) = self.proj.comp(comp).and_then(|c| Some((c, c.layer(layer)?))) else { return [0.; 4] };
@@ -407,6 +417,7 @@ impl<'r> Renderer<'r> {
         if a <= 0. { [0.; 4] } else { [s[0] / a, s[1] / a, s[2] / a, a / n] }
     }
     pub fn new(proj: &'r Project, media: &'r dyn Media, cache: &'r ContentCache) -> Self {
+        Self::enable_bounds();
         Renderer { proj, media, cache, motion_blur: true, #[cfg(feature = "gpu")] gpu: None }
     }
     /// Pakai GPU bila tersedia dan sudah lolos pemeriksaan di mesin ini.

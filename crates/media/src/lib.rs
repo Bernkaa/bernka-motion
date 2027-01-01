@@ -47,6 +47,7 @@ fn ext(p: &Path) -> String {
 pub fn enable_sampling() {
     use bm_render::{ContentCache, Renderer};
     static M: std::sync::LazyLock<(MediaStore, ContentCache)> = std::sync::LazyLock::new(|| (MediaStore { limit: 256 << 20, ..Default::default() }, ContentCache::default()));
+    Renderer::enable_bounds();
     let _ = bm_core::expr::SAMPLER.set(Box::new(|p, c, l, q, r, post, t| Renderer::new(p, &M.0, &M.1).sample_layer(c, l, q, r, post, t)));
 }
 /// Baca metadata berkas menjadi footage.

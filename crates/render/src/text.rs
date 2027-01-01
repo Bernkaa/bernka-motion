@@ -50,7 +50,7 @@ pub fn font_names() -> Vec<String> {
 }
 fn load(name: &str) -> Option<Arc<FontFile>> {
     let f = fonts();
-    let id = *f.names.get(name).or_else(|| f.names.get("Poppins Bold")).or_else(|| f.names.values().next())?;
+    let id = *f.names.get(name).or_else(|| f.names.get(&font_by_postscript(name)?)).or_else(|| f.names.get("Poppins Bold")).or_else(|| f.names.values().next())?;
     let mut c = f.cache.lock().unwrap();
     if let Some(x) = c.get(&id) {
         return Some(x.clone());
@@ -219,20 +219,26 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
         Anim { p, order, unit, n }
     }).collect();
     // Bobot tiap animator per glyph.
-    let weight = |a: &Anim, i: usize| -> f32 {
-        let Some(u) = a.unit[i] else { return 0. };
-        let (o, amt) = (a.p.n("offset") / 100., a.p.n("amount") / 100.);
-        let mut w = selector(a.p.i("shape"), a.p.n("start") / 100. + o, a.p.n("end") / 100. + o, a.order[u], a.n) * amt;
-        let wg = a.p.n("wiggle");
-        if wg > 0. {
-            w *= noise1(a.p.layer.local(a.p.t) * wg, hash(u as u64 ^ 0x5eed)) * 1.4;
-        }
-        w as f32
-    };
+    let weights: Vec<Vec<f32>> = anims.iter().map(|a| {
+        let (o, shape, s, e, wg) = (a.p.n("offset") / 100., a.p.i("shape"), a.p.n("start") / 100., a.p.n("end") / 100., a.p.n("wiggle"));
+        // Ekspresi pada Amount dihitung untuk tiap huruf, seperti Expression Selector.
+        let ex = a.p.group.prop("amount").and_then(|q| q.expr.as_deref().filter(|_| q.expr_on));
+        let (each, own) = (ex.is_some_and(|s| ["textIndex", "textTotal", "selectorValue"].iter().any(|k| s.contains(k))), ex.is_some_and(|s| s.contains("selectorValue")));
+        let all = if each { 1. } else { a.p.n("amount") / 100. };
+        let one: Vec<f32> = (0..a.n).map(|u| {
+            let w = selector(shape, s + o, e + o, a.order[u], a.n);
+            let amt = if each { bm_core::expr::with_text(a.order[u] + 1, a.n, w * 100., || a.p.n("amount")) / 100. } else { all };
+            let mut w = if own { amt } else { w * amt };
+            if wg > 0. { w *= noise1(a.p.layer.local(a.p.t) * wg, hash(u as u64 ^ 0x5eed)) * 1.4 }
+            w as f32
+        }).collect();
+        a.unit.iter().map(|u| u.map_or(0., |u| one[u])).collect()
+    }).collect();
+    let weight = |a: usize, i: usize| weights[a][i];
     // Tracking animator menggeser glyph sesudahnya, lalu tiap baris diratakan.
     let mut lx = vec![0f32; nlines];
     for i in 0..gl.len() {
-        let ex: f32 = anims.iter().map(|a| a.p.f("tracking") / 1000. * size * weight(a, i)).sum();
+        let ex: f32 = anims.iter().enumerate().map(|(k, a)| a.p.f("tracking") / 1000. * size * weight(k, i)).sum();
         let l = gl[i].line;
         gl[i].x += lx[l];
         lx[l] += ex;
@@ -272,7 +278,7 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
         let (up, dn) = (face.ascender() as f32 * k * 0.86, -face.descender() as f32 * k * 0.8);
         let (pad, rd) = (tp.f("box_pad"), tp.f("box_round"));
         // Sebelum huruf pertama terlihat, kotaknya ikut tersembunyi.
-        let show = |l: usize| gl.iter().enumerate().filter(|(_, g)| g.line == l && !g.space).map(|(i, _)| anims.iter().fold(1f32, |o, a| o * (1. + (a.p.f("opacity") / 100. - 1.) * weight(a, i)).clamp(0., 1.))).fold(0., f32::max);
+        let show = |l: usize| gl.iter().enumerate().filter(|(_, g)| g.line == l && !g.space).map(|(i, _)| anims.iter().enumerate().fold(1f32, |o, (k, a)| o * (1. + (a.p.f("opacity") / 100. - 1.) * weight(k, i)).clamp(0., 1.))).fold(0., f32::max);
         for (l, w) in width.iter().enumerate().filter(|w| *w.1 > 0.) {
             let x = match al { 0 => 0., 1 => -w / 2., _ => -w };
             let y = l as f32 * lead - base;
@@ -293,8 +299,8 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
         let shift = match al { 0 => 0., 1 => -width[g.line] / 2., _ => -width[g.line] };
         let mut tilt = [0f32; 2];
         let (mut pos, mut s, mut r, mut op, mut bl, mut col) = ([g.x + shift, g.y - base], [1f32; 2], 0., 1., 0., fill);
-        for a in &anims {
-            let w = weight(a, i);
+        for (k, a) in anims.iter().enumerate() {
+            let w = weight(k, i);
             if w == 0. {
                 continue;
             }

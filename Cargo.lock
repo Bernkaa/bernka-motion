@@ -648,6 +648,7 @@ name = "bm-core"
 version = "1.1.0"
 dependencies = [
  "glam",
+ "regex",
  "serde",
  "serde_json",
 ]

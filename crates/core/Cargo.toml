@@ -11,3 +11,4 @@ repository.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 glam.workspace = true
+regex = "1"
