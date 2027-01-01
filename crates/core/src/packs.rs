@@ -15,7 +15,7 @@ const fn p(id: &'static str, name: &'static str, like: &'static str, about: &'st
 /// Delapan yang pertama mengikuti daftar plugin acuan.
 pub const MAIN: usize = 8;
 pub const PACKS: &[Pack] = &[
-    p("looks", "Look Designer", "Magic Bullet Looks", "Look sinematik siap pakai, rantai alat kamera sampai film, dan scope.", &["stack", "input", "film", "wheels", "grade", "twotone", "scurve", "selective", "photofilter", "strip", "bleach", "halation", "diffusion", "haze", "anastreak", "edgesoft", "tiltshift", "gradexp", "spotexp", "shadhigh", "shutter", "net", "duotone", "skin", "lut"]),
+    p("looks", "Look Designer", "Magic Bullet Looks", "Look sinematik siap pakai, rantai alat kamera sampai film, dan scope.", &["stack", "input", "ocio", "film", "wheels", "grade", "twotone", "scurve", "selective", "photofilter", "strip", "bleach", "halation", "diffusion", "haze", "anastreak", "edgesoft", "tiltshift", "gradexp", "spotexp", "shadhigh", "shutter", "net", "duotone", "skin", "lut"]),
     p("twitch", "Twitch", "Twitch", "Hentakan acak pada blur, warna, cahaya, skala, geseran, dan waktu. Bisa mengikuti musik.", &["twitch", "strobe", "flashbulbs", "shake"]),
     p("particles", "Particle & Form Suite", "Trapcode Suite", "Partikel 3D berlapis, grid, permukaan, garis 3D, sinar, dan cahaya volumetrik.", &["emitter", "swarm", "form", "surface", "stroke3d", "starglow", "edgerays", "lux", "horizon", "nodes", "wavelines", "sparkles", "spectrum"]),
     p("flares", "Flare Designer", "Optical Flares", "Flare lensa dari elemen yang bisa disusun, menempel pada cahaya 3D.", &["flares", "flare", "leak", "bokehlights", "spotbeam"]),

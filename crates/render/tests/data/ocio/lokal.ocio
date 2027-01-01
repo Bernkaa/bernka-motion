@@ -1,0 +1,41 @@
+ocio_profile_version: 2
+search_path: luts
+roles:
+  scene_linear: lin_ap1
+  default: raw
+  aces_interchange: ap0
+displays:
+  Layar:
+    - !<View> {name: Film, colorspace: film, looks: +hangat}
+    - !<View> {name: Meja, colorspace: meja}
+    - !<View> {name: Mentah, colorspace: raw}
+looks:
+  - !<Look>
+    name: hangat
+    process_space: lin_ap1
+    transform: !<CDLTransform> {slope: [1.1, 1, 0.9], offset: [0.01, 0, -0.005], power: [1, 1.1, 0.95], sat: 0.85}
+colorspaces:
+  - !<ColorSpace> {name: lin_ap1, isdata: false}
+  - !<ColorSpace> {name: raw, isdata: true}
+  - !<ColorSpace>
+    name: ap0
+    to_reference: !<FileTransform> {src: ap0.spimtx, interpolation: linear}
+  - !<ColorSpace>
+    name: log
+    to_reference: !<FileTransform> {src: kurva.spi1d, interpolation: linear}
+  - !<ColorSpace>
+    name: film
+    from_reference: !<GroupTransform>
+      children:
+        - !<FileTransform> {src: kurva.spi1d, interpolation: linear, direction: inverse}
+        - !<FileTransform> {src: film.spi3d, interpolation: tetrahedral}
+        - !<LogTransform> {base: 10, direction: inverse}
+        - !<RangeTransform> {min_in_value: 0, max_in_value: 10, min_out_value: 0, max_out_value: 1}
+        - !<ExponentTransform> {value: [2.2, 2.2, 2.2, 1], direction: inverse}
+  - !<ColorSpace>
+    name: meja
+    from_reference: !<GroupTransform>
+      children:
+        - !<LogAffineTransform> {base: 10, log_side_slope: 0.3, log_side_offset: 0.6, lin_side_slope: 1, lin_side_offset: 0.02}
+        - !<FileTransform> {src: meja.cube, interpolation: tetrahedral}
+        - !<ExponentWithLinearTransform> {gamma: [2.4, 2.4, 2.4, 1], offset: [0.055, 0.055, 0.055, 0], direction: inverse}

@@ -227,6 +227,7 @@ impl App {
         }
         if crate::designer::designable(&g.kind) && ui.add_sized([ui.available_width(), 26.], egui::Button::new(format!("{}  {}", ic::MAGIC_WAND, crate::designer::label(&g.kind)))).clicked() { self.open_designer(l.id, g.uid) }
         if g.kind == "fx.formula" { self.formula_help(ui, l, g) }
+        if g.kind == "fx.ocio" { self.ocio_help(ui, l, g) }
         if g.kind == "fx.twitch" && g.prop("trigger").is_some_and(|p| p.value.num() == 0.) && ui.button("Convert to Keyframes").on_hover_text("Ubah hentakan otomatis menjadi keyframe pada Twitch Now, supaya tiap hentakan bisa digeser, dihapus, atau dikuatkan di timeline").clicked() { self.bake_twitch(l.id, g.uid) }
         if g.kind == "fx.clone" && ui.add_enabled(self.pending == 0, egui::Button::new("Track Target")).on_hover_text("Ikuti gerak gambar di Target Point dari waktu sekarang sampai akhir work area. Source Point ikut bergerak dengan jarak yang sama").clicked() { self.track_clone(l.id, g.uid) }
         if g.kind == "fx.aimatte" && !bm_vision::ai::fine_ready() && ui.add_enabled(self.task.is_none(), egui::Button::new(format!("{}  Get Detailed Model (170 MB)", ic::DOWNLOAD_SIMPLE))).on_hover_text("Tepi, rambut, dan celah halus lebih rapi. Diunduh sekali dari GitHub, lalu berjalan tanpa internet").clicked() { self.get_model() }
@@ -305,6 +306,22 @@ impl App {
         }
     }
     /// Contoh, daftar nama, dan pesan kesalahan untuk Pixel Formula.
+    /// Pemilih berkas dan ruang warna untuk OpenColorIO Transform.
+    fn ocio_help(&mut self, ui: &mut Ui, l: &Layer, g: &Group) {
+        let (Some(c), Some(s)) = (g.prop("config"), g.prop("space")) else { return };
+        let (own, now) = (c.value.text().to_string(), s.value.text().to_string());
+        let used = if own.is_empty() { self.proj.color.ocio.clone() } else { own.clone() };
+        ui.horizontal(|ui| {
+            if ui.button("Choose Config...").clicked() { if let Some(f) = crate::dialogs::pick_ocio() { self.set_prop(l.id, c.uid, Value::Text(f)) } }
+            if !own.is_empty() && !self.proj.color.ocio.is_empty() && ui.button("Use Project Config").clicked() { self.set_prop(l.id, c.uid, Value::Text(String::new())) }
+        });
+        if let Ok(k) = bm_render::ocio::Config::open(&used) {
+            egui::ComboBox::from_id_salt(("ocio", g.uid)).selected_text(if now.is_empty() { "Choose Color Space" } else { &now }).width(ui.available_width() - 8.).height(360.).show_ui(ui, |ui| for n in k.spaces() {
+                if ui.selectable_label(n == now, &n).clicked() { self.set_prop(l.id, s.uid, Value::Text(n)) }
+            });
+        }
+        if let Err(e) = bm_render::ocio_proc(&own, &self.proj.color.ocio, &now, g.prop("dir").is_some_and(|d| d.value.num() == 1.)) { ui.add(egui::Label::new(RichText::new(format!("Belum berpengaruh: {e}.")).small().color(MUTED)).wrap()); }
+    }
     fn formula_help(&mut self, ui: &mut Ui, l: &Layer, g: &Group) {
         let Some(q) = g.prop("code") else { return };
         ui.horizontal(|ui| {

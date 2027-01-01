@@ -457,18 +457,25 @@ pub struct ColorSettings {
     pub linear: bool,
     /// Nilai di atas putih dipertahankan saat layer digabung.
     pub hdr: bool,
-    /// 0 = apa adanya, 1 = ACES Filmic, 2 = Soft Highlights.
+    /// 0 = apa adanya, 1 = ACES Filmic, 2 = Soft Highlights, 3 = ACES 1.3, 4 = ACES 2.0, 5 = konfigurasi OpenColorIO.
     pub view: u32,
     /// Pencahayaan tampilan dalam stop, sebelum view transform.
     pub exposure: f64,
+    /// Berkas `.ocio` beserta display dan view yang dipakai saat `view` = 5.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ocio: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ocio_display: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ocio_view: String,
 }
 impl Default for ColorSettings {
     fn default() -> Self {
-        ColorSettings { linear: false, hdr: false, view: 0, exposure: 0. }
+        ColorSettings { linear: false, hdr: false, view: 0, exposure: 0., ocio: String::new(), ocio_display: String::new(), ocio_view: String::new() }
     }
 }
 impl ColorSettings {
-    pub const VIEWS: [&'static str; 3] = ["None (sRGB / Rec.709)", "ACES Filmic", "Soft Highlights"];
+    pub const VIEWS: [&'static str; 6] = ["None (sRGB / Rec.709)", "ACES Filmic", "Soft Highlights", "ACES 1.3 SDR", "ACES 2.0 SDR", "OpenColorIO Config"];
     pub fn plain(&self) -> bool {
         *self == Self::default()
     }

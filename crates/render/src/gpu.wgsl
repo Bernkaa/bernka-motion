@@ -36,6 +36,7 @@ fn acl(x: i32, y: i32) -> vec4<f32> { return A[clamp(y, 0, H.a.y - 1) * H.a.x + 
 fn bulat(v: f32) -> i32 { return i32(sign(v) * floor(abs(v) + 0.5)); }
 fn roda(h: f32) -> vec3<f32> { let v = (vec3<f32>(h) + vec3<f32>(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0; let m = v - 6.0 * floor(v / 6.0); return clamp(abs(m - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0)); }
 fn luma(p: vec4<f32>) -> f32 { return dot(p.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)); }
+fn nada(q: vec4<f32>) -> f32 { if (q.w > 1e-3) { return luma(q) / q.w; } return 1.0; }
 fn lum3(p: vec3<f32>) -> f32 { return dot(p, vec3<f32>(0.2126, 0.7152, 0.0722)); }
 fn premul(c: vec4<f32>, a: f32) -> vec4<f32> { let k = c.w * a; return vec4<f32>(c.xyz * k, k); }
 fn unmul(p: vec4<f32>) -> vec4<f32> { if (p.w > 1e-5) { return vec4<f32>(p.xyz / p.w, p.w); } return vec4<f32>(0.0); }

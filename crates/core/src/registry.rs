@@ -1003,6 +1003,7 @@ pub fn aliases(kind: &str) -> &'static str {
         "fx.chroma" => "green screen layar hijau",
         "fx.planar" => "mocha planar corner pin stabilizer",
         "fx.cafill" => "hapus objek object removal inpaint lubang isi latar clean plate",
+        "fx.ocio" => "opencolorio aces acescg colorspace ruang warna exr",
         "fx.aimatte" => "ai hapus latar background removal matting potong orang subject",
         "fx.roto" => "rotobrush seleksi kuas rotoscope",
         "fx.puppet" => "boneka pin tool",

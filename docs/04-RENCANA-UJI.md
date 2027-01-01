@@ -48,6 +48,29 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
 
+## Impor, warna, seleksi, dan kecepatan 1.1
+| Yang diuji | Hasil |
+|---|---|
+| 61 tampilan dan 74 ruang warna dari konfigurasi OpenColorIO resmi | cocok dengan pustaka aslinya dalam toleransi uji |
+| Impor `.aep`/`.aepx`: berkas buatan dan satu proyek publik | susunan, keyframe, dan gambar benar; `.aep` nyata dari berbagai versi belum diuji |
+| Tujuh efek yang dipindah ke GPU | dibandingkan dengan CPU lewat uji yang sama seperti efek lain |
+| Efek yang dipercepat di CPU | keluaran dibandingkan dengan 1.0 pada tiga adegan: sama, kecuali Oil Paint (rata-rata 0,13 dari 255) |
+
+Waktu per efek di 1920 x 1080, dua inti, tanpa GPU, pada bentuk di bidang kosong (ms):
+
+| Efek | 1.0 | 1.1 |
+|---|---|---|
+| Oil Paint | 3813 | 260 |
+| Depth of Field | 2157 | 142 |
+| Cartoon | 1737 | 265 |
+| Shutter Streak | 1629 | 308 |
+| Long Shadow | 1555 | 101 |
+| Camera Lens Blur | 1588 | 116 |
+| Outline | 1066 | 100 |
+| Directional Blur | 1025 | 82 |
+
+Pada video yang memenuhi bidang, Camera Lens Blur, Depth of Field, dan Directional Blur di CPU tetap seperti 1.0.
+
 ## Ketahanan 1.0
 | Yang diuji | Hasil |
 |---|---|

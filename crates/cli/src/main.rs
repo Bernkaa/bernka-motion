@@ -27,6 +27,7 @@ Opsi:
   --cpu              jangan pakai GPU
   --csv BERKAS       render satu video per baris; judul kolom = nama layer,
                      -o menjadi folder tujuan (tambah --format mp4|mov|webm|gif)
+  --ukur             ukur kecepatan komputer ini lalu selesai
   --list             tampilkan daftar komposisi lalu selesai";
 
 fn go() -> Result<(), String> {
@@ -63,6 +64,7 @@ fn go() -> Result<(), String> {
             "--no-audio" => audio = false,
             "--cpu" => bm_render::gpu::set_enabled(false),
             "--list" => list = true,
+            "--ukur" => { println!("{}", bm_render::speed::report(std::time::Duration::from_secs(2), &|_, _| true)?); return Ok(()) }
             s if s.starts_with('-') => return Err(format!("Opsi tidak dikenal: {s}")),
             _ => file = Some(PathBuf::from(x)),
         }

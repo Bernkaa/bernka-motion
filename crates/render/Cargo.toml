@@ -12,6 +12,8 @@ default = ["gpu"]
 gpu = ["dep:wgpu", "dep:pollster"]
 
 [dependencies]
+serde.workspace = true
+serde_yaml_ng.workspace = true
 bm-core.workspace = true
 glam.workspace = true
 rayon.workspace = true
@@ -26,3 +28,6 @@ earcutr = "0.5.0"
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "22", default-features = false, features = ["dx12", "wgsl"], optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true

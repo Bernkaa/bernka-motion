@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/vision", "crates/render", "crates/media", "crates/ofx-host", "crates/ofx", "crates/cli", "crates/app"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["Bernka"]
@@ -16,6 +16,7 @@ bm-render = { path = "crates/render" }
 bm-media = { path = "crates/media" }
 bm-ofx = { path = "crates/ofx" }
 serde = { version = "1", features = ["derive", "rc"] }
+serde_yaml_ng = "0.10"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 glam = "0.29"
 rayon = "1.10"

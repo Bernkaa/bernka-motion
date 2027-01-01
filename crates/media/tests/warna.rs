@@ -32,7 +32,7 @@ fn px(p: &Project, id: u64) -> [f32; 4] {
     Renderer::new(p, &MediaStore::default(), &ContentCache::default()).shown(id, 0., 1., true).px[32 * 64 + 32]
 }
 fn k(linear: bool, hdr: bool, view: u32) -> ColorSettings {
-    ColorSettings { linear, hdr, view, exposure: 0. }
+    ColorSettings { linear, hdr, view, exposure: 0., ..Default::default() }
 }
 fn half() -> Vec<Layer> {
     vec![solid([1.; 4], 50., Blend::Normal), solid([0., 0., 0., 1.], 100., Blend::Normal)]

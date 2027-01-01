@@ -1,5 +1,27 @@
 # Catatan perubahan
 
+## 1.1.0 (1 Januari 2027)
+Fokus: membawa pekerjaan dari After Effects, warna standar studio, seleksi yang lebih teliti, dan kecepatan.
+
+**Membuka proyek After Effects**
+- **File > Import > After Effects Project** membaca `.aep` dan `.aepx`: komposisi, layer, transform, keyframe beserta easing, mask, shape, teks, kamera, cahaya, track matte, time remap, dan footage
+- Efek bawaan After Effects yang punya padanan ikut terpasang. Yang tidak punya padanan, termasuk plugin komersial, disebutkan dalam catatan setelah impor
+- Belum diuji pada banyak proyek nyata. Bila hasilnya keliru, kirimkan berkasnya lewat halaman Issues
+
+**Warna**
+- Tampilan **ACES 1.3** dan **ACES 2.0** di Project Settings
+- **OpenColorIO**: pakai berkas `.ocio` milik studio sebagai tampilan proyek, atau per layer lewat efek **OpenColorIO Transform**
+- Tampilan HDR dan CLF belum didukung
+
+**Seleksi**
+- **Detailed AI Model** untuk Remove Background dan Select Subject: tepi jauh lebih rapi, tetapi beberapa detik per frame. Unduh sekali (170 MB) lewat Effect > Download Detailed AI Model. Model cepat yang lama tetap menjadi bawaan
+
+**Kecepatan**
+- Outline, Long Shadow, Oil Paint, Cartoon, Shutter Streak, Smart Blur, dan Energy Outline dihitung di GPU, kini 122 dari 224 efek
+- Tanpa kartu grafis, Outline, Long Shadow, Oil Paint, Cartoon, dan Shutter Streak 5 sampai 15 kali lebih cepat. Directional Blur, Camera Lens Blur, dan Depth of Field 12 sampai 15 kali lebih cepat pada layer yang sebagian besar kosong, seperti teks dan shape
+- **Help > Measure Performance** mengukur kecepatan komputer Anda dan menyalin laporannya
+- Serat cat pada Oil Paint bisa bergeser sangat tipis dibanding 1.0; efek lain tidak berubah
+
 ## 1.0.0 (31 Desember 2026)
 Versi stabil pertama. Format proyek dibekukan: proyek dari versi mana pun tetap terbuka di seluruh seri 1.x.
 

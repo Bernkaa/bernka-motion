@@ -115,6 +115,8 @@ pub struct CompForm {
     pub from: Option<u64>,
 }
 pub enum Dialog {
+    /// Laporan Measure Performance.
+    Speed(String),
     Comp(CompForm),
     Prefs,
     Color,

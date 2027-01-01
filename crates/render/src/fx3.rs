@@ -755,8 +755,9 @@ fn lens(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         [a.cos() * d * k, a.sin() * d * k, lerp(1., 0.15 + 2.6 * d.powi(6), ring)]
     }).collect();
     let src: Vec<[f32; 5]> = b.px.par_iter().map(|q| { let g = 1. + hi * smooth(th, 1., luma(*q)); [q[0] * g, q[1] * g, q[2] * g, q[3] * g, g] }).collect();
-    let mut o = b.clone();
-    o.map(|x, y, q| {
+    b.gen_near(if d.is_some() { 1e6 } else { r * 1.5 }, |x, y| {
+        let (x, y) = (x as usize, y as usize);
+        let q = b.px[y * w + x];
         let me = coc[y * w + x];
         // Sampel selalu sejauh jari-jari terbesar bila ada peta: latar depan kabur harus bisa menutupi.
         let reach = if d.is_some() { r } else { me };
@@ -776,8 +777,7 @@ fn lens(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             k += g * v[4];
         }
         if k <= 1e-9 { q } else { mul(a, 1. / k) }
-    });
-    o
+    })
 }
 fn vmblur(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let (sh, n) = (p.f("shutter") / 360., p.i("samples").clamp(3, 64));
@@ -827,7 +827,7 @@ fn splitblur(b: Buf, p: &Params) -> Buf {
     let cell = (b.w as f32 - 2. * am).max(b.h as f32 - 2. * am).max(1.) / n;
     let steps = (am * 1.5).clamp(6., 90.) as i32;
     let (cx, cy) = (b.w as f32 / 2., b.h as f32 / 2.);
-    b.gen(|x, y| {
+    b.gen_near(am, |x, y| {
         // Lajur sejajar arah kabur; tiap lajur punya panjang sendiri.
         let v = (-(x - cx) * cs - (y - cy) * sn) / cell;
         let i = v.floor();

@@ -16,6 +16,12 @@ pub fn primary(t: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(t.to_string()).color(BG)).fill(EMBER)
 }
 
+/// Pilih konfigurasi OpenColorIO. Variabel OCIO, bila ada, menentukan folder awalnya.
+pub fn pick_ocio() -> Option<String> {
+    let d = rfd::FileDialog::new().add_filter("OpenColorIO", &["ocio"]);
+    let d = match std::env::var_os("OCIO").map(std::path::PathBuf::from).and_then(|p| p.parent().map(|p| p.to_path_buf())) { Some(p) => d.set_directory(p), None => d };
+    d.pick_file().map(|f| f.to_string_lossy().into_owned())
+}
 impl App {
     pub fn dialogs(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.dialog.take() else { return };
@@ -252,8 +258,35 @@ impl App {
                         });
                         ui.end_row();
                         ui.label("View Transform");
-                        egui::ComboBox::from_id_salt("vt").selected_text(ColorSettings::VIEWS[(k.view as usize).min(2)]).width(230.).show_ui(ui, |ui| for (i, n) in ColorSettings::VIEWS.iter().enumerate() { ui.selectable_value(&mut k.view, i as u32, *n); });
+                        egui::ComboBox::from_id_salt("vt").selected_text(ColorSettings::VIEWS[(k.view as usize).min(5)]).width(230.).show_ui(ui, |ui| for (i, n) in ColorSettings::VIEWS.iter().enumerate() { ui.selectable_value(&mut k.view, i as u32, *n); });
                         ui.end_row();
+                        if k.view == 5 || !k.ocio.is_empty() {
+                            ui.label("OCIO Config");
+                            ui.horizontal(|ui| {
+                                let n = std::path::Path::new(&k.ocio).file_name().map_or("Belum dipilih".into(), |n| n.to_string_lossy().into_owned());
+                                ui.add(egui::Label::new(n).truncate());
+                                if ui.button("Browse...").clicked() { if let Some(f) = pick_ocio() { k.ocio = f } }
+                            });
+                            ui.end_row();
+                        }
+                        if k.view == 5 && !k.ocio.is_empty() {
+                            match bm_render::ocio::Config::open(&k.ocio) {
+                                Ok(c) => {
+                                    // Pilihan yang tidak ada di konfigurasi ini diganti yang pertama.
+                                    let d = c.displays();
+                                    if !d.contains(&k.ocio_display) { k.ocio_display = d.first().cloned().unwrap_or_default() }
+                                    let v = c.views(&k.ocio_display);
+                                    if !v.contains(&k.ocio_view) { k.ocio_view = v.first().cloned().unwrap_or_default() }
+                                    for (t, l, s) in [("Display", &d, &mut k.ocio_display), ("View", &v, &mut k.ocio_view)] {
+                                        ui.label(t);
+                                        egui::ComboBox::from_id_salt(t).selected_text(s.clone()).width(230.).show_ui(ui, |ui| for n in l { ui.selectable_value(s, n.clone(), n); });
+                                        ui.end_row();
+                                    }
+                                    if let Err(e) = c.view(&k.ocio_display, &k.ocio_view) { ui.label(""); ui.add(egui::Label::new(RichText::new(format!("Tampilan ini tidak bisa dipakai: {e}.")).small().color(ROSE)).wrap()); ui.end_row(); }
+                                }
+                                Err(e) => { ui.label(""); ui.label(RichText::new(e).small().color(ROSE)); ui.end_row(); }
+                            }
+                        }
                         ui.label("View Exposure");
                         ui.add(egui::Slider::new(&mut k.exposure, -6. ..=6.).suffix(" stop"));
                         ui.end_row();
@@ -264,6 +297,15 @@ impl App {
                     if ui.add_enabled(!k.plain(), egui::Button::new("Reset to Default")).clicked() { k = ColorSettings::default() }
                 });
                 if k != self.proj.color { self.edit("Project Settings", true, |p| p.color = k); self.engine.clear() }
+            }
+            Dialog::Speed(s) => {
+                keep &= window(ctx, "Measure Performance", 520., |ui| {
+                    ui.label(RichText::new(s.as_str()).font(mono(12.)));
+                    ui.add_space(6.);
+                    ui.label(RichText::new("Makin besar makin cepat. Hentikan pratinjau dan tutup program berat lain saat mengukur.").small().color(MUTED));
+                    ui.add_space(6.);
+                    if ui.add(primary("Copy Report")).clicked() { ui.ctx().copy_text(s.clone()) }
+                });
             }
             Dialog::Versions => {
                 let Some(path) = self.path.clone() else { return };

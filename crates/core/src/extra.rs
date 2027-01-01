@@ -45,6 +45,10 @@ pub const MORE: &[GSpec] = &[
         n("exposure", "Exposure (stops)", 0., -10., 10.), n("kelvin", "Color Temperature", 6500., 2000., 20000.), pc("tint", "Tint", 0., -100., 100.),
         ch("tone", "Display Rendering", 0, &["Filmic", "Soft", "Linear Clip"]), pc("sat", "Saturation", 100., 0., 400.), pc("amount", "Amount", 100., 0., 100.),
     ]),
+    g("fx.ocio", "OpenColorIO Transform", COL, &[
+        tx("config", "Configuration (.ocio)", "", false), tx("space", "Color Space", "", false),
+        ch("dir", "Direction", 0, &["Color Space to Project", "Project to Color Space"]), ch("code", "Footage Values", 0, &["Automatic", "As Stored", "Linear Light (EXR)"]),
+    ]),
     g("opt.mask", "Compositing Options", "Options", &[
         pc("opacity", "Effect Opacity", 100., 0., 100.), ch("mask", "Mask Reference", 0, &["None", "Mask 1", "Mask 2", "Mask 3", "Mask 4", "Mask 5", "Mask 6", "Mask 7", "Mask 8"]),
         ly("matte", "Matte Layer"), ch("matte_from", "Matte Uses", 0, &["Alpha", "Luma"]), ck("invert", "Invert", false),

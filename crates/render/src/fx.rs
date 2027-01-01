@@ -123,24 +123,52 @@ pub(crate) fn hsl(c: [f32; 3], f: impl Fn(&mut [f64; 3])) -> [f32; 3] {
 /// Jarak ke tepi alpha: >0 melebar, <0 menyusut. Dipakai choker dan outline.
 fn spread(b: &Buf, r: f32) -> Buf {
     // Dilasi lingkaran dipisah menjadi beberapa langkah kotak + diagonal kecil.
-    let mut o = b.clone();
+    // Hanya alpha yang dihitung, dan petak yang seluruh sekitarnya seragam dilewati: biasanya sebagian besar bidang.
+    const Z: usize = 32;
+    let (w, h) = (b.w, b.h);
+    let (gw, gh) = (w.div_ceil(Z), h.div_ceil(Z));
+    let mut a: Vec<f32> = b.px.par_iter().map(|p| p[3]).collect();
     let mut left = r.abs();
     let grow = r > 0.;
     while left > 0.01 {
         let s = left.min(1.);
-        let src = o.clone();
+        let src = std::mem::take(&mut a);
+        let rng: Vec<[f32; 2]> = (0..gw * gh).into_par_iter().map(|i| {
+            let (x0, y0) = (i % gw * Z, i / gw * Z);
+            (y0..(y0 + Z).min(h)).fold([f32::MAX, f32::MIN], |m, y| src[y * w + x0..y * w + (x0 + Z).min(w)].iter().fold(m, |m, v| [m[0].min(*v), m[1].max(*v)]))
+        }).collect();
+        // Di luar bidang dianggap kosong.
+        let still: Vec<bool> = (0..gw * gh).map(|i| {
+            let (x, y) = ((i % gw) as i32, (i / gw) as i32);
+            let v = rng[i];
+            v[0] == v[1] && (-1..=1).all(|dy| (-1..=1).all(|dx| { let (x, y) = (x + dx, y + dy); let q = if x < 0 || y < 0 || x >= gw as i32 || y >= gh as i32 { [0.; 2] } else { rng[y as usize * gw + x as usize] }; q == v }))
+        }).collect();
+        let get = |x: i32, y: i32| if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 { 0. } else { src[y as usize * w + x as usize] };
+        let at = |x: f32, y: f32| {
+            let (x, y) = (x - 0.5, y - 0.5);
+            let (fx, fy) = (x.floor(), y.floor());
+            let (u, v, i, j) = (x - fx, y - fy, fx as i32, fy as i32);
+            lerp(lerp(get(i, j), get(i + 1, j), u), lerp(get(i, j + 1), get(i + 1, j + 1), u), v)
+        };
         let diag = std::f32::consts::FRAC_1_SQRT_2 * s;
-        o.map(|x, y, p| {
-            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let mut a = p[3];
-            for (dx, dy) in [(s, 0.), (-s, 0.), (0., s), (0., -s), (diag, diag), (-diag, diag), (diag, -diag), (-diag, -diag)] {
-                let q = src.sample(cx + dx, cy + dy)[3];
-                a = if grow { a.max(q) } else { a.min(q) };
+        a = vec![0.; w * h];
+        a.par_chunks_mut(w).enumerate().for_each(|(y, row)| for (k, o) in row.chunks_mut(Z).enumerate() {
+            let base = y * w + k * Z;
+            if still[y / Z * gw + k] { o.copy_from_slice(&src[base..base + o.len()]); continue }
+            for (x, o) in o.iter_mut().enumerate() {
+                let (cx, cy, mut a) = ((k * Z + x) as f32 + 0.5, y as f32 + 0.5, src[base + x]);
+                if a == if grow { 1. } else { 0. } { *o = a; continue }
+                for (dx, dy) in [(s, 0.), (-s, 0.), (0., s), (0., -s), (diag, diag), (-diag, diag), (diag, -diag), (-diag, -diag)] {
+                    let q = at(cx + dx, cy + dy);
+                    a = if grow { a.max(q) } else { a.min(q) };
+                }
+                *o = a;
             }
-            [a; 4]
         });
         left -= s;
     }
+    let mut o = b.like();
+    o.px.par_iter_mut().zip(&a).for_each(|(o, a)| *o = [*a; 4]);
     o
 }
 
@@ -178,7 +206,7 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             b = b.pad(pad_for(l));
             let (dx, dy) = compass(p.f("angle"));
             let n = ((l * 2.) as i32).clamp(3, 160);
-            b.gen(|x, y| {
+            b.gen_near(l, |x, y| {
                 let mut a = [0f32; 4];
                 for i in 0..n {
                     let k = (i as f32 / (n - 1) as f32 * 2. - 1.) * l;
@@ -218,6 +246,9 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.bilateral" => {
             let (r, th) = ((p.f("radius") * s).clamp(1., 40.), p.f("threshold") / 100.);
             let st = (r / 5.).max(1.);
+            // Bobot jarak sama untuk semua piksel; bobot warna memakai pendekatan eksponen yang murah.
+            let near: [f32; 121] = std::array::from_fn(|i| { let (u, v) = (i as i32 % 11 - 5, i as i32 / 11 - 5); (-(u * u + v * v) as f32 / 14.).exp() });
+            let fall = |d: f32| { let v = (1. - d / 64.).max(0.); let v = v * v; let v = v * v; let v = v * v; let v = v * v; let v = v * v; v * v };
             b.gen(|x, y| {
                 let c = b.sample(x, y);
                 let (mut a, mut w) = ([0f32; 4], 0.);
@@ -225,7 +256,7 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
                     for i in -5..=5 {
                         let q = b.clamped((x + i as f32 * st) as i32, (y + j as f32 * st) as i32);
                         let d = ((q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2) + (q[2] - c[2]).powi(2)) / (th * th);
-                        let k = (-(i * i + j * j) as f32 / 14. - d).exp();
+                        let k = near[((j + 5) * 11 + i + 5) as usize] * fall(d);
                         for n in 0..4 { a[n] += q[n] * k }
                         w += k;
                     }
@@ -247,7 +278,8 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             }).collect();
             let w = b.clone();
             let gain = |q: Px| 1. + br * smooth(th, 1., luma(q));
-            b.map(|x, y, _| {
+            b = w.gen_near(r * 1.5, |x, y| {
+                let (x, y) = (x as usize, y as usize);
                 let (mut a, mut k) = ([0f32; 4], 0f32);
                 for (dx, dy) in &pts {
                     let q = w.get((x as f32 + dx).round() as i32, (y as f32 + dy).round() as i32);
@@ -832,10 +864,10 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let r = r.min(8);
             b.gen(|x, y| {
                 let (x, y) = (x as i32, y as i32);
-                let mut v: Vec<Px> = Vec::with_capacity(((2 * r + 1) * (2 * r + 1)) as usize);
-                for j in -r..=r { for i in -r..=r { v.push(b.clamped(x + i, y + j)) } }
-                let m = v.len() / 2;
-                std::array::from_fn(|c| { v.select_nth_unstable_by(m, |a, b| a[c].total_cmp(&b[c])); v[m][c] })
+                let mut v = [[0f32; 289]; 4];
+                let mut n = 0;
+                for j in -r..=r { for i in -r..=r { let q = b.clamped(x + i, y + j); for c in 0..4 { v[c][n] = q[c] } n += 1 } }
+                std::array::from_fn(|c| { let v = &mut v[c][..n]; if v.iter().all(|q| *q == v[0]) { return v[0] } v.select_nth_unstable_by(n / 2, f32::total_cmp); v[n / 2] })
             })
         }
         // ---------- Simulasi ----------
@@ -915,12 +947,42 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             b = b.pad(pad_for(len));
             let src = b.clone();
             let n = (len as usize).clamp(1, 2000);
+            // Petak kosong dilompati, dan pencarian berhenti begitu sisanya tidak mungkin lebih besar.
+            const Z: usize = 16;
+            let gw = src.w.div_ceil(Z);
+            let gh = src.h.div_ceil(Z);
+            let full: Vec<bool> = (0..gw * gh).into_par_iter().map(|i| { let (x0, y0) = (i % gw * Z, i / gw * Z); (y0..(y0 + Z).min(src.h)).any(|y| src.px[y * src.w + x0..y * src.w + (x0 + Z).min(src.w)].iter().any(|p| p[3] > 0.)) }).collect();
+            // Petak yang jalur bayangannya tidak pernah mendekati isi tidak perlu dihitung sama sekali.
+            let lit: Vec<bool> = (0..gw * gh).into_par_iter().map(|i| {
+                let (cx, cy) = (((i % gw) as f32 + 0.5) * Z as f32, ((i / gw) as f32 + 0.5) * Z as f32);
+                (0..=(n + Z / 2) / (Z / 2)).any(|k| {
+                    let d = (k * Z / 2) as f32;
+                    let (x, y) = (((cx - ux * d) / Z as f32).floor() as i32, ((cy - uy * d) / Z as f32).floor() as i32);
+                    (-1..=1).any(|j| (-1..=1).any(|i| { let (x, y) = (x + i, y + j); x >= 0 && y >= 0 && x < gw as i32 && y < gh as i32 && full[y as usize * gw + x as usize] }))
+                })
+            }).collect();
             // Bayangan padat: nilai alpha terbesar sepanjang arah datangnya cahaya.
             b.map(|x, y, q| {
+                if q[3] >= 1. || !lit[y / Z * gw + x / Z] { return q }
                 let mut m = 0f32;
-                for i in 1..=n {
-                    let a = src.get((x as f32 - ux * i as f32).round() as i32, (y as f32 - uy * i as f32).round() as i32)[3];
-                    if a > 0. { m = m.max(a * (1. - fa * i as f32 / n as f32)); if a > 0.99 { break } }
+                let mut i = 1;
+                while i <= n {
+                    let (px, py) = (x as f32 - ux * i as f32, y as f32 - uy * i as f32);
+                    let (u, v) = (px.round(), py.round());
+                    if u < 0. && ux >= 0. || v < 0. && uy >= 0. || u >= src.w as f32 && ux <= 0. || v >= src.h as f32 && uy <= 0. { break }
+                    if u >= 0. && v >= 0. && u < src.w as f32 && v < src.h as f32 {
+                        let (bx, by) = (u as usize / Z, v as usize / Z);
+                        if !full[by * gw + bx] {
+                            // Langkah sampai keluar dari petak ini, dikurangi satu untuk pembulatan.
+                            let exit = |p: f32, d: f32, b: usize| if d > 1e-6 { (p - (b * Z) as f32) / d } else if d < -1e-6 { (((b + 1) * Z) as f32 - p) / -d } else { f32::MAX };
+                            i += (exit(px, ux, bx).min(exit(py, uy, by)) - 1.).max(1.) as usize;
+                            continue;
+                        }
+                        let a = src.px[v as usize * src.w + u as usize][3];
+                        if a > 0. { m = m.max(a * (1. - fa * i as f32 / n as f32)); if a > 0.99 { break } }
+                    }
+                    i += 1;
+                    if m >= 1. - fa * i as f32 / n as f32 { break }
                 }
                 over(q, premul(c, m * o))
             });

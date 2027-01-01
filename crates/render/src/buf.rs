@@ -112,6 +112,24 @@ impl Buf {
         o.map(|x, y, _| f(x as f32 + 0.5, y as f32 + 0.5));
         o
     }
+    /// Seperti [`gen`](Self::gen) untuk filter yang hanya membaca piksel sejauh `r`: petak yang sekitarnya kosong langsung kosong.
+    pub fn gen_near(&self, r: f32, f: impl Fn(f32, f32) -> Px + Sync) -> Buf {
+        const Z: usize = 32;
+        let (gw, gh) = (self.w.div_ceil(Z), self.h.div_ceil(Z));
+        let full: Vec<bool> = (0..gw * gh).into_par_iter().map(|i| { let (x0, y0) = (i % gw * Z, i / gw * Z); (y0..(y0 + Z).min(self.h)).any(|y| self.px[y * self.w + x0..y * self.w + (x0 + Z).min(self.w)].iter().any(|p| *p != [0.; 4])) }).collect();
+        // Jumlah kumulatif supaya pertanyaan "ada isi di kotak ini?" murah.
+        let mut sum = vec![0u32; (gw + 1) * (gh + 1)];
+        for y in 0..gh { for x in 0..gw { sum[(y + 1) * (gw + 1) + x + 1] = sum[y * (gw + 1) + x + 1] + sum[(y + 1) * (gw + 1) + x] - sum[y * (gw + 1) + x] + full[y * gw + x] as u32 } }
+        let k = ((r.max(0.) + 2.) / Z as f32).ceil() as usize;
+        let need: Vec<bool> = (0..gw * gh).map(|i| {
+            let (x, y) = (i % gw, i / gw);
+            let (x0, y0, x1, y1) = (x.saturating_sub(k), y.saturating_sub(k), (x + k + 1).min(gw), (y + k + 1).min(gh));
+            sum[y1 * (gw + 1) + x1] + sum[y0 * (gw + 1) + x0] != sum[y0 * (gw + 1) + x1] + sum[y1 * (gw + 1) + x0]
+        }).collect();
+        let mut o = self.like();
+        o.map(|x, y, _| if need[y / Z * gw + x / Z] { f(x as f32 + 0.5, y as f32 + 0.5) } else { [0.; 4] });
+        o
+    }
     /// Koordinat layer → indeks piksel buffer.
     #[inline]
     pub fn to_px(&self, p: [f64; 2]) -> [f32; 2] {

@@ -63,30 +63,65 @@ fn tone(b: &Buf, x: i32, y: i32) -> f32 {
 
 // ---------- Lukisan ----------
 /// Penghalus yang menjaga tepi: tiap sektor dirata-rata, yang paling rata paling berpengaruh.
-fn kuwahara(b: &Buf, r: f32, sharp: f32) -> Buf {
-    if r < 0.8 { return b.clone() }
+/// Titik-titik kuas dalam delapan juring dan jarak antarcincinnya.
+pub(crate) fn brush(r: f32) -> (Vec<Vec<(f32, f32)>>, f32) {
     // Paling banyak 4 cincin; kuas besar memakai gambar yang sudah dihaluskan supaya tidak berbintik.
     let rings = (r.ceil() as i32).clamp(2, 4);
     let step = r / rings as f32;
-    let src = if step > 1.4 { gauss(b, step * 0.4, step * 0.4, true) } else { b.clone() };
     let mut off: Vec<Vec<(f32, f32)>> = vec![vec![]; 8];
     for i in 1..=rings { let n = 8 * i; for j in 0..n { let a = (j as f32 + 0.5) / n as f32 * TAU; let d = i as f32 * step; off[(a / TAU * 8.) as usize % 8].push((a.cos() * d, a.sin() * d)) } }
-    let e = 2. + sharp * 10.;
-    b.gen(|x, y| {
-        let c = src.sample_clamp(x, y);
-        let (mut o, mut w) = ([0f32; 4], 0f32);
-        for s in &off {
-            let (mut m, mut v) = (c, luma(c) * luma(c));
-            for (dx, dy) in s { let q = src.sample_clamp(x + dx, y + dy); for k in 0..4 { m[k] += q[k] } let l = luma(q); v += l * l }
-            let n = (s.len() + 1) as f32;
-            let m = m.map(|v| v / n);
-            let var = (v / n - luma(m) * luma(m)).max(0.);
-            let k = 1. / (1. + (var.sqrt() * 60.).powf(e.min(9.)));
-            for i in 0..4 { o[i] += m[i] * k }
-            w += k;
+    (off, step)
+}
+fn kuwahara(b: &Buf, r: f32, sharp: f32) -> Buf {
+    if r < 0.8 { return b.clone() }
+    let (off, step) = brush(r);
+    let src = if step > 1.4 { gauss(b, step * 0.4, step * 0.4, true) } else { b.clone() };
+    let e = (2. + sharp * 10.).min(9.);
+    // Tepi diulang ke luar, jadi tiap titik kuas cukup geseran tetap dengan empat bobot yang sama di semua piksel.
+    let m = r.ceil() as usize + 2;
+    let (w, pw) = (b.w, b.w + 2 * m);
+    let big: Vec<Px> = (0..pw * (b.h + 2 * m)).into_par_iter().map(|i| src.clamped((i % pw) as i32 - m as i32, (i / pw) as i32 - m as i32)).collect();
+    let taps: Vec<Vec<(isize, [f32; 4])>> = off.iter().map(|s| s.iter().map(|(dx, dy)| {
+        let (fx, fy) = (dx.floor(), dy.floor());
+        let (u, v) = (dx - fx, dy - fy);
+        (fy as isize * pw as isize + fx as isize, [(1. - u) * (1. - v), u * (1. - v), (1. - u) * v, u * v])
+    }).collect()).collect();
+    // Baris yang seluruh sekitarnya satu warna (bidang kosong, latar polos) tidak berubah.
+    const Z: usize = 32;
+    let gw = pw.div_ceil(Z);
+    let even: Vec<Option<Px>> = (0..gw * (b.h + 2 * m)).into_par_iter().map(|i| { let a = &big[i / gw * pw + i % gw * Z..i / gw * pw + (i % gw * Z + Z).min(pw)]; a.iter().all(|q| *q == a[0]).then_some(a[0]) }).collect();
+    let mut o = b.like();
+    o.px.par_chunks_mut(w).enumerate().for_each(|(y, row)| for (c, row) in row.chunks_mut(Z).enumerate() {
+        let x0 = c * Z;
+        let (g0, g1) = (x0 / Z, (x0 + row.len() - 1 + 2 * m) / Z);
+        let q0 = even[(y + m) * gw + g0];
+        if q0.is_some() && (y..=y + 2 * m).all(|j| (g0..=g1).all(|i| even[j * gw + i] == q0)) { row.fill(q0.unwrap_or([0.; 4])); continue }
+        for (x, o) in row.iter_mut().enumerate() {
+            let at = ((y + m) * pw + x0 + x + m) as isize;
+            let c = big[at as usize];
+            let lc = luma(c);
+            let (mut a, mut w) = ([0f32; 4], 0f32);
+            for s in &taps {
+                let (mut m, mut v) = (c, lc * lc);
+                for (d, k) in s {
+                    let i = (at + d) as usize;
+                    let (p, q) = (&big[i..i + 2], &big[i + pw..i + pw + 2]);
+                    let t: Px = std::array::from_fn(|n| p[0][n] * k[0] + p[1][n] * k[1] + q[0][n] * k[2] + q[1][n] * k[3]);
+                    for n in 0..4 { m[n] += t[n] }
+                    let l = luma(t);
+                    v += l * l;
+                }
+                let n = 1. / (s.len() + 1) as f32;
+                let m = m.map(|v| v * n);
+                let l = luma(m);
+                let k = 1. / (1. + ((v * n - l * l).max(0.).sqrt() * 60.).powf(e));
+                for n in 0..4 { a[n] += m[n] * k }
+                w += k;
+            }
+            *o = a.map(|v| v / w.max(1e-9));
         }
-        o.map(|v| v / w.max(1e-9))
-    })
+    });
+    o
 }
 fn oil(b: Buf, p: &Params) -> Buf {
     let (r, sh, re, st, a) = (p.f("size") * b.scale, p.f("sharp") / 100., p.f("relief") / 100., p.f("sat") / 100., p.f("light").to_radians());
@@ -94,7 +129,10 @@ fn oil(b: Buf, p: &Params) -> Buf {
     let q = kuwahara(&q, r * 0.6, sh);
     let (sn, cs) = a.sin_cos();
     // Relief cat: guratan searah tepi, lalu diterangi dari samping.
-    let h = |x: i32, y: i32| { let (gx, gy) = (tone(&q, x + 2, y) - tone(&q, x - 2, y), tone(&q, x, y + 2) - tone(&q, x, y - 2)); let t = (-gx).atan2(gy + 1e-5) * smooth(0.005, 0.05, gx.hypot(gy)); let (u, v) = rot2(x as f32, y as f32, -t); noise3(u / (r * 2.2).max(2.), v / (r * 0.32).max(0.9), 0., 7) * 0.6 + tone(&q, x, y) * 0.8 };
+    let h0 = |x: i32, y: i32| { let (gx, gy) = (tone(&q, x + 2, y) - tone(&q, x - 2, y), tone(&q, x, y + 2) - tone(&q, x, y - 2)); let t = (-gx).atan2(gy + 1e-5) * smooth(0.005, 0.05, gx.hypot(gy)); let (u, v) = rot2(x as f32, y as f32, -t); noise3(u / (r * 2.2).max(2.), v / (r * 0.32).max(0.9), 0., 7) * 0.6 + tone(&q, x, y) * 0.8 };
+    let (w, e) = (q.w + 2, q.px.iter().any(|q| q[3] > 0.) && re > 0.);
+    let hs: Vec<f32> = if e { (0..w * (q.h + 2)).into_par_iter().map(|i| h0((i % w) as i32 - 1, (i / w) as i32 - 1)).collect() } else { vec![] };
+    let h = |x: i32, y: i32| hs[(y + 1) as usize * w + (x + 1) as usize];
     let mut o = q.clone();
     o.map(|x, y, c| {
         if c[3] <= 0. { return c }

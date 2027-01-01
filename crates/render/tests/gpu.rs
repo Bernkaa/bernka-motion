@@ -87,7 +87,7 @@ fn every_effect_matches_cpu() {
                 }
             }
             // Efek ini memperkuat selisih kecil antara kabur kotak bertumpuk (CPU) dan Gauss murni (GPU).
-            let amp = matches!(*k, "fx.zebra" | "fx.bandpass" | "fx.specglow");
+            let amp = matches!(*k, "fx.zebra" | "fx.bandpass" | "fx.specglow" | "fx.energy");
             if g.prop("done").is_some_and(|p| p.value.num() == 0.) {
                 g.prop_mut("done").unwrap().value = Value::Num(40.);
             }
@@ -116,7 +116,7 @@ fn color_managed_compositing_matches_cpu() {
             c.blend = m;
             c.matte = Some(Matte { layer: mk.id, mode: MatteMode::Luma });
             let b = solid("b", [0.; 4], vec![new_group("fx.ramp", z())]);
-            check(&format!("warna {linear} {hdr} {m:?}"), render(vec![adj, c, mk, a, b], |p, _| p.color = ColorSettings { linear, hdr, view: 1, exposure: -0.5 }, 0.), 0.8, 0.012, &mut bad);
+            check(&format!("warna {linear} {hdr} {m:?}"), render(vec![adj, c, mk, a, b], |p, _| p.color = ColorSettings { linear, hdr, view: 1, exposure: -0.5, ..Default::default() }, 0.), 0.8, 0.012, &mut bad);
         }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));

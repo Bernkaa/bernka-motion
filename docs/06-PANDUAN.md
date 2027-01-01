@@ -39,6 +39,9 @@ Pilih layer yang Position-nya punya keyframe. Titik dan gagangnya tampil di view
 ## Impor SVG dan Photoshop
 Impor `.svg`, `.psd`, atau `.psb` seperti media lain. Hasilnya komposisi dengan layer yang terpisah. Bila ada bagian yang tidak bisa dibawa, pesannya muncul setelah impor. Teks Photoshop masuk sebagai gambar.
 
+## Impor proyek After Effects
+**File > Import > After Effects Project** membuka `.aep` atau `.aepx`. Semua komposisinya masuk ke panel Project, siap disunting. Footage dicari di letak aslinya, lalu di sekitar berkas proyek; yang tidak ketemu bisa disambungkan lewat **File > Dependencies > Find Missing Footage**. Setelah impor, bilah status menyebut apa saja yang tidak punya padanan, misalnya efek dari plugin komersial. Berkas aslinya tidak diubah. Periksa hasilnya sebelum dipakai untuk pekerjaan akhir.
+
 ## Pembaruan
 Versi baru diunduh sendiri di latar belakang dan dipasang saat aplikasi ditutup. Bila tombol **Restart to Update** muncul di kanan atas, klik untuk memasangnya saat itu juga; proyek yang belum disimpan ditanyakan dulu. Periksa kapan saja lewat **Help > Check for Updates**, atau matikan di **Edit > Preferences > Updates**.
 
@@ -124,8 +127,11 @@ Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk me
 
 Untuk hasil bermutu tinggi, pilih **OpenEXR**, **PNG 16-bit**, atau **H.265 10-bit** di Render Queue. **Effect > Export Look as LUT** menyimpan warna layer terpilih sebagai `.cube` untuk aplikasi lain; efek yang bergantung pada letak piksel dilewati dan disebutkan.
 
+**ACES dan OpenColorIO**: di View Transform pilih **ACES 1.3 SDR** atau **ACES 2.0 SDR**, atau **OpenColorIO Config** lalu pilih berkas `.ocio`, layar, dan tampilannya. Untuk mengubah ruang warna satu layer saja, pasang efek **OpenColorIO Transform**. Tampilan HDR dan berkas CLF belum didukung.
+
 ## Menghapus latar dan objek
 - **Remove Background** (Effect > Matte) membuang latar tanpa green screen. Paling baik untuk satu objek utama yang jelas.
+- **Model AI teliti**: pilih **Effect > Download Detailed AI Model** sekali (170 MB), lalu ubah **AI Model** menjadi **Detailed**. Tepinya jauh lebih rapi, tetapi butuh beberapa detik per frame dan sekitar 900 MB memori.
 - **Select Subject** di Roto Brush memilih objek utama sebagai coretan awal; lanjutkan dengan **Propagate** seperti biasa. Pakai ini bila tepi atau pilihannya perlu dibetulkan.
 - **Content-Aware Fill** (Effect > Matte) mengisi bagian yang transparan. Buat mask di sekeliling benda yang ingin dihilangkan, lalu pasang efeknya; mode mask-nya diubah ke **Subtract** otomatis. Beri keyframe pada Mask Path bila bendanya bergerak. Latarnya diambil dari frame lain saat tidak tertutup; yang tidak pernah terlihat disusun dari tekstur sekitarnya.
 - **Track Target** di Clone Patch menempelkan tambalan pada gerakan gambar.
@@ -153,6 +159,8 @@ Tombol di bagian atas efek pada Effect Controls membuka jendela perancang. Kiri 
 - **Efek lain** yang punya preset memakai **Browse Presets**.
 
 ## Bila lambat
+**Help > Measure Performance** mengukur enam komposisi khas di kartu grafis dan prosesor Anda, lalu menyalin laporannya. Sertakan laporan itu bila melaporkan kelambatan.
+
 Edit > Preferences menunjukkan apakah GPU sedang dipakai dan berapa ruang cache disk. Garis hijau di timeline berarti frame ada di memori, biru berarti ada di disk. Bayangan dengan Shadow Diffusion termasuk yang paling berat; isi 0 selagi menyunting.
 
 Turunkan Resolution di bawah viewer, matikan motion blur komposisi selagi menyunting, atau naikkan memori pratinjau di Edit > Preferences.

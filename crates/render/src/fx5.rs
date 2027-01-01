@@ -209,7 +209,30 @@ fn streak(b: Buf, p: &Params, ana: bool) -> Buf {
     let mut q = src;
     let pass = (len.max(4.).log(4.).ceil() as i32).clamp(2, 7);
     let decay = (-4.5f32 / len).exp();
-    let run = |src: &Buf, sg: f32| { let mut q = src.clone(); for m in 0..pass { let st = 4f32.powi(m); q = q.gen(|x, y| { let mut s = [0f32; 4]; for j in 0..4 { let d = j as f32 * st; let w = decay.powf(d); if w > 1e-3 { s = add(s, mul(q.sample(x - cs * d * sg, y - sn * d * sg), w)) } } s }) } q };
+    let run = |src: &Buf, sg: f32| {
+        // Guratan tegak: peluruhan eksponensial dihitung sekali jalan per kolom.
+        if !ana {
+            let mut q = src.clone();
+            let (w, h) = (q.w, q.h);
+            let band = (w / 64).max(1);
+            let cols: Vec<Vec<Px>> = (0..w.div_ceil(band)).into_par_iter().map(|i| {
+                let (a, z) = (i * band, ((i + 1) * band).min(w));
+                let n = z - a;
+                let mut o = vec![[0f32; 4]; n * h];
+                for k in 0..h {
+                    let y = if sg > 0. { k } else { h - 1 - k };
+                    for x in 0..n {
+                        let p = if k == 0 { [0.; 4] } else { o[(if sg > 0. { y - 1 } else { y + 1 }) * n + x] };
+                        let s = src.px[y * w + a + x];
+                        o[y * n + x] = std::array::from_fn(|c| s[c] + p[c] * decay);
+                    }
+                }
+                o
+            }).collect();
+            q.px.par_chunks_mut(w).enumerate().for_each(|(y, r)| for (i, c) in cols.iter().enumerate() { let n = c.len() / h; r[i * band..i * band + n].copy_from_slice(&c[y * n..(y + 1) * n]) });
+            return q;
+        }
+        let mut q = src.clone(); for m in 0..pass { let st = 4f32.powi(m); q = q.gen_near(st * 3., |x, y| { let mut s = [0f32; 4]; for j in 0..4 { let d = j as f32 * st; let w = decay.powf(d); if w > 1e-3 { s = add(s, mul(q.sample(x - cs * d * sg, y - sn * d * sg), w)) } } s }) } q };
     let (f, r) = rayon::join(|| (dir != 1).then(|| run(&q, 1.)), || (dir != 2).then(|| run(&q, -1.)));
     let norm = k * (1. - decay) * if f.is_some() && r.is_some() { 1. } else { 2. } * 1.6;
     q.map(|x, y, _| { let i = y * b.w + x; let g = |o: &Option<Buf>| o.as_ref().map_or([0.; 4], |o| o.px[i]); mul(add(g(&f), g(&r)), norm) });

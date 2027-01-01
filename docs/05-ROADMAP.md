@@ -26,10 +26,11 @@
 | 0.22 | Teks ketik dan acak, putaran 3D per huruf, `sampleImage` | Selesai |
 | 0.23 | 26 efek lagi dan penggabungan linear di GPU | Selesai; kecepatan di kartu grafis sungguhan belum diukur |
 | **1.0** | Format proyek dibekukan, pemulihan per jendela, uji ketahanan berkas | Selesai; belum ada laporan kehilangan data yang terbuka |
+| 1.1 | Impor `.aep`, ACES dan OpenColorIO, model AI teliti, alat ukur kecepatan, 7 efek lagi di GPU | Selesai; kecepatan di kartu grafis sungguhan menunggu laporan pengguna |
 
 Versi 0.19 sampai 0.23 adalah tahap pengerjaan dan terbit sekaligus sebagai 1.0.
 
-## Setelah 1.0
-Belum dijadwalkan: feather mask per titik, impor AI berlapis, Mesh Warp dan koreksi lensa di pelacak bidang, efek berbasis simpul, skrip.
+## Setelah 1.1
+Belum dijadwalkan: memperluas impor `.aep` dari proyek nyata, tampilan HDR, feather mask per titik, impor AI berlapis, Mesh Warp dan koreksi lensa di pelacak bidang, efek berbasis simpul, skrip.
 
 Urutan bisa berubah menurut masukan pengguna.

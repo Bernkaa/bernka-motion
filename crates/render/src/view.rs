@@ -1,10 +1,10 @@
 //! Manajemen warna: penggabungan linear, rentang di atas putih, dan view transform untuk layar dan berkas.
 //! Buffer selalu menyimpan nilai berkode sRGB (boleh melebihi 1) dengan alfa premultiplied.
 use crate::buf::{over, unmul, Buf, Px};
-use crate::{blend, fx8};
+use crate::{blend, fx8, ocio};
 use bm_core::{Blend, ColorSettings};
 use glam::Vec3;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 const N: usize = 4096;
 static LIN: LazyLock<Vec<f32>> = LazyLock::new(|| (0..=N).map(|i| lin_exact(i as f32 / N as f32)).collect());
@@ -62,6 +62,16 @@ fn show(k: &ColorSettings, gain: f32, p: Px) -> Px {
 pub fn apply(k: &ColorSettings, b: &mut Buf) {
     if k.has_view() {
         let g = 2f32.powf(k.exposure as f32);
+        // Tampilan resmi memberi kode layar langsung.
+        let p = match k.view { 3 => Some(Arc::new(ocio::aces_view(false).clone())), 4 => Some(Arc::new(ocio::aces_view(true).clone())), 5 => ocio::Config::open(&k.ocio).and_then(|c| c.view(&k.ocio_display, &k.ocio_view)).ok(), _ => None };
+        if let Some(q) = p {
+            return b.map(|_, _, p| {
+                if p[3] <= 0. { return p }
+                let u = unmul(p);
+                let o = q.run([lin(u[0]) * g, lin(u[1]) * g, lin(u[2]) * g]);
+                [o[0] * p[3], o[1] * p[3], o[2] * p[3], p[3]]
+            });
+        }
         b.map(|_, _, p| show(k, g, p));
     }
 }

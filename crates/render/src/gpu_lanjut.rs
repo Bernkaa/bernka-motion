@@ -9,6 +9,7 @@ use std::f32::consts::TAU;
 pub const MORE: &[&str] = &[
     "fx.lut", "fx.grade", "fx.halftone", "fx.colorama", "fx.clarity", "fx.lumacolor", "fx.splitblur", "fx.heat", "fx.pixstretch", "fx.bend", "fx.slice", "fx.cylinder", "fx.softshadow",
     "fx.anastreak", "fx.lens", "fx.holo", "fx.unmult", "fx.zebra", "fx.bandpass", "fx.prism", "fx.solarize", "fx.relief", "fx.specglow", "fx.darkglow", "fx.magnify", "fx.strobe",
+    "fx.shutter", "fx.outline", "fx.longshadow", "fx.oil", "fx.cartoon", "fx.bilateral", "fx.energy",
 ];
 /// Pembacaan tabel 3D: n, lo, 1/(hi-lo), lalu isinya mulai `$at`.
 fn table(v: &mut Vec<f32>, l: &Lut) -> usize {
@@ -22,6 +23,18 @@ fn table(v: &mut Vec<f32>, l: &Lut) -> usize {
 const LUT3: &str = "let ln = i32(P[LAT]); let lp = clamp((v - vec3<f32>(P[LAT + 1], P[LAT + 2], P[LAT + 3])) * vec3<f32>(P[LAT + 4], P[LAT + 5], P[LAT + 6]), vec3<f32>(0.0), vec3<f32>(1.0)) * f32(ln - 1);
     let li = min(vec3<i32>(lp), vec3<i32>(ln - 2)); let lf = lp - vec3<f32>(li); var lo = vec3<f32>(0.0);
     for (var k = 0; k < 8; k++) { let q = vec3<i32>(k & 1, (k >> 1u) & 1, k >> 2u); let w3 = select(1.0 - lf, lf, q == vec3<i32>(1)); let j = LAT + 7 + 3 * ((li.x + q.x) + ln * ((li.y + q.y) + ln * (li.z + q.z))); lo += vec3<f32>(P[j], P[j + 1], P[j + 2]) * w3.x * w3.y * w3.z; }";
+/// Sapuan kuas: pasangan `kuwahara` di `fx6.rs`.
+fn brush(g: &Gpu, b: &GImg, r: f32, sharp: f32) -> GImg {
+    if r < 0.8 { return b.clone() }
+    let (off, step) = crate::fx6::brush(r);
+    let src = if step > 1.4 { g.gauss(b, step * 0.4, step * 0.4, true) } else { b.clone() };
+    let mut v = vec![(2. + sharp * 10.).min(9.)];
+    v.extend(off.iter().map(|o| o.len() as f32));
+    v.extend(off.iter().flatten().flat_map(|o| [o.0, o.1]));
+    g.map("kuas", "let lc = luma(q); var o = vec4<f32>(0.0); var w = 0.0; var j = 9; for (var s = 0; s < 8; s++) { let n = i32(P[1 + s]); var m = q; var v = lc * lc;
+        for (var i = 0; i < n; i++) { let t = smpc(x + P[j], y + P[j + 1]); j += 2; m += t; let l = luma(t); v += l * l; } let c = f32(n + 1); m = m / c; let lm = luma(m); let d = sqrt(max(v / c - lm * lm, 0.0)) * 60.0;
+        let k = 1.0 / (1.0 + pow(max(d, 1e-9), P[0])); o += m * k; w += k; } return o / max(w, 1e-9);", &src, None, b.dim(), &v)
+}
 pub(super) fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
     let (s, k) = (b.scale, p.group.kind.as_str());
     let lt = cx.layer.local(cx.t);
@@ -317,6 +330,81 @@ pub(super) fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
                 1 => rgb!("fx.strobe", b, "r = mix(c, max(1.0 - c, vec3<f32>(0.0)), P[0]);", [k]),
                 _ => None.or_else(|| rgb!("fx.strobe2", b, "r = mix(c, vec3<f32>(P[1], P[2], P[3]), P[0]);", [k, c[0], c[1], c[2]])),
             }
+        }
+        "fx.shutter" => {
+            let (len, kk, c, dir) = (p.f("length") * s, p.f("intensity"), p.c("color"), p.i("dir"));
+            if kk <= 0. || len < 1. { return same() }
+            let b = &g.pad(b, pad_for(len * 0.5));
+            let th = pc("threshold");
+            let h = hot!(b, th - 0.1, (th + 0.08).min(1.));
+            let src = if 0.4 * s > 0.6 { g.gauss(&h, 0.4 * s, 0.4 * s, true) } else { h };
+            let pass = (len.max(4.).log(4.).ceil() as i32).clamp(2, 7);
+            let decay = (-4.5f32 / len).exp();
+            let run = |sg: f32| { let mut q = src.clone(); for m in 0..pass { let st = 4f32.powi(m); q = g.map("fx.shutter1", "var s = q; for (var j = 1; j < 4; j++) { let d = f32(j) * P[1]; let w = pow(P[2], d); if (w > 1e-3) { s += at(i32(x), i32(y) - i32(d * P[0])) * w; } } return s;", &q, None, q.dim(), &[sg, st, decay]) } q };
+            let n = kk * (1. - decay) * 1.6;
+            let q = match dir {
+                1 => g.map("lanjut_kali", "return q * P[0];", &run(-1.), None, b.dim(), &[n * 2.]),
+                2 => g.map("lanjut_kali", "return q * P[0];", &run(1.), None, b.dim(), &[n * 2.]),
+                _ => g.map("fx.anastreak2", "return (q + aat(i32(x), i32(y))) * P[0];", &run(1.), Some(&run(-1.)), b.dim(), &[n]),
+            };
+            Some(g.map("fx.anastreak3", "var d = q; if (P[3] > 0.5) { d = vec4<f32>(0.0); } let v = aat(i32(x), i32(y)); let l = luma(v); return tambah(d, 1.0 - exp(-mix(vec3<f32>(l), v.xyz, 0.25) * vec3<f32>(P[0], P[1], P[2]) * 1.6));", b, Some(&q), b.dim(), &[c[0], c[1], c[2], 0.]))
+        }
+        "fx.outline" => {
+            let (c, w, o, ins) = (p.c("color"), p.f("width") * s, pc("opacity"), p.i("pos") == 1);
+            if w < 0.05 { return same() }
+            let b = &if ins { b.clone() } else { g.pad(b, pad_for(w) + 1) };
+            let (mut m, mut left) = (b.clone(), w);
+            while left > 0.01 {
+                let z = left.min(1.);
+                let f = |n: &'static str, op: &str, src: &GImg| g.map(n, &format!("let s = P[0]; let d = s * 0.70710678; var a = q.w; a = {op}(a, smp(x + s, y).w); a = {op}(a, smp(x - s, y).w); a = {op}(a, smp(x, y + s).w); a = {op}(a, smp(x, y - s).w); a = {op}(a, smp(x + d, y + d).w); a = {op}(a, smp(x - d, y + d).w); a = {op}(a, smp(x + d, y - d).w); a = {op}(a, smp(x - d, y - d).w); return vec4<f32>(a);"), src, None, b.dim(), &[z]);
+                m = if ins { f("fx.outline_susut", "min", &m) } else { f("fx.outline_tumbuh", "max", &m) };
+                left -= z;
+            }
+            Some(g.map("fx.outline", "let k = aat(i32(x), i32(y)).w; let c = pc(0); if (P[5] > 0.5) { return over(premul(c, max(q.w - k, 0.0) * P[4]), q); } return over(q, premul(c, k * P[4]));", b, Some(&m), b.dim(), &[c[0], c[1], c[2], c[3], o, ins as u32 as f32]))
+        }
+        "fx.longshadow" => {
+            let (a, len, c) = (p.f("angle").to_radians(), p.f("length") * s, p.c("color"));
+            if len < 1. { return same() }
+            let b = &g.pad(b, pad_for(len));
+            Some(g.map("fx.longshadow", "if (q.w >= 1.0) { return q; } let n = i32(P[6]); var m = 0.0; for (var i = 1; i <= n; i++) { let f = f32(i); let a = at(bulat(x - 0.5 - P[0] * f), bulat(y - 0.5 - P[1] * f)).w; if (a > 0.0) { m = max(m, a * (1.0 - P[7] * f / P[6])); if (a > 0.99) { break; } } } return over(q, premul(pc(2), m * P[8]));",
+                b, None, b.dim(), &[a.sin(), -a.cos(), c[0], c[1], c[2], c[3], (len as usize).clamp(1, 2000) as f32, pc("fade"), pc("opacity")]))
+        }
+        "fx.oil" => {
+            let (r, sh, a) = (p.f("size") * s, pc("sharp"), p.f("light").to_radians());
+            let q = brush(g, &brush(g, b, r, sh), r * 0.6, sh);
+            let h = g.map("fx.oil1", "let i = i32(x); let j = i32(y); let gx = nada(cl(i + 2, j)) - nada(cl(i - 2, j)); let gy = nada(cl(i, j + 2)) - nada(cl(i, j - 2)); let t = at2(-gx, gy + 1e-5) * sm(0.005, 0.05, hyp(gx, gy)); let u = rot2(x - 0.5, y - 0.5, -t); return vec4<f32>(noise3(u.x / P[0], u.y / P[1], 0.0, 7u) * 0.6 + nada(q) * 0.8);", &q, None, b.dim(), &[(r * 2.2).max(2.), (r * 0.32).max(0.9)]);
+            Some(g.map("fx.oil2", "if (q.w <= 0.0) { return q; } let i = i32(x); let j = i32(y); let k = ((acl(i + 1, j).x - acl(i - 1, j).x) * P[0] + (acl(i, j + 1).x - acl(i, j - 1).x) * P[1]) * P[2] * 0.5; let v = clamp(sat3(unmul(q).xyz, P[3]) * (1.0 - clamp(k, -0.5, 0.5)), vec3<f32>(0.0), vec3<f32>(1.0)); return vec4<f32>(v * q.w, q.w);", &q, Some(&h), b.dim(), &[a.cos(), a.sin(), pc("relief").max(0.), pc("sat")]))
+        }
+        "fx.cartoon" => {
+            let (ew, i) = ((p.f("width") * s).max(0.4), p.c("ink"));
+            let q = brush(g, b, p.f("smooth") * s, 0.5);
+            let t = g.map("fx.cartoon1", "var l = 1.0; if (q.w > 0.0) { l = luma(q) / q.w; } return vec4<f32>(l, l, l, 1.0);", b, None, b.dim(), &[]);
+            let d = g.map("fx.cartoon2", "return q - aat(i32(x), i32(y)) * 0.985;", &g.gauss(&t, ew, ew, true), Some(&g.gauss(&t, ew * 1.6, ew * 1.6, true)), b.dim(), &[]);
+            Some(g.map("fx.cartoon3", "if (q.w <= 0.0) { return q; } let u = unmul(q).xyz; let l = clamp(lum3(u), 1e-3, 1.0); let t = l * P[0]; let f = floor(t) + sm(0.5 - P[1] * 0.5 - 0.02, 0.5 + P[1] * 0.5 + 0.02, fract(t)); let k = clamp(f / P[0], 0.0, 1.0) / l; let v = sat3(min(u * k, vec3<f32>(1.0)), P[3]); let e = min(sm(0.004, -0.028, aat(i32(x), i32(y)).x) * P[2], 1.0); return vec4<f32>(clamp(mix(v, vec3<f32>(P[4], P[5], P[6]), e), vec3<f32>(0.0), vec3<f32>(1.0)) * q.w, q.w);",
+                &q, Some(&d), b.dim(), &[p.f("levels").round().max(2.), pc("soft"), pc("edge"), pc("sat"), i[0], i[1], i[2]]))
+        }
+        "fx.bilateral" => {
+            let (r, th) = ((p.f("radius") * s).clamp(1., 40.), pc("threshold"));
+            Some(g.map("fx.bilateral", "var a = vec4<f32>(0.0); var w = 0.0; for (var j = -5; j <= 5; j++) { for (var i = -5; i <= 5; i++) { let t = cl(i32(x + f32(i) * P[0]), i32(y + f32(j) * P[0])); let e = t.xyz - q.xyz; let k = exp(-f32(i * i + j * j) / 14.0 - dot(e, e) / P[1]); a += t * k; w += k; } } return a / w;", b, None, b.dim(), &[(r / 5.).max(1.), th * th]))
+        }
+        "fx.energy" => {
+            // Garis dari mask digambar CPU.
+            if p.i("source") == 1 && cx.layer.masks().any(|g| g.enabled) { return None }
+            let (core, glow, kk) = (p.f("core") * s, p.f("glow") * s, p.f("intensity"));
+            let fl = 1. - pc("flicker") * (0.5 + 0.5 * bm_core::noise::noise1(lt * p.n("speed") * 8., 91) as f32).clamp(0., 1.);
+            let (dist, dsz, ev) = (p.f("distort") * s, (p.f("dsize") * s).max(1.), (lt * p.n("speed")) as f32);
+            let b = &g.pad(b, pad_for(core + glow * 2. + dist));
+            let r = core.max(1.) * 0.5;
+            let line = g.map("fx.energy1", "return vec4<f32>(pow(max(1.0 - abs(q.w * 2.0 - 1.0), 0.0), 1.5));", &g.gauss(b, r, r, false), None, b.dim(), &[]);
+            let m = if dist < 0.05 { line } else {
+                g.map("fx.energy2", "let u = (x + P[2]) / P[0]; let v = (y + P[3]) / P[0]; let sd = u32(P[5]); return smp(x + fbm7(u, v, P[4], 3, sd) * P[1], y + fbm7(u + 31.7, v, P[4], 3, sd + 9u) * P[1]);", &line, None, b.dim(), &[dsz, dist, b.ox as f32, b.oy as f32, ev, p.n("seed") as u32 as f32])
+            };
+            let gl = |k: f32| { let r = (glow * k * 0.5).max(0.01); g.gauss(&m, r, r, false) };
+            let h = g.map("fx.energy3", "return vec4<f32>(q.x * P[0] + aat(i32(x), i32(y)).x * P[1]);", &gl(0.12), Some(&gl(0.35)), b.dim(), &[2.2, 3.2]);
+            let h = g.map("fx.energy3", "return vec4<f32>(q.x * P[0] + aat(i32(x), i32(y)).x * P[1]);", &h, Some(&gl(1.)), b.dim(), &[1., 6.]);
+            let h = g.map("fx.energy4", "return vec4<f32>(q.x * P[0], aat(i32(x), i32(y)).x * P[1], 0.0, 0.0);", &h, Some(&m), b.dim(), &[kk * fl, fl.max(0.4)]);
+            let (c, w) = (p.c("color"), p.c("core_color"));
+            Some(g.map("fx.energy5", "let v = aat(i32(x), i32(y)); var d = q; if (P[6] > 0.5) { d = vec4<f32>(0.0); } return tambah(d, 1.0 - exp(-pow(vec3<f32>(P[0], P[1], P[2]), vec3<f32>(1.6)) * v.x * 1.5) * (1.0 - min(vec3<f32>(P[3], P[4], P[5]) * v.y, vec3<f32>(1.0))));", b, Some(&h), b.dim(), &[c[0], c[1], c[2], w[0], w[1], w[2], p.b("only") as u32 as f32]))
         }
         _ => None,
     }

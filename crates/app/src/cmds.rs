@@ -28,6 +28,7 @@ cmds! {
     SaveAs, "File", "Save As...", k(CS, Key::S);
     Import, "File>Import", "File...", k(C, Key::I);
     ImportSeq, "File>Import", "Image Sequence...", k(CS, Key::I);
+    ImportAep, "File>Import", "After Effects Project...", None;
     Subtitle, "File>Import", "Subtitles as Captions...", k(CA, Key::I);
     Relink, "File>Dependencies", "Find Missing Footage...", None;
     Versions, "File", "Previous Versions...", None;
@@ -153,6 +154,7 @@ cmds! {
     WinQueue, "Window", "Render Queue", None;
     Keys, "Help", "Keyboard Shortcuts...", k(N, Key::F1);
     Guide, "Help", "Show Getting Started", None;
+    Measure, "Help", "Measure Performance...", None;
     LogDir, "Help", "Reveal Logging File", None;
     WhatsNew, "Help", "What's New...", None;
     CheckUpdate, "Help", "Check for Updates...", None;
@@ -248,7 +250,7 @@ impl App {
         match c {
             Undo => self.hist.undo_label().is_some(),
             Redo => self.hist.redo_label().is_some(),
-            New | Open | Save | SaveAs | AddTemplate | ManageFx | Import | ImportSeq | NewFolder | Relink | Prefs | ColorSet | Quit | Palette | NewComp | Keys | Guide | LogDir | About | WhatsNew | CheckUpdate | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
+            New | Open | Save | SaveAs | AddTemplate | ManageFx | Import | ImportSeq | ImportAep | AiModel | Measure | NewFolder | Relink | Prefs | ColorSet | Quit | Palette | NewComp | Keys | Guide | LogDir | About | WhatsNew | CheckUpdate | Purge | WinProject | WinFx | WinProps | WinLib | WinTime | WinQueue => true,
             Versions => self.path.is_some(),
             ExportLut => self.sel.len() == 1,
             Cut | Copy => !self.sel.is_empty(),
@@ -408,6 +410,7 @@ impl App {
                 }
             }
             ImportSeq => if let Some(f) = rfd::FileDialog::new().add_filter("Gambar", bm_media::IMAGE_EXT).set_title("Pilih satu gambar dari urutan").pick_file() { self.import(vec![f], true) },
+            ImportAep => if let Some(f) = rfd::FileDialog::new().add_filter("After Effects", &["aep", "aepx"]).pick_file() { self.import(vec![f], false) },
             NewFolder => self.edit("New Folder", false, |p| { p.add("Folder", ItemKind::Folder, None); }),
             Relink => if let Some(d) = rfd::FileDialog::new().pick_folder() {
                 let mut n = 0;
@@ -693,6 +696,7 @@ impl App {
             WinLib => self.right = RightTab::Library,
             WinTime => self.show_queue = false,
             WinQueue => self.show_queue = true,
+            Measure => self.work("Measuring Performance", |_, _, t| bm_render::speed::report(std::time::Duration::from_millis(1500), &|a, b| t(a, b)), |a, s| a.dialog = Some(Dialog::Speed(s))),
             WhatsNew => ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/Bernkaa/bernka-motion/releases/tag/v{}", env!("CARGO_PKG_VERSION")))),
             CheckUpdate => { self.dialog = Some(Dialog::Update); self.check_update(ctx) }
             ManageFx => self.dialog = Some(Dialog::Plugins),

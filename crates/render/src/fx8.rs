@@ -247,9 +247,26 @@ pub(crate) fn swarm(p: &Params, cx: &Ctx, s: f32, org: [i32; 2]) -> Draws {
 pub(crate) fn time_dependent(k: &str) -> bool {
     matches!(k, "fx.swarm" | "fx.aimatte" | "fx.cafill") || crate::fx9::time_dependent(k)
 }
+/// Konfigurasi untuk efek ini: miliknya sendiri, atau yang dipilih di Project Settings.
+pub fn ocio_proc(own: &str, project: &str, space: &str, back: bool) -> Result<Arc<crate::ocio::Proc>, String> {
+    let c = if own.is_empty() { project } else { own };
+    if c.is_empty() { return Err("pilih berkas .ocio".into()) }
+    if space.is_empty() { return Err("pilih ruang warna".into()) }
+    crate::ocio::Config::open(c)?.space(space, back)
+}
+fn ocio(mut b: Buf, p: &Params, cx: &Ctx) -> Buf {
+    use crate::view::{enc, lin};
+    let back = p.i("dir") == 1;
+    let Ok(q) = ocio_proc(p.get("config").text(), &cx.r.proj.color.ocio, p.get("space").text(), back) else { return b };
+    // EXR dan HDR dibuka sebagai cahaya linear yang dikodekan, jadi angka aslinya dikembalikan dulu.
+    let light = match p.i("code") { 1 => false, 2 => true, _ => matches!(cx.layer.kind, bm_core::LayerKind::Item(i) if cx.r.proj.footage(i).is_some_and(|f| { let e = f.path.to_lowercase(); e.ends_with(".exr") || e.ends_with(".hdr") })) };
+    b.map_rgb(|c| if back { q.run(c.map(lin)).map(|v| if light { enc(v) } else { v }) } else { q.run(if light { c.map(lin) } else { c }).map(enc) });
+    b
+}
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     match p.group.kind.as_str() {
         "fx.input" => { let mut b = b; let q = input(p); b.map_rgb(|c| q.one(c)); b }
+        "fx.ocio" => ocio(b, p, cx),
         "fx.swarm" => crate::fx4::draw(b, p, cx, swarm),
         _ => crate::fx9::apply(b, p, cx),
     }

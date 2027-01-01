@@ -46,7 +46,7 @@ fn new_effects_draw_something_at_any_size() {
     }
     println!("tanpa perubahan pada nilai awal: {idle:?}");
     // Yang memang menunggu masukan: roda warna netral, layer lain, mask, warna yang dipilih.
-    assert!(idle.iter().all(|k| matches!(*k, "fx.reflect3d" | "fx.lightwrap" | "fx.unmult" | "fx.wheels" | "fx.selective" | "fx.shadhigh" | "fx.parallax" | "fx.magnify" | "fx.lux" | "fx.stroke3d" | "fx.mosh" | "fx.gradexp" | "fx.card3d" | "fx.horizon" | "fx.edgesoft" | "fx.floor")), "{idle:?}");
+    assert!(idle.iter().all(|k| matches!(*k, "fx.reflect3d" | "fx.lightwrap" | "fx.unmult" | "fx.wheels" | "fx.selective" | "fx.shadhigh" | "fx.parallax" | "fx.magnify" | "fx.lux" | "fx.stroke3d" | "fx.mosh" | "fx.gradexp" | "fx.card3d" | "fx.horizon" | "fx.edgesoft" | "fx.floor" | "fx.ocio")), "{idle:?}");
 }
 #[test]
 fn gallery_presets_match_on_gpu() {

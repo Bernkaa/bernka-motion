@@ -30,4 +30,4 @@ Pembuat konten butuh alat motion graphics berbasis layer dan keyframe yang ringa
 - **Pemasangan**: per pengguna, tanpa hak admin.
 
 ## Di luar lingkup 0.1
-Membuka berkas `.aep`, plugin pihak ketiga After Effects, rotoscoping berbasis AI, kolaborasi.
+Plugin pihak ketiga After Effects, rotoscoping berbasis AI, kolaborasi.
