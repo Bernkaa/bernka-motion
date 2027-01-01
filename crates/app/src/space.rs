@@ -88,7 +88,7 @@ impl App {
         for s in self.spaces() {
             ui.horizontal(|ui| {
                 let on = self.prefs.space == s.name;
-                if ui.add(egui::Button::new(if on { format!("{}  {}", ic::CHECK, s.name) } else { s.name.clone() }).min_size(vec2(190., 0.))).clicked() { go = Some(s.clone()) }
+                if ui.button(if on { format!("{}  {}", ic::CHECK, s.name) } else { s.name.clone() }).clicked() { go = Some(s.clone()) }
                 if self.prefs.spaces.iter().any(|x| x.name == s.name) && ui.small_button(ic::X).on_hover_text("Hapus simpanan ini").clicked() { del = Some(s.name.clone()) }
             });
         }
@@ -165,7 +165,7 @@ impl App {
             ui.add_space(6.);
             ui.label(RichText::new(*m).strong());
             egui::Grid::new(*m).num_columns(2).min_col_width(250.).show(ui, |ui| for c in list {
-                ui.label(c.2);
+                ui.label(match c.1.split_once('>') { Some((_, s)) => format!("{s} > {}", c.2), None => c.2.to_string() });
                 let t = crate::cmds::shortcut(c.0, ui.ctx());
                 let own = self.prefs.keys.iter().any(|k| k.0 == format!("{:?}", c.0));
                 if ui.add(egui::Button::new(RichText::new(if e.rec == Some(c.0) { "...".into() } else if t.is_empty() { "-".to_string() } else { t }).font(mono(12.)).color(if own { EMBER } else { MUTED })).frame(false)).clicked() { e.rec = Some(c.0); e.note.clear() }
