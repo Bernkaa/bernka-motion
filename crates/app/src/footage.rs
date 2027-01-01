@@ -39,24 +39,13 @@ impl App {
         let comp = p.add("Footage", ItemKind::Comp(c), None);
         self.playing = false;
         self.audio_key = None;
-        *self.audio.sh.data.lock().unwrap() = Default::default();
-        if f.has_audio {
-            let (p, e, sh, r) = (Arc::new(p.clone()), self.engine.clone(), self.audio.sh.clone(), self.audio.rate);
-            let mark = comp;
-            let now = self.foot_mark.clone();
-            now.store(mark, Relaxed);
-            std::thread::spawn(move || {
-                let d = bm_render::Renderer::new(&p, &e.media, &e.content).audio(mark, 0., (dur * r as f64) as usize, r);
-                if now.load(Relaxed) == mark { *sh.data.lock().unwrap() = Arc::new(d) }
-            });
-        }
+        self.audio.sh.silence();
+        if f.has_audio { self.audio.sh.mix(Arc::new(p.clone()), self.engine.clone(), comp, dur, self.audio.rate, 0., true) }
         self.foot = Some(Foot { item, name: it.name.clone(), proj: Arc::new(p), comp, time: 0., playing: f.dur > 0., clock: None, tex: None, shown: None, range: (0., dur) });
     }
     pub fn close_footage(&mut self) {
         self.foot = None;
-        self.foot_mark.store(0, Relaxed);
-        self.audio.sh.play.store(false, Relaxed);
-        *self.audio.sh.data.lock().unwrap() = Default::default();
+        self.audio.sh.silence();
         self.audio_key = None;
     }
     pub fn foot_toggle(&mut self) {
@@ -105,7 +94,7 @@ impl App {
         let res = if z <= 0.26 { 250 } else if z <= 0.53 { 500 } else { 1000 };
         let key = FrameKey { rev: u64::MAX, comp: f.comp, frame: c.frame_of(f.time).clamp(0, c.frames() - 1), res };
         let last = c.frames() - 1;
-        self.engine.request(Req { proj: p.clone(), key, ahead: (f.playing && !still).then_some(Ahead { a: 0, z: last, fps: c.fps, looping: true, every: false }) });
+        self.engine.request(Req { proj: p.clone(), key, ahead: (f.playing && !still).then_some(Ahead { a: 0, z: last, fps: c.fps, looping: true, every: false, step: 1, idle: false }) });
         if let Some((k, i)) = self.engine.near(&key, if f.playing { (c.fps * 2.) as i64 } else { 0 }) {
             if f.shown != Some(k) {
                 match &mut f.tex { Some(t) => t.set(i, egui::TextureOptions::LINEAR), None => f.tex = Some(ui.ctx().load_texture("footage", i, egui::TextureOptions::LINEAR)) }

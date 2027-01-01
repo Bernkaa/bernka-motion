@@ -23,6 +23,8 @@ pub struct Timeline {
     pub shy: bool,
     pub search: String,
     pub snap: bool,
+    /// Fokuskan kotak pencarian pada frame berikutnya.
+    pub find: bool,
     /// Lock Markers.
     pub lock_marks: bool,
     rename: Option<(u64, String, bool)>,
@@ -33,7 +35,7 @@ pub struct Timeline {
 }
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { pps: 60., off: 0., fit: true, left: 560., open: HashSet::new(), reveal: None, graph: false, speed: false, shy: false, search: String::new(), snap: true, lock_marks: false, rename: None, drag: None, marquee: None, gdrag: None, reorder: None }
+        Timeline { pps: 60., off: 0., fit: true, left: 560., open: HashSet::new(), reveal: None, graph: false, speed: false, shy: false, search: String::new(), snap: true, find: false, lock_marks: false, rename: None, drag: None, marquee: None, gdrag: None, reorder: None }
     }
 }
 #[derive(Clone, PartialEq)]
@@ -44,6 +46,11 @@ pub enum Reveal {
     Modified,
     /// EE: properti yang punya ekspresi.
     Exprs,
+    /// (jenis grup, kunci atau "*").
+    In(&'static [(&'static str, &'static str)]),
+    Only(Vec<u64>),
+    /// LL: gelombang suara.
+    Wave,
 }
 #[derive(Clone)]
 enum TDrag {
@@ -54,6 +61,8 @@ enum Row<'a> {
     Layer(usize, &'a Layer),
     Group(&'a Layer, &'a Group, usize),
     Prop(&'a Layer, &'a Group, &'a Prop, usize),
+    /// Gelombang suara setinggi tiga baris: (layer, baris ke berapa, kedalaman).
+    Wave(&'a Layer, usize, usize),
 }
 
 impl App {
@@ -68,11 +77,12 @@ impl App {
             let open = self.tl.open.contains(&l.id);
             if let Some(r) = self.tl.reveal.as_ref().filter(|_| open && q.is_empty()) {
                 l.root.visit(&mut |g, p| {
-                    let ok = match r { Reveal::Keys(k) => g.kind == "transform" && k.iter().any(|k| p.key == *k || bm_core::anim::SPLIT.contains(&p.key.as_str()) && *k == "position") || (g.kind == "mask" && k.contains(&g.kind.as_str())), Reveal::Animated => p.animated() || p.expr.is_some(), Reveal::Exprs => p.expr.is_some(), Reveal::Modified => p.animated() || p.expr.is_some() || changed(g, p, comp) };
+                    let ok = match r { Reveal::Keys(k) => g.kind == "transform" && k.iter().any(|k| p.key == *k || bm_core::anim::SPLIT.contains(&p.key.as_str()) && *k == "position") || (g.kind == "mask" && k.contains(&g.kind.as_str())), Reveal::Animated => p.animated() || p.expr.is_some(), Reveal::Exprs => p.expr.is_some(), Reveal::In(v) => v.iter().any(|x| g.kind == x.0 && (x.1 == "*" || p.key == x.1)), Reveal::Only(v) => v.contains(&p.uid), Reveal::Wave => false, Reveal::Modified => p.animated() || p.expr.is_some() || changed(g, p, comp) };
                     if ok && visible_prop(l, g, p) {
                         sub.push(Row::Prop(l, g, p, 1));
                     }
                 });
+                if *r == Reveal::Wave && has_sound(&self.proj, l) { sub.extend((0..3).map(|i| Row::Wave(l, i, 1))) }
             } else if !q.is_empty() {
                 l.root.visit(&mut |g, p| {
                     if visible_prop(l, g, p) && (label(g, p).to_lowercase().contains(&q) || g.name.to_lowercase().contains(&q)) {
@@ -103,6 +113,7 @@ impl App {
                     v.push(Row::Group(l, x, d));
                     if self.tl.open.contains(&x.uid) {
                         self.tree(l, x, d + 1, v);
+                        if x.kind == "audio" { v.extend((0..3).map(|i| Row::Wave(l, i, d + 1))) }
                     }
                 }
                 _ => {}
@@ -175,12 +186,19 @@ impl App {
                     continue;
                 }
                 let rr = Rect::from_min_size(pos2(full.left(), y), vec2(full.width(), ROW));
-                let l = match r { Row::Layer(_, l) | Row::Group(l, ..) | Row::Prop(l, ..) => *l };
+                let l = match r { Row::Layer(_, l) | Row::Group(l, ..) | Row::Prop(l, ..) | Row::Wave(l, ..) => *l };
                 let sel = self.sel.contains(&l.id);
                 let fill = match r { Row::Layer(..) if sel => HOVER, Row::Layer(..) => RAISED, _ => PANEL };
                 ui.painter().rect_filled(rr.shrink2(vec2(0., 0.5)), 0., fill);
                 match r {
                     Row::Layer(n, l) => self.layer_row(ui, &p, c, *n, l, rr, lx, &x_of, &t_of, graph),
+                    Row::Wave(l, n, d) => {
+                        let all = Rect::from_min_size(pos2(x_of(l.tin), y - *n as f32 * ROW + 3.), vec2(x_of(l.tout) - x_of(l.tin), 3. * ROW - 6.));
+                        let pt = ui.painter_at(Rect::from_min_max(pos2(lx, rr.top()), rr.max).intersect(ui.clip_rect()));
+                        pt.hline(rr.x_range(), all.center().y, Stroke::new(1f32, LINE));
+                        match self.wave(l, ui.ctx()) { Some(w) => self.draw_wave(&pt, l, &w, all, MINT, true, &t_of), None if *n == 1 => { pt.text(rr.left_center() + vec2(lx - rr.left() + 8., 0.), Align2::LEFT_CENTER, "Membaca suara...", sans(11.), MUTED); } None => {} }
+                        if *n == 0 { ui.painter().text(pos2(rr.left() + 74. + *d as f32 * 14. + 8., rr.center().y), Align2::LEFT_CENTER, "Waveform", sans(12.), TEXT); }
+                    }
                     Row::Group(l, g, d) => self.group_row(ui, l, g, *d, rr, lx),
                     Row::Prop(l, g, q, d) => {
                         self.prop_row(ui, &p, c, l, g, q, *d, rr, lx);
@@ -291,7 +309,8 @@ impl App {
         let mut u = ui.new_child(egui::UiBuilder::new().max_rect(l).layout(egui::Layout::left_to_right(egui::Align::Center)));
         u.label(egui::RichText::new(c.timecode(self.time)).font(mono(16.)).color(EMBER));
         u.label(egui::RichText::new(format!("f{}", c.frame_of(self.time))).font(mono(11.)).color(MUTED)).on_hover_text("Nomor frame");
-        u.add(egui::TextEdit::singleline(&mut self.tl.search).hint_text(format!("{} Search", ic::MAGNIFYING_GLASS)).desired_width(120.));
+        let sr = u.add(egui::TextEdit::singleline(&mut self.tl.search).hint_text(format!("{} Search", ic::MAGNIFYING_GLASS)).desired_width(120.));
+        if std::mem::take(&mut self.tl.find) { sr.request_focus() }
         for (i, on, tip, k) in [
             (ic::CHART_LINE, self.tl.graph, "Graph Editor (Shift+F3)", 0),
             (ic::EYE_SLASH, self.tl.shy, "Hide Shy Layers", 1),
@@ -368,6 +387,7 @@ impl App {
                 let mut t = t_of(m.x);
                 if ui.input(|i| i.modifiers.shift) { t = self.snap_time(c, t, &[]) }
                 self.seek(t);
+                if resp.dragged() && ui.input(|i| i.modifiers.command) { self.scrub_audio() }
             }
         }
     }
@@ -482,6 +502,10 @@ impl App {
         let k = LABELS[l.color as usize % 10];
         let sel = self.sel.contains(&l.id);
         pt.rect(bar, 3., k.gamma_multiply(if !l.visible { 0.3 } else if sel { 0.95 } else { 0.62 }), if sel { Stroke::new(1f32, TEXT) } else { Stroke::NONE });
+        if self.prefs.play.wave && l.audio && has_sound(p, l) {
+            let only = matches!(l.kind, LayerKind::Item(i) if p.footage(i).is_some_and(|f| f.w == 0));
+            if let Some(w) = self.wave(l, ui.ctx()) { self.draw_wave(&pt, l, &w, if only { bar.shrink2(vec2(0., 1.)) } else { Rect::from_min_max(pos2(bar.left(), bar.center().y), bar.max) }, Color32::from_black_alpha(if only { 150 } else { 110 }), only, t_of) }
+        }
         if let (LayerKind::Item(i), false) = (&l.kind, l.remap) {
             // Batas sumber footage.
             if let Some((_, d)) = p.item_size(*i).filter(|s| s.1 > 0.) {

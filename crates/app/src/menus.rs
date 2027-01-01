@@ -17,6 +17,7 @@ pub enum Tool {
     Interpret { items: Vec<u64>, fps: f64, native: f64, loops: u32 },
     Time(String),
     Flow,
+    Rename { item: bool, id: u64, s: String },
 }
 const LABEL_NAMES: [&str; 10] = ["None", "Aqua", "Red", "Orange", "Fuchsia", "Sandstone", "Green", "Yellow", "Blue", "Sea Foam"];
 /// Gaya layer dan efek yang mengerjakannya.
@@ -125,6 +126,12 @@ impl App {
         match c {
             Loop => self.looping,
             EveryFrame => self.every_frame,
+            IdleCache => self.prefs.play.idle,
+            CacheFirst => self.prefs.play.cache_first,
+            WinPreview | WinPrev => self.prefs.play.open,
+            TlWave => self.prefs.play.wave,
+            FullView => self.full,
+            ChR | ChG | ChB | ChA => self.view.channel == match c { ChR => 1, ChG => 2, ChB => 3, _ => 4 },
             MarkersLock => self.tl.lock_marks,
             VRulers => self.view.rulers,
             VGuides => self.view.lines,
@@ -171,6 +178,12 @@ impl App {
         let mask = || self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| l.masks().next().is_some());
         let timed = || self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| matches!(l.kind, LayerKind::Item(i) if self.proj.item_size(i).is_some_and(|s| s.1 > 0.)));
         Some(match c {
+            OpenLast => !self.prefs.recent.is_empty(),
+            PasteAt | PasteRev => self.comp.is_some(),
+            Rename => self.sel.len() == 1 || self.items.len() == 1,
+            MoveStart | MoveEnd | Later | Earlier | Later10 | Earlier10 | WorkSel => some,
+            KeysLeft10 | KeysRight10 => !self.keys.is_empty(),
+            IdleCache | CacheFirst | WinPreview | WinPrev | TlWave | FullView | Zoom100 | ChR | ChG | ChB | ChA => true,
             CloseProj | SaveCopy | IncSave | Merge | Unused | PurgeAll | WinReset | WinInfo | WinAlign | WinAudio | WinChar | WinPara | WinTrack | VRulers | VGuides | VSnapGuides | VLockGuides | VGrid | VSnapGrid | VSafe | VControls | VChecker => true,
             Revert => self.path.is_some() && self.dirty(),
             Collect => !self.proj.items.is_empty() && self.task.is_none(),
@@ -234,7 +247,7 @@ impl App {
     /// Buang cache supaya berkas dibaca ulang dari disk.
     fn reread(&mut self) {
         self.engine.clear();
-        self.rev += 1;
+        self.stale();
     }
     pub fn extra(&mut self, c: Cmd, ctx: &egui::Context) {
         use Cmd::*;
@@ -242,6 +255,47 @@ impl App {
         let fd = self.cur().map_or(0.04, |c| 1. / c.fps);
         match c {
             // ---------- File ----------
+            OpenLast => if let Some(p) = self.prefs.recent.first().cloned() { self.guard(After::Open(Some(p)), ctx) },
+            PasteAt | PasteRev => { self.paste_how = if c == PasteAt { 1 } else { 2 }; ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste) }
+            Rename => {
+                let t = if let [i] = self.sel[..] { self.layer(i).map(|l| (false, i, l.name.clone())) } else { self.items.first().and_then(|i| self.proj.item(*i)).map(|i| (true, i.id, i.name.clone())) };
+                if let Some((item, id, s)) = t { self.dialog = Some(Dialog::Tool(Tool::Rename { item, id, s })) }
+            }
+            Find => self.tl.find = true,
+            KeysAll => if let Some(c) = self.cur() {
+                let mut v = vec![];
+                for l in c.layers.iter().filter(|l| (ids.is_empty() || ids.contains(&l.id)) && !l.lock) { l.root.visit(&mut |_, p| v.extend(p.keys.iter().map(|k| KeySel { layer: l.id, prop: p.uid, t: us(k.t) }))) }
+                self.keys = v;
+            },
+            KeysNone => self.keys.clear(),
+            PlayAudio => if self.playing { self.stop() } else { self.start(true) },
+            IdleCache => { self.prefs.play.idle = !self.prefs.play.idle; self.prefs.save() }
+            CacheFirst => { self.prefs.play.cache_first = !self.prefs.play.cache_first; self.prefs.save() }
+            WinPreview | WinPrev => { self.prefs.play.open = !self.prefs.play.open; self.prefs.save() }
+            TlWave => { self.prefs.play.wave = !self.prefs.play.wave; self.prefs.save() }
+            FullView => { self.full = !self.full; if self.full { self.say("Tekan ` atau Esc untuk kembali") } }
+            ChR | ChG | ChB | ChA => { let n = match c { ChR => 1, ChG => 2, ChB => 3, _ => 4 }; self.view.channel = if self.view.channel == n { 0 } else { n } }
+            Zoom100 => { (self.view.zoom, self.view.fit, self.view.pan) = (1., false, egui::Vec2::ZERO) }
+            MoveStart => self.edit_layers("Move to Start", false, &ids, |l| l.shift(-l.tin)),
+            MoveEnd => { let d = self.cur().map_or(0., |c| c.dur); self.edit_layers("Move to End", false, &ids, |l| l.shift(d - l.tout)) }
+            Later | Earlier | Later10 | Earlier10 => { let d = fd * match c { Later => 1., Earlier => -1., Later10 => 10., _ => -10. }; self.edit_layers("Move Layer", true, &ids, |l| l.shift(d)) }
+            KeysLeft10 => self.nudge_keys(-10),
+            KeysRight10 => self.nudge_keys(10),
+            WorkStart => if let Some(t) = self.cur().map(|c| c.work.0) { self.seek(t) },
+            WorkEnd => if let Some(t) = self.cur().map(|c| c.work.1 - fd) { self.seek(t) },
+            WorkAll => self.edit_comp("Work area", false, |c| c.work = (0., c.dur)),
+            WorkSel => self.edit_comp("Work area", false, |c| { let v: Vec<(f64, f64)> = c.layers.iter().filter(|l| ids.contains(&l.id)).map(|l| (l.tin, l.tout)).collect(); let (a, z) = v.iter().fold((f64::MAX, f64::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1))); let (a, z) = (a.clamp(0., c.dur - 1. / c.fps), z.clamp(0., c.dur)); if z > a { c.work = (a, z) } }),
+            TlIn | TlOut => { let k = if c == TlIn { 1.5 } else { 1. / 1.5 }; let x = ((t - self.tl.off) as f32) * self.tl.pps; self.tl.pps = (self.tl.pps * k).clamp(0.5, 4000.); self.tl.off = (t - (x / self.tl.pps) as f64).max(0.); self.tl.fit = false }
+            TlFrame => { self.tl.pps = (14. / fd as f32).clamp(0.5, 4000.); self.tl.off = (t - 15. * fd).max(0.); self.tl.fit = false }
+            TlNow => { self.tl.off = (t - 300. / self.tl.pps as f64).max(0.); self.tl.fit = false }
+            ShowL => self.show(crate::timeline::Reveal::In(&[("audio", "*")])),
+            ShowLL => self.show(crate::timeline::Reveal::Wave),
+            ShowF => self.show(crate::timeline::Reveal::In(&[("mask", "feather")])),
+            ShowTT => self.show(crate::timeline::Reveal::In(&[("mask", "opacity")])),
+            ShowMM => self.show(crate::timeline::Reveal::In(&[("mask", "*")])),
+            ShowRR => self.show(crate::timeline::Reveal::In(&[("remap", "time")])),
+            ShowAA => self.show(crate::timeline::Reveal::In(&[("material", "*"), ("geometry", "*")])),
+            ShowSS => { let mut v: Vec<u64> = self.keys.iter().map(|k| k.prop).chain(self.prop.map(|p| p.1)).collect(); v.sort_unstable(); v.dedup(); if v.is_empty() { self.err("Pilih properti atau keyframe dulu") } else { self.show(crate::timeline::Reveal::Only(v)) } }
             CloseProj => self.guard(After::New, ctx),
             SaveCopy => if let Some(f) = rfd::FileDialog::new().add_filter("Proyek Bernka Motion", &["bmotion"]).set_file_name("Salinan.bmotion").save_file() {
                 match std::fs::write(&f, self.proj.to_json()) { Ok(()) => self.say("Salinan disimpan. Yang terbuka tetap proyek aslinya."), Err(e) => self.err(format!("Salinan tidak bisa disimpan: {e}")) }
@@ -756,6 +810,19 @@ impl App {
                 if ok { if let Some(t) = parse_time(s, self.time, &c) { self.seek(t) } else { ok = false } }
                 keep
             }
+            Tool::Rename { item, id, s } => {
+                let keep = window(ctx, "Rename", 300., |ui| {
+                    let r = ui.add(egui::TextEdit::singleline(s).desired_width(f32::INFINITY));
+                    if ui.memory(|m| m.focused().is_none()) { r.request_focus() }
+                    ui.add_space(8.);
+                    ok |= ui.add_enabled(!s.trim().is_empty(), primary("OK")).clicked();
+                });
+                if ok && !s.trim().is_empty() {
+                    let (n, id) = (s.trim().to_string(), *id);
+                    if *item { self.edit("Rename", false, |p| if let Some(i) = p.item_mut(id) { i.name = n }) } else { self.edit_layers("Rename Layer", false, &[id], |l| l.name = n.clone()) }
+                }
+                keep
+            }
             Tool::Flow => {
                 let p = self.proj.clone();
                 let (root, mut go) = (self.comp, None);
@@ -913,7 +980,7 @@ mod tests {
     }
     #[test]
     fn pintasan_tidak_bentrok() {
-        let v: Vec<_> = crate::cmds::ALL.iter().filter_map(|c| Some((c.3?, c.2))).collect();
+        let v: Vec<_> = crate::cmds::ALL.iter().filter_map(|c| Some((c.3?, c.2))).chain(crate::cmds::ALIAS.iter().map(|a| (a.1, crate::cmds::name(a.0)))).collect();
         for (i, a) in v.iter().enumerate() { for b in &v[..i] { assert!(a.0 != b.0, "{} dan {} memakai pintasan yang sama", a.1, b.1) } }
     }
     #[test]

@@ -26,6 +26,8 @@ impl App {
         let first = ids.first().copied();
         let at = first.and_then(|i| c.layer(i)).map_or(t, |l| l.local(t));
         let have = match first.and_then(|i| c.layer(i)) { Some(l) => l.markers.iter().position(|m| (l.to_comp(m.t) - t).abs() < e), None => c.markers.iter().position(|m| (m.t - t).abs() < e) };
+        // Saat lagu berjalan, ketukan kedua di frame yang sama diabaikan, bukan membuka dialog.
+        if have.is_some() && self.playing { return }
         if let Some(i) = have {
             let m = match first.and_then(|i| c.layer(i)) { Some(l) => l.markers[i].clone(), None => c.markers[i].clone() };
             self.dialog = Some(Dialog::Marker { layer: first, i: Some(i), m });
@@ -93,6 +95,17 @@ impl App {
             let line = m.text.lines().next().unwrap_or("");
             pt.with_clip_rect(room.intersect(pt.clip_rect())).text(pos2(o.x + 10., o.y), Align2::LEFT_CENTER, line, sans(10.5), TEXT);
         }
+        // Ujung durasi bisa ditarik langsung.
+        if m.dur > 0. && live {
+            let x = x_of(comp_t + m.dur * rate.abs());
+            let e = ui.interact(Rect::from_center_size(pos2(x, o.y), vec2(9., 16. * s)), ui.id().with(("mkz", layer, i)), Sense::drag());
+            if e.hovered() || e.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal) }
+            if let (true, Some(q)) = (e.dragged(), e.interact_pointer_pos()) {
+                let t = (t_of(q.x).clamp(0., dur) * fps).round() / fps;
+                let d = ((t - comp_t) / rate.abs().max(1e-6)).max(0.);
+                self.edit_comp("Marker Duration", true, |c| if let Some(m) = list(c, layer).and_then(|v| v.get_mut(i)) { m.dur = d });
+            }
+        }
         let code = self.cur().map_or(String::new(), |c| c.timecode(comp_t));
         let r = r.on_hover_ui(|ui| {
             ui.label(if m.dur > 0. { format!("{code}, {:.2} dtk", m.dur) } else { code.clone() });
@@ -110,6 +123,9 @@ impl App {
                     self.edit_comp("Move Marker", true, |c| if let Some(m) = list(c, layer).and_then(|v| v.get_mut(i)) { m.t = (t - start) / if rate.abs() < 1e-6 { 1. } else { rate } });
                 }
             }
+        }
+        if r.clicked() && ui.input(|i| i.modifiers.command) {
+            return self.edit_comp("Delete Marker", false, |c| if let Some(v) = list(c, layer) { if i < v.len() { v.remove(i); } });
         }
         if r.double_clicked() { self.dialog = Some(Dialog::Marker { layer, i: Some(i), m: m.clone() }) } else if r.clicked() { self.seek(comp_t) }
         r.context_menu(|ui| {

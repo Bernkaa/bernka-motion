@@ -72,7 +72,7 @@ impl App {
         self.pm.mine = plugin::load(&own_folder());
         self.engine.clear();
         self.thumbs.forget("f:fx.my:");
-        self.rev += 1;
+        self.stale();
     }
     /// Pasang berkas yang dipilih atau diseret: paket `.bmplugin` atau plugin OpenFX.
     pub fn add_plugin(&mut self, f: &Path) {

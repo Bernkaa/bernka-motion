@@ -23,9 +23,10 @@ const fn k(m: M, k: Key) -> Option<Sc> {
     Some(Sc::new(m, k))
 }
 cmds! {
-    New, "File>New", "New Project", None;
-    NewFolder, "File>New", "New Folder", None;
+    New, "File>New", "New Project", k(CA, Key::N);
+    NewFolder, "File>New", "New Folder", k(CAS, Key::N);
     Open, "File", "Open Project...", k(C, Key::O);
+    OpenLast, "File", "Open Most Recent Project", k(CAS, Key::P);
     CloseProj, "File", "Close Project", None;
     Save, "File", "Save", k(C, Key::S);
     SaveAs, "File>Save As", "Save As...", k(CS, Key::S);
@@ -48,7 +49,7 @@ cmds! {
     Reload, "File", "Reload Footage", k(CA, Key::L);
     ShowFile, "File", "Reveal in Explorer", None;
     Versions, "File", "Previous Versions...", None;
-    ColorSet, "File", "Project Settings (Color)...", None;
+    ColorSet, "File", "Project Settings (Color)...", k(CAS, Key::K);
     SaveTemplate, "File>Templates", "Save Composition as Template...", None;
     AddTemplate, "File>Templates", "Import Template or Preset...", None;
     Quit, "File", "Exit", k(C, Key::Q);
@@ -58,6 +59,8 @@ cmds! {
     Copy, "Edit", "Copy", None;
     Paste, "Edit", "Paste", None;
     Delete, "Edit", "Clear", k(N, Key::Delete);
+    PasteAt, "Edit", "Paste at Current Time", k(CA, Key::V);
+    PasteRev, "Edit", "Paste Reversed Keyframes", k(CS, Key::V);
     CopyLinks, "Edit", "Copy with Property Links", k(CA, Key::C);
     CopyExpr, "Edit", "Copy Expression Only", None;
     Duplicate, "Edit", "Duplicate", k(C, Key::D);
@@ -65,6 +68,10 @@ cmds! {
     Lift, "Edit", "Lift Work Area", None;
     Extract, "Edit", "Extract Work Area", None;
     SelectAll, "Edit", "Select All", k(C, Key::A);
+    Rename, "Edit", "Rename", k(N, Key::Enter);
+    Find, "Edit", "Find in Timeline", k(C, Key::F);
+    KeysAll, "Edit", "Select All Keyframes", k(CA, Key::A);
+    KeysNone, "Edit", "Deselect All Keyframes", k(CAS, Key::A);
     Deselect, "Edit", "Deselect All", k(CS, Key::A);
     LabelGroup, "Edit>Label", "Select Label Group", None;
     PurgeAll, "Edit>Purge", "All Memory & Disk Cache", None;
@@ -74,13 +81,17 @@ cmds! {
     Prefs, "Edit", "Preferences...", k(C, Key::Comma);
     NewComp, "Composition", "New Composition...", k(C, Key::N);
     CompSettings, "Composition", "Composition Settings...", k(C, Key::K);
-    TrimComp, "Composition", "Trim Comp to Work Area", None;
+    TrimComp, "Composition", "Trim Comp to Work Area", k(CS, Key::X);
+    WinPreview, "Composition>Preview", "Preview Settings...", k(C, Key::Num3);
     Play, "Composition>Preview", "Play/Stop", k(N, Key::Space);
+    PlayAudio, "Composition>Preview", "Audio Only", k(CA, Key::Space);
+    IdleCache, "Composition>Preview", "Cache Frames When Idle", None;
+    CacheFirst, "Composition>Preview", "Cache Before Playback", None;
     Loop, "Composition>Preview", "Loop", None;
     EveryFrame, "Composition>Preview", "Play Every Frame", None;
     Flow, "Composition", "Composition Flowchart", k(CS, Key::F11);
     Queue, "Composition", "Add to Render Queue", k(C, Key::M);
-    SaveFrame, "Composition>Save Frame As", "File...", None;
+    SaveFrame, "Composition>Save Frame As", "File...", k(CA, Key::S);
     Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", None;
     BatchCsv, "Composition>Batch Render", "Render Versions from CSV...", None;
     SampleCsv, "Composition>Batch Render", "Save Sample CSV...", None;
@@ -110,7 +121,7 @@ cmds! {
     SwUnlock, "Layer>Switches", "Unlock All Layers", k(CS, Key::L);
     SwShy, "Layer>Switches", "Shy", None;
     SwVideo, "Layer>Switches", "Video", None;
-    SwHide, "Layer>Switches", "Hide Other Video", k(CS, Key::V);
+    SwHide, "Layer>Switches", "Hide Other Video", None;
     SwShow, "Layer>Switches", "Show All Video", None;
     SwAudio, "Layer>Switches", "Audio", None;
     SwSolo, "Layer>Switches", "Solo", None;
@@ -135,6 +146,12 @@ cmds! {
     FreezeEnd, "Layer>Time", "Freeze On Last Frame", None;
     TrimIn, "Layer>Time", "Trim In Point to Current Time", k(A, Key::OpenBracket);
     TrimOut, "Layer>Time", "Trim Out Point to Current Time", k(A, Key::CloseBracket);
+    MoveStart, "Layer>Time", "Move In Point to Composition Start", k(A, Key::Home);
+    MoveEnd, "Layer>Time", "Move Out Point to Composition End", k(A, Key::End);
+    Later, "Layer>Time", "Move Layer 1 Frame Later", k(A, Key::PageDown);
+    Earlier, "Layer>Time", "Move Layer 1 Frame Earlier", k(A, Key::PageUp);
+    Later10, "Layer>Time", "Move Layer 10 Frames Later", k(AS, Key::PageDown);
+    Earlier10, "Layer>Time", "Move Layer 10 Frames Earlier", k(AS, Key::PageUp);
     MoveIn, "Layer>Time", "Move In Point to Current Time", k(N, Key::OpenBracket);
     MoveOut, "Layer>Time", "Move Out Point to Current Time", k(N, Key::CloseBracket);
     SyncAudio, "Layer>Time", "Synchronize Layers by Audio", None;
@@ -189,7 +206,9 @@ cmds! {
     Sequence, "Animation>Keyframe Assistant", "Sequence Layers", None;
     KeysLeft, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Earlier", k(A, Key::ArrowLeft);
     KeysRight, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Later", k(A, Key::ArrowRight);
-    Beats, "Animation>Beat", "Mark Music Beats", k(CA, Key::B);
+    KeysLeft10, "Animation>Keyframe Assistant", "Move Keyframes 10 Frames Earlier", k(AS, Key::ArrowLeft);
+    KeysRight10, "Animation>Keyframe Assistant", "Move Keyframes 10 Frames Later", k(AS, Key::ArrowRight);
+    Beats, "Animation>Beat", "Mark Music Beats", k(CS, Key::B);
     BeatCut, "Animation>Beat", "Sequence Layers to Beat...", None;
     ShowU, "Animation", "Reveal Properties with Keyframes", k(N, Key::U);
     ShowUU, "Animation", "Reveal Modified Properties (UU)", None;
@@ -201,6 +220,14 @@ cmds! {
     ShowT, "Animation>Reveal Property", "Opacity", k(N, Key::T);
     ShowM, "Animation>Reveal Property", "Masks", k(N, Key::M);
     ShowE, "Animation>Reveal Property", "Effects", k(N, Key::E);
+    ShowL, "Animation>Reveal Property", "Audio Levels", k(N, Key::L);
+    ShowLL, "Animation>Reveal Property", "Audio Waveform (LL)", None;
+    ShowF, "Animation>Reveal Property", "Mask Feather", k(N, Key::F);
+    ShowTT, "Animation>Reveal Property", "Mask Opacity (TT)", None;
+    ShowMM, "Animation>Reveal Property", "All Mask Properties (MM)", None;
+    ShowRR, "Animation>Reveal Property", "Time Remap (RR)", None;
+    ShowAA, "Animation>Reveal Property", "Material Options (AA)", None;
+    ShowSS, "Animation>Reveal Property", "Selected Properties (SS)", None;
     TrackCamera, "Animation", "Track Camera...", k(CA, Key::M);
     TrackPlane, "Animation", "Track Mask (Planar)...", k(CA, Key::P);
     TrackMotion, "Animation", "Track Motion", None;
@@ -213,6 +240,12 @@ cmds! {
     ResHalf, "View>Resolution", "Half", k(CS, Key::J);
     ResThird, "View>Resolution", "Third", None;
     ResQuarter, "View>Resolution", "Quarter", k(CAS, Key::J);
+    Zoom100, "View", "Zoom to 100%", k(N, Key::Slash);
+    FullView, "View", "Maximize Viewer", k(N, Key::Backtick);
+    ChR, "View>Show Channel", "Red", k(A, Key::Num1);
+    ChG, "View>Show Channel", "Green", k(A, Key::Num2);
+    ChB, "View>Show Channel", "Blue", k(A, Key::Num3);
+    ChA, "View>Show Channel", "Alpha", k(A, Key::Num4);
     VRulers, "View", "Show Rulers", k(C, Key::R);
     VGuides, "View", "Show Guides", k(C, Key::Semicolon);
     VSnapGuides, "View", "Snap to Guides", k(CS, Key::Semicolon);
@@ -220,15 +253,22 @@ cmds! {
     VClearGuides, "View", "Clear Guides", None;
     VGrid, "View", "Show Grid", k(C, Key::Quote);
     VSnapGrid, "View", "Snap to Grid", k(CS, Key::Quote);
-    VSafe, "View", "Title/Action Safe", None;
+    VSafe, "View", "Title/Action Safe", k(N, Key::Quote);
     VControls, "View", "Show Layer Controls", k(CS, Key::H);
     VChecker, "View", "Transparency Grid", None;
     ZoomFit, "View", "Fit in Window", k(S, Key::Slash);
-    TlFit, "View", "Zoom Timeline to Entire Duration", None;
+    TlFit, "View", "Zoom Timeline to Entire Duration", k(S, Key::Semicolon);
+    TlIn, "View>Timeline", "Zoom In Time", k(N, Key::Equals);
+    TlOut, "View>Timeline", "Zoom Out Time", k(N, Key::Minus);
+    TlFrame, "View>Timeline", "Zoom to Single Frames", k(N, Key::Semicolon);
+    TlNow, "View>Timeline", "Center on Current Time", k(N, Key::D);
+    TlWave, "View>Timeline", "Show Waveforms in Layer Bars", None;
     Graph, "View", "Graph Editor", k(S, Key::F3);
     GoTime, "View>Go to", "Go to Time...", k(AS, Key::J);
     Home, "View>Go to", "Beginning", k(N, Key::Home);
     End, "View>Go to", "End", k(N, Key::End);
+    WorkStart, "View>Go to", "Work Area Start", k(S, Key::Home);
+    WorkEnd, "View>Go to", "Work Area End", k(S, Key::End);
     PrevFrame, "View>Go to", "Previous Frame", k(N, Key::PageUp);
     NextFrame, "View>Go to", "Next Frame", k(N, Key::PageDown);
     Back10, "View>Go to", "Back 10 Frames", k(S, Key::PageUp);
@@ -238,6 +278,8 @@ cmds! {
     GoIn, "View>Go to", "Layer In Point", k(N, Key::I);
     GoOut, "View>Go to", "Layer Out Point", k(N, Key::O);
     WorkIn, "View>Work Area", "Set Beginning to Current Time", k(N, Key::B);
+    WorkSel, "View>Work Area", "Set to Selected Layers", k(CA, Key::B);
+    WorkAll, "View>Work Area", "Set to Entire Duration", None;
     WorkOut, "View>Work Area", "Set End to Current Time", k(N, Key::N);
     WinProject, "Window", "Project", None;
     WinFx, "Window", "Effect Controls", k(N, Key::F3);
@@ -245,6 +287,7 @@ cmds! {
     WinLib, "Window", "Effects & Presets", k(C, Key::Num5);
     WinTime, "Window", "Timeline", None;
     WinQueue, "Window", "Render Queue", None;
+    WinPrev, "Window", "Preview", None;
     WinInfo, "Window", "Info", k(C, Key::Num2);
     WinAlign, "Window", "Align", None;
     WinAudio, "Window", "Audio", k(C, Key::Num4);
@@ -278,6 +321,13 @@ cmds! {
 /// Urutan bilah menu. "Effect" diisi dari daftar efek.
 pub const MENUS: &[&str] = &["File", "Edit", "Composition", "Layer", "Effect", "Animation", "View", "Window", "Help"];
 /// Pemisah digambar sebelum perintah ini.
+/// Pintasan kedua untuk perintah yang sama, seperti di After Effects.
+pub const ALIAS: &[(Cmd, Sc)] = &[
+    (Cmd::Deselect, Sc::new(N, Key::F2)), (Cmd::NextFrame, Sc::new(C, Key::ArrowRight)), (Cmd::PrevFrame, Sc::new(C, Key::ArrowLeft)), (Cmd::Fwd10, Sc::new(CS, Key::ArrowRight)), (Cmd::Back10, Sc::new(CS, Key::ArrowLeft)),
+    (Cmd::Home, Sc::new(CA, Key::ArrowLeft)), (Cmd::End, Sc::new(CA, Key::ArrowRight)), (Cmd::Up, Sc::new(CA, Key::ArrowUp)), (Cmd::Down, Sc::new(CA, Key::ArrowDown)), (Cmd::Front, Sc::new(CAS, Key::ArrowUp)), (Cmd::Back, Sc::new(CAS, Key::ArrowDown)),
+    (Cmd::NewText, Sc::new(CAS, Key::T)), (Cmd::Queue, Sc::new(CS, Key::Slash)), (Cmd::Prefs, Sc::new(CA, Key::Semicolon)), (Cmd::KeyPos, Sc::new(AS, Key::P)), (Cmd::KeyScale, Sc::new(AS, Key::S)), (Cmd::KeyRot, Sc::new(AS, Key::R)), (Cmd::KeyOpacity, Sc::new(AS, Key::T)),
+    (Cmd::WinFx, Sc::new(CS, Key::T)), (Cmd::WinProject, Sc::new(C, Key::Num0)), (Cmd::WinQueue, Sc::new(CA, Key::Num0)), (Cmd::Play, Sc::new(S, Key::Space)),
+];
 const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::TrimComp, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
 
 pub fn shortcut(c: Cmd, ctx: &egui::Context) -> String {
@@ -380,9 +430,12 @@ impl App {
         ctx.input_mut(|i| i.events.retain(|e| {
             let egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } = e else { return true };
             let c = ALL.iter().find(|x| x.3.is_some_and(|s| (*key == s.logical_key || *physical_key == Some(s.logical_key)) && modifiers.matches_exact(s.modifiers)));
-            let Some((c, ..)) = c else { return true };
+            let c = c.map(|x| x.0).or_else(|| ALIAS.iter().find(|x| (*key == x.1.logical_key || *physical_key == Some(x.1.logical_key)) && modifiers.matches_exact(x.1.modifiers)).map(|x| x.0));
+            let Some(c) = &c else { return true };
+            // Enter menyelesaikan path yang sedang digambar.
+            if *c == Cmd::Rename && self.view.pen.is_some() { return true }
             if typing && !matches!(c, Cmd::Save | Cmd::SaveAs | Cmd::Open) { return true }
-            if !*repeat || matches!(c, Cmd::PrevFrame | Cmd::NextFrame | Cmd::Back10 | Cmd::Fwd10 | Cmd::Undo | Cmd::Redo | Cmd::KeysLeft | Cmd::KeysRight) { hit.push(*c) }
+            if !*repeat || matches!(c, Cmd::PrevFrame | Cmd::NextFrame | Cmd::Back10 | Cmd::Fwd10 | Cmd::Undo | Cmd::Redo | Cmd::Later | Cmd::Earlier | Cmd::TlIn | Cmd::TlOut | Cmd::ZoomIn | Cmd::ZoomOut | Cmd::KeysLeft | Cmd::KeysRight) { hit.push(*c) }
             false
         }));
         for c in hit {
@@ -394,6 +447,7 @@ impl App {
             return;
         }
         self.marker_keys(ctx);
+        if ctx.input(|i| i.key_pressed(Key::Escape)) { if self.full { self.full = false } else { self.stop() } }
         if ctx.input(|i| i.key_pressed(Key::Backspace)) {
             self.run(Cmd::Delete, ctx);
         }
@@ -463,6 +517,9 @@ impl App {
         let (ids, t) = (self.sel.clone(), self.time);
         if let Ok(v) = serde_json::from_value::<Vec<(String, String, Vec<Key_>)>>(j["bernka_keys"].take()) {
             let t0 = v.iter().flat_map(|x| x.2.iter().map(|k| k.t)).fold(f64::MAX, f64::min);
+            let z = v.iter().flat_map(|x| x.2.iter().map(|k| k.t)).fold(f64::MIN, f64::max);
+            let back = std::mem::take(&mut self.paste_how) == 2;
+            let v: Vec<_> = if back { v.into_iter().map(|(g, k, mut ks)| { let p: Vec<Interp> = ks.iter().map(|k| k.interp).collect(); for (i, k) in ks.iter_mut().enumerate() { k.t = t0 + z - k.t; std::mem::swap(&mut k.hin, &mut k.hout); std::mem::swap(&mut k.ti, &mut k.to); k.interp = if i > 0 { p[i - 1] } else { p[i] } } ks.reverse(); (g, k, ks) }).collect() } else { v };
             self.edit_layers("Paste Keyframes", false, &ids, |l| {
                 let lt = l.local(t);
                 for (g, k, ks) in &v {
@@ -486,6 +543,7 @@ impl App {
             // Footage dari proyek lain tidak ada di sini, dan komposisi tidak boleh memuat dirinya.
             let v: Vec<Layer> = v.into_iter().filter(|l| match l.kind { LayerKind::Item(i) => p.item(i).is_some() && !p.contains(i, cid), _ => true }).collect();
             let mut n = ops::clone_layers(&v);
+            if std::mem::take(&mut self.paste_how) == 1 { let a = n.iter().map(|l| l.tin).fold(f64::MAX, f64::min); n.iter_mut().for_each(|l| l.shift(t - a)) }
             let new: Vec<u64> = n.iter().map(|l| l.id).collect();
             self.edit_comp("Paste Layers", false, |c| {
                 let all: Vec<u64> = c.layers.iter().map(|l| l.id).chain(new.iter().copied()).collect();
@@ -782,15 +840,15 @@ impl App {
             GoIn | GoOut => if let Some(l) = ids.first().and_then(|i| self.layer(*i)) { let x = if c == GoIn { l.tin } else { l.tout - fd }; self.seek(x) },
             WorkIn => self.edit_comp("Work area", false, |c| c.work.0 = t.min(c.work.1 - fd)),
             WorkOut => self.edit_comp("Work area", false, |c| c.work.1 = (t + fd).max(c.work.0 + fd)),
+            // Tekan dua kali cepat: UU properti yang diubah, EE yang punya ekspresi.
+            ShowU | ShowE | ShowL | ShowT | ShowM | ShowR | ShowA | ShowS if self.twice(c, ctx) => self.extra(match c { ShowU => ShowUU, ShowE => ShowEE, ShowL => ShowLL, ShowT => ShowTT, ShowM => ShowMM, ShowR => ShowRR, ShowA => ShowAA, _ => ShowSS }, ctx),
+            ShowU => self.show(crate::timeline::Reveal::Animated),
             ShowP => self.reveal(&["position"]),
             ShowS => self.reveal(&["scale"]),
             ShowR => self.reveal(&["rotation", "rotation_x", "rotation_y", "orientation"]),
             ShowT => self.reveal(&["opacity"]),
             ShowA => self.reveal(&["anchor"]),
             ShowM => self.reveal(&["mask"]),
-            // Tekan dua kali cepat: UU properti yang diubah, EE yang punya ekspresi.
-            ShowU | ShowE if self.twice(c, ctx) => self.extra(if c == ShowU { ShowUU } else { ShowEE }, ctx),
-            ShowU => self.show(crate::timeline::Reveal::Animated),
             ShowE => {
                 self.tl.reveal = None;
                 let g: Vec<u64> = ids.iter().filter_map(|i| self.layer(*i)).filter_map(|l| l.root.child("effects").map(|g| g.uid)).collect();
@@ -801,7 +859,7 @@ impl App {
             Copy => ctx.send_viewport_cmd(egui::ViewportCommand::RequestCopy),
             Cut => ctx.send_viewport_cmd(egui::ViewportCommand::RequestCut),
             Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
-            Purge => { self.engine.clear(); self.rev += 1; self.say("Cache memori dikosongkan") }
+            Purge => { self.engine.clear(); self.stale(); self.say("Cache memori dikosongkan") }
             WinProject => self.left = LeftTab::Project,
             WinFx => self.left = LeftTab::Effects,
             WinProps => self.right = RightTab::Props,
@@ -868,27 +926,6 @@ impl App {
         self.tl.open.clear();
         self.tl.open.extend(ids);
         self.tl.reveal = Some(r);
-    }
-    pub fn toggle_play(&mut self) {
-        if self.foot.is_some() { return self.foot_toggle() }
-        if self.comp.is_none() { if let Some(i) = self.items.iter().copied().find(|i| self.proj.footage(*i).is_some()) { return self.open_footage(i) } }
-        self.playing = !self.playing;
-        let (Some((work, fps, dur)), Some(id)) = (self.cur().map(|c| (c.work, c.fps, c.dur)), self.comp) else { return };
-        if !self.playing { return }
-        let (a, z) = work;
-        if self.time < a || self.time >= z - 1.5 / fps { self.time = a }
-        let k = (self.rev, id);
-        if self.audio_key != Some(k) && bm_media::export::has_audio(&self.proj, id) {
-            // Seluruh audio komposisi dicampur di latar belakang sekali per revisi.
-            self.audio_key = Some(k);
-            *self.audio.sh.data.lock().unwrap() = Default::default();
-            let (p, e, tx, d, r) = (self.proj.clone(), self.engine.clone(), self.tx.clone(), dur, self.audio.rate);
-            self.pending += 1;
-            std::thread::spawn(move || {
-                let data = bm_render::Renderer::new(&p, &e.media, &e.content).audio(id, 0., (d * r as f64) as usize, r);
-                let _ = tx.send(Msg::Audio { rev: k.0, comp: id, data });
-            });
-        }
     }
     fn audio_keys(&mut self) {
         let (Some(cid), Some(c)) = (self.comp, self.cur()) else { return };

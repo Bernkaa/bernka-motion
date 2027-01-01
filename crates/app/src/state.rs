@@ -54,6 +54,7 @@ pub struct Prefs {
     /// Batas cache frame di disk; 0 = mati.
     pub disk_gb: u32,
     pub auto_update: bool,
+    pub play: crate::preview::PlaySet,
     /// Versi yang terakhir dibuka.
     pub version: String,
     /// Versi yang sedang dicoba dipasang dan berapa kali.
@@ -65,7 +66,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], off_packs: vec![] }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![] }
     }
 }
 pub fn config_dir() -> PathBuf {
@@ -163,7 +164,6 @@ pub enum Msg {
     Tracked { comp: u64, layer: u64, pts: Vec<(f64, [f64; 2])>, lost: bool },
     AudioKeys { comp: u64, name: String, keys: Vec<(f64, f64)> },
     Beats { comp: u64, found: Option<(f64, Vec<f64>)> },
-    Audio { rev: u64, comp: u64, data: Vec<[f32; 2]> },
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct KeySel {
@@ -180,6 +180,25 @@ pub struct App {
     pub proj: Arc<Project>,
     pub hist: History,
     pub rev: u64,
+    /// Revisi gambar: hanya naik bila yang tampak berubah, jadi cache pratinjau bertahan saat menaruh marker atau mengganti nama.
+    pub look: u64,
+    look_last: u64,
+    looks: std::collections::VecDeque<(Arc<Project>, u64)>,
+    /// Rentang yang sedang diputar dan waktu saat mulai.
+    pub span: (f64, f64),
+    pub play_from: f64,
+    /// Cache Before Playback sedang menunggu.
+    pub warm: bool,
+    pub only_audio: bool,
+    /// Bunyikan potongan pendek sampai saat ini (Ctrl+seret playhead).
+    pub scrub: Option<std::time::Instant>,
+    pub last_touch: f64,
+    pub waves: crate::preview::Waves,
+    pub snaps: [Option<Arc<egui::ColorImage>>; 4],
+    /// Viewer memenuhi jendela.
+    pub full: bool,
+    /// Cara tempel berikutnya: 1 = pada waktu sekarang, 2 = keyframe dibalik.
+    pub paste_how: u8,
     pub saved: Arc<Project>,
     pub path: Option<PathBuf>,
     pub comp: Option<u64>,
@@ -192,7 +211,6 @@ pub struct App {
     pub clock: Option<std::time::Instant>,
     /// Panel Footage yang sedang terbuka.
     pub foot: Option<crate::footage::Foot>,
-    pub foot_mark: Arc<std::sync::atomic::AtomicU64>,
     /// Gambar berbeda yang tampil dalam satu detik terakhir saat memutar.
     pub shown: std::collections::VecDeque<std::time::Instant>,
     /// Efek yang terakhir dipasang, untuk Effect > Last Effect.
@@ -258,7 +276,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let proj = Arc::new(Project::default());
         let mut a = App {
-            saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, foot_mark: Arc::default(), shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
+            saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, look: 1, looks: Default::default(), look_last: 1, span: (0., 0.), play_from: 0., warm: false, only_audio: false, scrub: None, last_touch: 0., waves: Default::default(), snaps: Default::default(), full: false, paste_how: 0, shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
@@ -311,9 +329,22 @@ impl App {
     }
     pub fn set_proj(&mut self, p: Arc<Project>) {
         crate::crash::watch(&p);
+        let seen = self.looks.iter().find(|l| Arc::ptr_eq(&l.0, &p)).map(|l| l.1);
+        let now = seen.or_else(|| bm_core::ops::same_look(&self.proj, &p).then_some(self.look));
+        if !self.looks.iter().any(|l| Arc::ptr_eq(&l.0, &self.proj)) { self.looks.push_back((self.proj.clone(), self.look)) }
+        if self.looks.len() > 24 { self.looks.pop_front(); }
+        self.look = now.unwrap_or(self.look_last + 1);
+        self.look_last = self.look_last.max(self.look);
         self.proj = p;
         self.rev += 1;
         self.fix_selection();
+    }
+    /// Semua gambar harus dihitung ulang walau proyeknya sama: berkas, plugin, atau cara render berganti.
+    pub fn stale(&mut self) {
+        self.rev += 1;
+        self.look_last += 1;
+        self.look = self.look_last;
+        self.looks.clear();
     }
     pub fn fix_selection(&mut self) {
         let p = self.proj.clone();
@@ -408,7 +439,10 @@ impl App {
     }
     pub fn frame_key(&self) -> Option<FrameKey> {
         let c = self.cur()?;
-        Some(FrameKey { rev: self.rev, comp: self.comp?, frame: c.frame_of(self.time), res: self.view.res_for(c) })
+        let mut f = c.frame_of(self.time);
+        let k = self.prefs.play.skip as i64 + 1;
+        if self.playing && k > 1 { let a = c.frame_of(self.span.0 + 0.5 / c.fps); f -= (f - a).rem_euclid(k) }
+        Some(FrameKey { rev: self.look, comp: self.comp?, frame: f, res: self.view.res_for(c) })
     }
     /// Sisipkan layer baru di atas pilihan sekarang lalu pilih.
     pub fn add_layer(&mut self, mut l: Layer) -> Option<u64> {
@@ -449,6 +483,8 @@ impl App {
         if size[0] == 0. {
             l.visible = false;
         }
+        // Marker komposisi bersarang menjadi marker layer.
+        if let Some(c) = self.proj.comp(item) { l.markers = c.markers.clone() }
         if dur > 0. {
             l.shift(t);
             l.tout = l.tout.min(cd.max(t));
@@ -486,6 +522,7 @@ impl App {
                 }
             }
         }
+        c.work = (0., c.dur);
         CompForm { id: None, name, c, from }
     }
     pub fn import(&mut self, files: Vec<PathBuf>, seq: bool) {
@@ -598,11 +635,6 @@ impl App {
                     }
                     None => self.err("Beat tidak ditemukan. Pastikan komposisi ini memuat musik dengan ketukan yang jelas."),
                 },
-                Msg::Audio { rev, comp, data } => {
-                    if self.audio_key == Some((rev, comp)) {
-                        *self.audio.sh.data.lock().unwrap() = Arc::new(data);
-                    }
-                }
             }
         }
     }
@@ -642,6 +674,7 @@ impl App {
     }
     pub fn reset(&mut self, p: Project) {
         self.engine.clear();
+        self.stale();
         self.hist = History::default();
         self.tabs.clear();
         self.comp = None;

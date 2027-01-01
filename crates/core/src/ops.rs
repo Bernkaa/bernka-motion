@@ -143,6 +143,45 @@ pub fn delete_items(p: &mut Project, ids: &[u64]) {
     }
 }
 
+/// Apakah `b` menggambar persis seperti `a` di setiap komposisi yang ada di keduanya. Marker, garis bantu, work area,
+/// label, kunci, shy, nama, dan susunan panel Project tidak mengubah gambar, kecuali ada ekspresi atau efek yang membacanya.
+pub fn same_look(a: &Project, b: &Project) -> bool {
+    if a.color != b.color { return false }
+    let old: HashMap<u64, &std::sync::Arc<Item>> = a.items.iter().map(|i| (i.id, i)).collect();
+    let new: HashMap<u64, ()> = b.items.iter().map(|i| (i.id, ())).collect();
+    let mut reads: Option<(bool, bool)> = None;
+    // (ada ekspresi, ada yang membaca marker)
+    let mut read = || *reads.get_or_insert_with(|| {
+        let (mut e, mut m) = (false, false);
+        for c in b.comps() {
+            for l in &c.2.layers { l.root.visit(&mut |_, p| {
+                if let Some(x) = &p.expr { e = true; m |= x.contains("marker") }
+                m |= p.key == "trigger" && p.value.num() == 1.;
+            }) }
+        }
+        (e, m)
+    });
+    for i in &b.items {
+        let Some(o) = old.get(&i.id) else { continue };
+        if std::sync::Arc::ptr_eq(o, i) { continue }
+        if o.name != i.name && read().0 { return false }
+        match (&o.kind, &i.kind) {
+            (ItemKind::Comp(x), ItemKind::Comp(y)) => {
+                if (x.w, x.h, x.fps, x.dur, x.bg, x.motion_blur, x.shutter, x.mb_samples, x.layers.len()) != (y.w, y.h, y.fps, y.dur, y.bg, y.motion_blur, y.shutter, y.mb_samples, y.layers.len()) { return false }
+                if x.markers != y.markers && read().1 { return false }
+                for (p, q) in x.layers.iter().zip(&y.layers) {
+                    if p == q { continue }
+                    if p.markers != q.markers && read().1 || p.name != q.name && read().0 { return false }
+                    let k = Layer { name: q.name.clone(), markers: q.markers.clone(), color: q.color, lock: q.lock, shy: q.shy, ..p.clone() };
+                    if k != *q { return false }
+                }
+            }
+            (x, y) => if x != y { return false },
+        }
+    }
+    // Item yang hilang hanya berpengaruh bila masih dirujuk.
+    !a.items.iter().any(|i| !new.contains_key(&i.id) && b.comps().any(|c| c.2.layers.iter().any(|l| l.kind == LayerKind::Item(i.id))))
+}
 /// Buang isi work area dari layer `ids` (semua bila kosong). `close` menutup celahnya.
 pub fn cut_range(c: &mut Comp, ids: &[u64], close: bool) {
     let (a, b) = c.work;

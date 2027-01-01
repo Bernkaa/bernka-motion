@@ -30,6 +30,7 @@ pub struct View {
     /// Garis bantu yang sedang ditarik: (indeks lama, tegak, letak).
     line: Option<(Option<usize>, bool, f64)>,
     tex: Option<egui::TextureHandle>,
+    snap: Option<egui::TextureHandle>,
     shown: Option<(crate::engine::FrameKey, usize, Option<[u8; 3]>)>,
     drag: Option<Drag>,
     /// Path yang sedang digambar: (layer, prop).
@@ -38,7 +39,7 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, img: Rect::ZERO, line: None, tex: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
     }
 }
 impl View {
@@ -238,7 +239,13 @@ impl App {
                 }
             }
         }
-        if let (Some(t), Some(s)) = (&self.view.tex, &self.view.shown) {
+        let snap = self.snapshot_keys(ui.ctx());
+        if snap.is_none() { self.view.snap = None }
+        if let Some(i) = snap {
+            // Snapshot menggantikan gambar selama tombolnya ditahan.
+            let t = self.view.snap.get_or_insert_with(|| ui.ctx().load_texture("snapshot", i, egui::TextureOptions::LINEAR));
+            pt.image(t.id(), img, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), Color32::WHITE);
+        } else if let (Some(t), Some(s)) = (&self.view.tex, &self.view.shown) {
             if Some(s.0.comp) == self.comp {
                 pt.image(t.id(), img, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), Color32::WHITE);
             }

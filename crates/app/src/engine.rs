@@ -30,6 +30,10 @@ pub struct Ahead {
     pub looping: bool,
     /// Semua frame ditampilkan walau lebih lambat dari waktu sebenarnya.
     pub every: bool,
+    /// Hanya kelipatan ini yang ditampilkan (Skip + 1).
+    pub step: i64,
+    /// Disiapkan saat aplikasi diam, bukan saat memutar.
+    pub idle: bool,
 }
 impl Ahead {
     fn len(&self) -> i64 { (self.z - self.a + 1).max(1) }
@@ -107,6 +111,10 @@ impl Engine {
     pub fn bytes(&self) -> usize {
         self.frames.lock().unwrap().bytes
     }
+    /// Semua yang muat di memori sudah siap.
+    pub fn ready(&self, r: &Req) -> bool {
+        self.next(r).is_none()
+    }
     fn next(&self, r: &Req) -> Option<FrameKey> {
         let f = self.frames.lock().unwrap();
         if !f.m.contains_key(&r.key) {
@@ -117,12 +125,13 @@ impl Engine {
         let sz = f.m.get(&r.key).map_or(0, |i| i.0.pixels.len() * 4).max(1);
         // Yang muat di memori; frame yang sudah lewat diganti oleh yang akan datang.
         let room = (self.limit.load(Relaxed) / sz) as i64 - 2;
-        let n = n.min(room.max(4));
+        let n = n.min(room.max(4).saturating_mul(p.step.max(1)));
         let n = if p.looping { n } else { n.min(p.z - cur + 1) };
         let at = |d: i64| FrameKey { frame: p.a + (cur - p.a + d) % p.len(), ..r.key };
-        let has = |d: i64| f.m.contains_key(&at(d));
+        let on = |d: i64| p.step <= 1 || (at(d).frame - p.a) % p.step == 0;
+        let has = |d: i64| !on(d) || f.m.contains_key(&at(d));
         // Render lebih lambat daripada pemutaran: lompati beberapa frame supaya gambarnya tetap mengikuti waktu.
-        let cost = self.avg.load(Relaxed) as f64 / 1e6 * p.fps;
+        let cost = self.avg.load(Relaxed) as f64 / 1e6 * p.fps / p.step.max(1) as f64;
         if !p.every && cost > 0.9 {
             let gap = (cost * 1.1).ceil() as i64;
             let lead = (cost * 1.2).ceil() as i64;
@@ -228,7 +237,7 @@ impl Engine {
             });
             self.put(k, img, play(&r));
             self.pace(t0.elapsed());
-            ctx.request_repaint();
+            if r.ahead.is_some_and(|a| a.idle) && k != r.key { ctx.request_repaint_after(std::time::Duration::from_millis(120)) } else { ctx.request_repaint() }
         }
     }
 }
@@ -237,9 +246,45 @@ fn premul_pixels(d: &[u8]) -> Vec<egui::Color32> {
     d.chunks_exact(4).map(|p| egui::Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])).collect()
 }
 
+/// Suara komposisi dalam potongan, supaya bagian yang sudah siap langsung terdengar.
+pub type Mix = Arc<Vec<Arc<Vec<[f32; 2]>>>>;
+const CHUNK: usize = 1 << 17;
+impl AudioShared {
+    /// Campur suara komposisi `id` di latar, mulai dari detik `from`. Campuran lama tetap terdengar sampai diganti.
+    pub fn mix(self: &Arc<Self>, p: Arc<Project>, e: Arc<Engine>, id: u64, dur: f64, rate: u32, from: f64, fresh: bool) {
+        let me = self.job.fetch_add(1, SeqCst) + 1;
+        let n = ((dur * rate as f64) as usize).div_ceil(CHUNK).max(1);
+        {
+            let mut d = self.data.lock().unwrap();
+            if fresh || d.len() != n { *d = Arc::new(vec![Arc::default(); n]) }
+        }
+        let sh = self.clone();
+        let _ = std::thread::Builder::new().name("suara".into()).stack_size(16 << 20).spawn(move || {
+            let r = Renderer::new(&p, &e.media, &e.content);
+            let first = ((from * rate as f64) as usize / CHUNK).min(n - 1);
+            for k in 0..n {
+                let i = (first + k) % n;
+                if sh.job.load(SeqCst) != me { return }
+                let v = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.audio(id, (i * CHUNK) as f64 / rate as f64, CHUNK, rate))).unwrap_or_default();
+                let mut d = sh.data.lock().unwrap();
+                if sh.job.load(SeqCst) != me { return }
+                if let Some(s) = Arc::make_mut(&mut d).get_mut(i) { *s = Arc::new(v) }
+            }
+        });
+    }
+    pub fn silence(&self) {
+        self.job.fetch_add(1, SeqCst);
+        self.play.store(false, Relaxed);
+        *self.data.lock().unwrap() = Default::default();
+    }
+}
 #[derive(Default)]
 pub struct AudioShared {
-    pub data: Mutex<Arc<Vec<[f32; 2]>>>,
+    pub data: Mutex<Mix>,
+    /// Campuran yang sedang berlaku; pekerjaan lama berhenti sendiri bila angkanya berubah.
+    pub job: AtomicU64,
+    /// Puncak kiri dan kanan yang terakhir berbunyi, dalam seperseribu.
+    pub peak: [AtomicU64; 2],
     /// Posisi sampel berikutnya.
     pub pos: AtomicUsize,
     pub play: AtomicBool,
@@ -268,12 +313,15 @@ impl AudioOut {
             let d = s.data.lock().map(|d| d.clone()).unwrap_or_default();
             let p = s.pos.fetch_add(n, Relaxed);
             let m = !s.mute.load(Relaxed);
+            let mut top = [0f32; 2];
             for i in 0..n {
-                let v = d.get(p + i).copied().unwrap_or([0.; 2]);
+                let v = d.get((p + i) / CHUNK).and_then(|d| d.get((p + i) % CHUNK)).copied().unwrap_or([0.; 2]);
+                for c in 0..2 { top[c] = top[c].max(v[c].abs()) }
                 for c in 0..ch {
                     out(i, c, if m && c < 2 { v[c].clamp(-1., 1.) } else { 0. });
                 }
             }
+            for c in 0..2 { s.peak[c].store((top[c] * 1000.) as u64, Relaxed) }
         };
         let err = |_| {};
         let sc: cpal::StreamConfig = cfg.clone().into();

@@ -242,10 +242,10 @@ impl App {
                     ui.add_space(8.);
                     clear = ui.button(format!("Empty Memory Cache ({} MB)", self.engine.bytes() >> 20)).clicked();
                 });
-                if clear { self.engine.clear(); self.rev += 1 }
+                if clear { self.engine.clear(); self.stale() }
                 if serde_json::to_string(&p).ok() != serde_json::to_string(&self.prefs).ok() {
                     if p.disk_gb != self.prefs.disk_gb { self.engine.disk.set_limit((p.disk_gb as u64) << 30) }
-                    if p.gpu != self.prefs.gpu { bm_render::gpu::set_enabled(p.gpu); self.engine.clear(); self.rev += 1 }
+                    if p.gpu != self.prefs.gpu { bm_render::gpu::set_enabled(p.gpu); self.engine.clear(); self.stale() }
                     self.engine.limit.store(p.cache_mb << 20, std::sync::atomic::Ordering::Relaxed);
                     bm_media::ffmpeg::set_dir(p.ffmpeg.clone());
                     self.prefs = p;
