@@ -511,7 +511,7 @@ pub static GROUPS: &[GSpec] = &[
         ck("invert", "Invert Selection", false),
     ]),
     g("fx.aimatte", "Remove Background", MAT, &[
-        ch("model", "AI Model", 0, &["Fast", "Detailed"]),
+        ch("model", "AI Model", 0, &["Fast", "Detailed", "Detailed (Faster)"]),
         ch("view", "View", 0, &["Final Result", "Matte", "Highlight"]),
         n("refine", "Refine Edge", 6., 0., 40.),
         n("feather", "Feather", 0., 0., 200.),

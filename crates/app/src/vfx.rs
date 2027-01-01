@@ -26,6 +26,8 @@ pub struct FxUi {
     /// Radius kuas dalam piksel komposisi.
     pub brush: f32,
     pub minus: bool,
+    /// Roto Brush memilih benda dengan kotak, bukan coretan.
+    pub object: bool,
     pub stiff: bool,
     pub mesh_on: bool,
     pub pts: Vec<usize>,
@@ -38,7 +40,7 @@ pub struct FxUi {
 }
 impl Default for FxUi {
     fn default() -> Self {
-        FxUi { brush: 24., minus: false, stiff: false, mesh_on: true, pts: vec![], rec: None, outline: None, mesh: None, insert: 0, next: vec![] }
+        FxUi { brush: 24., minus: false, object: false, stiff: false, mesh_on: true, pts: vec![], rec: None, outline: None, mesh: None, insert: 0, next: vec![] }
     }
 }
 const PICK: &str = "Roto Brush";
@@ -150,6 +152,31 @@ impl App {
         }, move |a, r| {
             a.set_fx("Select Subject", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
             a.say("Objek utama terpilih. Rapikan dengan coretan bila perlu, lalu klik Propagate.");
+        });
+    }
+    /// Pilih benda di dalam kotak dari `a` ke `b` (piksel komposisi).
+    pub fn roto_object(&mut self, add: bool, a: [f64; 2], b: [f64; 2]) {
+        let (Some(cid), Some(l)) = (self.comp, self.one().filter(|l| Self::is_clip(l) && !l.lock)) else { return self.err("Pilih satu layer video atau gambar dulu") };
+        if self.task.is_some() { return }
+        let (lid, t, p) = (l.id, self.time, self.proj.clone());
+        let Some(c) = p.comp(cid) else { return };
+        let map = Map::new(&p, c, l, t);
+        let q: Vec<[f64; 2]> = [a, [b[0], a[1]], b, [a[0], b[1]]].iter().filter_map(|q| map.inv(*q)).collect();
+        if q.len() < 4 { return }
+        let r = q.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, q| [r[0].min(q[0]), r[1].min(q[1]), r[2].max(q[0]), r[3].max(q[1])]).map(|v| v as f32);
+        let old = self.fx_on(l, "fx.roto").and_then(data_of).and_then(|b| b.roto()).cloned();
+        if !add && old.is_none() { return self.err("Pilih bendanya dulu, baru kurangi bagian yang tidak perlu") }
+        let Some(fx) = self.ensure_fx(lid, "fx.roto") else { return };
+        self.group = Some(fx);
+        self.left = LeftTab::Effects;
+        self.work("Selecting Object", move |p, e, _| {
+            let src = vfx::Source::new(p, cid, lid, fx).ok_or("Layer tidak ditemukan")?;
+            let c = p.comp(cid).ok_or("Komposisi tidak ditemukan")?;
+            let k = bm_render::Renderer::new(p, &e.media, &e.content).source_frame(c, c.layer(lid).ok_or("Layer tidak ditemukan")?, t);
+            vfx::roto_box(&src, &e.media, &e.content, old.as_ref(), k, add, r)
+        }, move |a, r| {
+            a.set_fx("Select Object", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
+            a.say("Benda terpilih. Kurung benda lain untuk menambahnya, atau klik Propagate.");
         });
     }
     /// (efek, jumlah frame yang belum diproses) untuk layer terpilih.
@@ -594,6 +621,7 @@ impl App {
                     ui.selectable_value(&mut self.fxui.minus, false, format!("{} Foreground", ic::PLUS));
                     ui.selectable_value(&mut self.fxui.minus, true, format!("{} Background", ic::MINUS)).on_hover_text("Atau tahan Alt sambil mencoret");
                     ui.separator();
+                    ui.toggle_value(&mut self.fxui.object, format!("{} Object Box", ic::BOUNDING_BOX)).on_hover_text("Seret kotak mengelilingi sebuah benda untuk memilihnya. Ulangi untuk benda lain");
                     if ui.add_enabled(!busy, egui::Button::new(format!("{} Select Subject", ic::USER_FOCUS))).on_hover_text("Kenali objek utama di frame ini tanpa mencoret. Dihitung di komputer Anda").clicked() { subject = true }
                     if !bm_vision::ai::fine_ready() && ui.add_enabled(!busy, egui::Button::new(ic::DOWNLOAD_SIMPLE)).on_hover_text("Unduh model AI teliti (170 MB) supaya tepi dan celah halus lebih rapi").clicked() { more = true }
                     ui.label("Brush");

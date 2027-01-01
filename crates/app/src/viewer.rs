@@ -59,6 +59,7 @@ enum Drag {
     Path { id: u64, i: usize, part: u8, start: [f64; 2], v: [f64; 3], ti: [f64; 3], to: [f64; 3] },
     Surface { layer: u64, fx: u64, i: usize },
     Box3 { start: [f64; 2] },
+    Object { start: [f64; 2], add: bool },
     Cam { id: u64, pos: DVec3, tgt: DVec3, m: Pos2 },
 }
 /// Pemetaan bidang layer ↔ piksel komposisi.
@@ -558,6 +559,7 @@ impl App {
             match self.tool { Tool::Ellipse => { pt.add(egui::epaint::EllipseShape::stroke(rc.center(), rc.size() / 2., Stroke::new(1.5f32, EMBER))); } _ => { pt.rect_stroke(rc, 0., Stroke::new(1.5f32, EMBER)); } }
         }
         if let (Some(Drag::Box3 { start }), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect_stroke(Rect::from_two_pos(to(*start), m), 0., Stroke::new(1.5f32, EMBER)); }
+        if let (Some(Drag::Object { start, add }), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect_stroke(Rect::from_two_pos(to(*start), m), 0., Stroke::new(1.5f32, if *add { MINT } else { ROSE })); }
         if let (Some(Drag::Brush { add, pts }), Some(m)) = (&mut self.view.drag, now) {
             let q = from(m);
             if pts.last().is_none_or(|l| (l[0] - q[0]).hypot(l[1] - q[1]) > self.fxui.brush as f64 * 0.25) { pts.push(q) }
@@ -572,6 +574,7 @@ impl App {
             if self.fxui.rec.take().is_some() { self.say("Gerak pin terekam. Putar untuk melihatnya.") }
             match self.view.drag.clone() {
                 Some(Drag::Brush { add, pts }) => self.roto_paint(add, &pts),
+                Some(Drag::Object { start, add }) => if let Some(m) = now { self.roto_object(add, start, from(m)) },
                 Some(Drag::Box3 { start }) => if let Some(m) = now { self.pick_points(start, Some(from(m)), shift) },
                 _ => {}
             }
@@ -599,6 +602,7 @@ impl App {
     fn begin(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool) -> Option<Drag> {
         let (t, q) = (self.time, from(m));
         match self.tool {
+            Tool::Roto if self.fxui.object => return Some(Drag::Object { start: q, add: self.fxui.minus == self.alt }),
             Tool::Roto => return Some(Drag::Brush { add: self.fxui.minus == self.alt, pts: vec![q] }),
             Tool::Points => return Some(Drag::Box3 { start: q }),
             Tool::Puppet => {
@@ -825,7 +829,7 @@ impl App {
             }
             Drag::Pin { layer, pin, prop } => self.drag_pin(layer, pin, prop, q),
             Drag::Surface { layer, fx, i } => self.drag_surface(layer, fx, i, q),
-            Drag::Draw { .. } | Drag::Brush { .. } | Drag::Box3 { .. } => ui.ctx().request_repaint(),
+            Drag::Draw { .. } | Drag::Brush { .. } | Drag::Box3 { .. } | Drag::Object { .. } => ui.ctx().request_repaint(),
         }
     }
     /// Layer yang menerima mask bila alat gambar dipakai.
@@ -909,6 +913,7 @@ impl App {
                 self.focus_text = true;
             }
             Tool::Track => self.track(q),
+            Tool::Roto if self.fxui.object => self.say("Seret kotak mengelilingi bendanya"),
             Tool::Roto => { let add = self.fxui.minus == self.alt; self.roto_paint(add, &[q]) }
             Tool::Points => self.pick_points(q, None, shift),
             Tool::Puppet => match self.pin_at(p, c, m, to) { Some(h) => self.group = Some(h.1), None => self.add_pin(q) },

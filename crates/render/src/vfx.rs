@@ -97,11 +97,29 @@ pub fn roto_subject(src: &Source, m: &dyn Media, cache: &ContentCache, old: Opti
     let (w, h) = work_size(src.size[0] as usize, src.size[1] as usize);
     let b = src.frame(m, cache, k).ok_or("Frame ini tidak bisa dibaca")?;
     let img = rgb(&b, src.size, w, h);
-    let n = match bm_vision::ai::subject_fine(&img) {
+    let n = match bm_vision::ai::subject_fine(&img, bm_vision::ai::FINE_N) {
         Some(g) => bm_vision::roto::from_sharp(&g),
         None => from_guide(&img, &bm_vision::ai::subject(&img).ok_or("Model pengenal objek tidak bisa dijalankan di komputer ini")?),
     };
     if n.count() < w * h / 2000 { return Err("Tidak ada objek yang menonjol di frame ini. Coret objeknya secara manual.".into()) }
+    Ok(keyed(src, old, k, (w, h), n, vec![]))
+}
+/// Tambah atau kurangi benda yang dikurung kotak `b` (piksel layer: kiri, atas, kanan, bawah) pada frame `k`.
+#[allow(clippy::too_many_arguments)]
+pub fn roto_box(src: &Source, m: &dyn Media, cache: &ContentCache, old: Option<&Roto>, k: i64, add: bool, b: [f32; 4]) -> Result<Roto, String> {
+    let (w, h) = work_size(src.size[0] as usize, src.size[1] as usize);
+    let f = src.frame(m, cache, k).ok_or("Frame ini tidak bisa dibaca")?;
+    let img = rgb(&f, src.size, w, h);
+    let (sx, sy) = (w as f32 / src.size[0] as f32, h as f32 / src.size[1] as f32);
+    let b = [(b[0] * sx).clamp(0., w as f32), (b[1] * sy).clamp(0., h as f32), (b[2] * sx).clamp(0., w as f32), (b[3] * sy).clamp(0., h as f32)];
+    let g = bm_vision::ai::boxed(&img, b).ok_or("Tidak ada benda yang jelas di dalam kotak itu. Kurung bendanya lebih pas, atau pakai coretan.")?;
+    let mut n = if bm_vision::ai::fine_ready() { bm_vision::roto::from_sharp(&g) } else { from_guide(&img, &g) };
+    if (n.count() as f32) < (b[2] - b[0]) * (b[3] - b[1]) * 0.03 { return Err("Tidak ada benda yang jelas di dalam kotak itu. Kurung bendanya lebih pas, atau pakai coretan.".into()) }
+    // Benda sebelumnya dipertahankan, jadi beberapa benda bisa dipilih satu per satu.
+    if let Some((_, s)) = old.and_then(|r| r.at(k)) {
+        let p = Mask::decode(w, h, s);
+        for (o, q) in n.d.iter_mut().zip(&p.d) { *o = if add { *o || *q } else { *q && !*o } }
+    } else if !add { return Err("Pilih bendanya dulu, baru kurangi bagian yang tidak perlu".into()) }
     Ok(keyed(src, old, k, (w, h), n, vec![]))
 }
 /// Jadikan `n` frame kunci dan buang hasil penerusan yang bergantung pada isi lamanya.
@@ -182,8 +200,9 @@ pub(crate) fn roto(b: Buf, p: &Params, cx: &Ctx) -> Buf {
 /// Matte otomatis: objek utama dikenali di setiap frame.
 pub(crate) fn ai_matte(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let (w, h) = work_size(cx.size[0].max(1.) as usize, cx.size[1].max(1.) as usize);
-    let fine = p.i("model") == 1 && bm_vision::ai::fine_ready();
-    let one = |b: &Buf| { let i = rgb(b, cx.size, w, h); fine.then(|| bm_vision::ai::subject_fine(&i)).flatten().or_else(|| bm_vision::ai::subject(&i)).map(|g| (i, g)) };
+    let size = if p.i("model") == 2 { bm_vision::ai::MID_N } else { bm_vision::ai::FINE_N };
+    let fine = p.i("model") > 0 && bm_vision::ai::fine_ready();
+    let one = |b: &Buf| { let i = rgb(b, cx.size, w, h); fine.then(|| bm_vision::ai::subject_fine(&i, size)).flatten().or_else(|| bm_vision::ai::subject(&i)).map(|g| (i, g)) };
     let Some((img, mut g)) = one(&b) else { return b };
     let sm = p.f("smooth") / 100.;
     if sm > 0. {
