@@ -153,7 +153,7 @@ pub const UTI: &str = "Utility";
 pub const CH3: &str = "3D Channel";
 pub const VRV: &str = "Immersive Video";
 /// Urutan kategori di panel Effects.
-pub const CATEGORIES: &[&str] = &[D3, AUD, BLUR, CHA, COL, DIS, CTL, GEN, KEY, MAT, NOI, PER, SIM, STY, TXT, TIM, TRA, UTI];
+pub const CATEGORIES: &[&str] = &[CH3, D3, AUD, BLUR, CHA, COL, DIS, CTL, GEN, VRV, KEY, MAT, NOI, PER, SIM, STY, TXT, TIM, TRA, UTI];
 
 const SG_TR: &[PSpec] = &[
     xy("anchor", "Anchor Point", 0., 0.),

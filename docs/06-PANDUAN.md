@@ -47,6 +47,52 @@ Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Alt+Shift+C**). Tekan
 1. Pada layer cahaya: **Casts Shadows**. Shadow Diffusion melembutkan tepinya. Cahaya Ambient tidak punya bayangan.
 2. Pada layer yang menghalangi: **Material Options > Casts Shadows**. Pilihan Only menyembunyikan layernya dan menyisakan bayangannya.
 
+## Menggambar di atas video
+**Brush**, **Clone Stamp**, dan **Eraser** ada di bilah alat; Ctrl+B berganti di antaranya. Pilih satu layer, lalu coret langsung di viewer.
+- Ctrl + seret menyamping mengubah ukuran kuas, naik turun mengubah kekerasan tepinya.
+- **Duration**: Constant tampil terus, Write On menulis seiring waktu mengikuti kecepatan tangan, Single Frame hanya di frame ini.
+- **Clone Stamp**: Alt + klik memasang sumber, lalu coret di tujuan. Lock Source Time selalu menyalin dari frame sumbernya.
+- Tiap coretan tersimpan di efek Paint. Pilih coretannya di Effect Controls untuk membentuk ulang titiknya atau menganimasikannya.
+
+**Liquify** (Distort) memakai kuas yang sama: Warp, Twirl, Pucker, Bloat, Shift Pixels, dan Reconstruction.
+
+## Merekam dan merapikan gerak
+- Animation > Keyframe Assistant > **Motion Sketch**: tekan Start Capture, lalu seret di viewer. Lintasan tangan menjadi keyframe Position.
+- **Smoother** membuang keyframe yang tidak perlu, **Wiggler** menambah keyframe acak, **Mask Interpolation** menghubungkan dua bentuk mask yang jumlah titiknya berbeda.
+- Di Graph Editor tekan **Speed Graph**, lalu tarik titiknya naik turun untuk kecepatan dan gagangnya ke samping untuk pengaruh. Tahan Alt untuk mengatur satu sisi saja.
+
+## Tampilan 3D dan beberapa viewer
+Di bawah viewer, pilih tampilan (Active Camera, Front, Top, Custom View) dan susunannya (1, 2, atau 4). Klik sebuah petak untuk mengaktifkannya.
+- Panah merah, hijau, dan biru menggeser layer 3D sepanjang satu sumbu. Dengan Rotation Tool, cincinnya memutar. View > 3D Axis memilih sumbu Local, World, atau View.
+- Alat kamera (C) menggeser, mendekatkan, dan memutar tampilan tanpa mengubah kamera Anda.
+- View > Look at All Layers membingkai semuanya.
+- Layer 2D tidak tampil di sini, karena tidak punya letak di ruang 3D.
+
+Layer > **Open Layer** membuka satu layer sendirian. **Region of Interest** membatasi daerah yang terlihat; Composition > Crop Comp to Region of Interest memotong komposisinya.
+
+## Feather dan pelacakan mask
+- **Mask Feather Tool**: klik tepi mask, lalu seret keluar atau ke dalam. Tiap titik punya lebar sendiri. Alt + klik menghapus titik.
+- Animation > **Track Mask**: mask mendapat keyframe di tiap frame dan mengikuti objeknya. Pilihan kedua menganalisis untuk Insert Layer, Corner Pin, atau Stabilize.
+- **Warp Stabilizer** ada di Window > Tracker. Putaran pertama lebih lambat karena geraknya dianalisis.
+
+## Teks dengan beberapa gaya
+Sorot sebagian huruf di Source Text, lalu buka Window > **Character**. Judul panelnya menyebutkan huruf yang sedang diatur. Tanpa sorotan, pengaturannya berlaku untuk seluruh teks. Gaya ikut bergeser saat teksnya diketik ulang.
+
+Font variabel punya kendali ketebalan di panel yang sama, dan animator teks punya Font Weight untuk menganimasikannya huruf demi huruf. Window > **Paragraph** berisi justify, indent, jarak paragraf, dan teks tegak. Justify memerlukan Wrap Width.
+
+## Video 360 dan OpenEXR
+Kategori **Immersive Video** bekerja pada video equirectangular 2:1 dan menyambung di tepi serta kutubnya. Kategori **3D Channel** membaca kanal tambahan OpenEXR. Di Cryptomatte, tulis nama objeknya atau nyalakan Pick From Point.
+
+## Ruang kerja dan pintasan
+- Window > **Workspace** berisi tujuh susunan. Atur panel sesuka Anda, lalu Save as New Workspace.
+- **F1** membuka daftar pintasan. Klik sebuah pintasan dan tekan tombol barunya. Delete mengosongkan, Reset All mengembalikan semuanya.
+- Ctrl+Spasi mencari perintah atau efek lalu langsung memasangnya.
+
+## Proxy dan beberapa keluaran
+- File > Proxy > **Create Proxy** membuat versi setengah ukuran dari video yang dipilih. Hasil render selalu memakai video asli.
+- Di Render Queue, **Add Output Module** menyimpan format lain dari render yang sama.
+- Bila video 4K tersendat, coba Edit > Preferences > **Hardware Accelerated Decoding**.
+
 ## Lintasan gerak
 Pilih layer yang Position-nya punya keyframe. Titik dan gagangnya tampil di viewer; seret gagang untuk melengkungkan jalur. Klik kanan keyframe untuk **Spatial Interpolation** dan **Rove Across Time**. **Separate Dimensions** memisahkan X, Y, dan Z.
 

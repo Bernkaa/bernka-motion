@@ -1,5 +1,42 @@
 # Catatan perubahan
 
+## 1.5.0 (1 Januari 2027)
+Fokus: seluruh daftar kekurangan dari audit terhadap After Effects dikerjakan dalam satu rilis.
+
+**Menggambar dan menganimasi**
+- **Brush, Clone Stamp, dan Eraser** (Ctrl+B berganti). Coretan tetap bisa diubah, dibentuk ulang, dan dianimasikan; Write On menulis mengikuti kecepatan tangan
+- **Motion Sketch** merekam gerak mouse menjadi lintasan; **Smoother**, **Wiggler**, dan **Mask Interpolation** di Animation > Keyframe Assistant
+- **Speed Graph** sekarang bisa ditarik, termasuk pengaruh masuk dan keluar
+
+**Viewer dan 3D**
+- **2 atau 4 tampilan sekaligus**: Front, Left, Top, Back, Right, Bottom, dan tiga Custom View yang bisa diputar. Kamera dan lampu terlihat dan bisa digeser di sana
+- **Gizmo 3D**: panah untuk menggeser per sumbu, cincin untuk memutar. Sumbu Local, World, atau View
+- **Panel Layer** membuka satu layer tanpa transformasinya, **Region of Interest** beserta Crop Comp, dan **Fast Previews**
+
+**Mask dan pelacakan**
+- **Mask Feather Tool**: lebar feather berbeda di tiap titik tepi mask
+- **Track Mask** langsung membuat keyframe Mask Path
+- **Warp Stabilizer**, Rolling Shutter Repair, dan Camera-Shake Deblur
+
+**Teks**
+- **Gaya berbeda per huruf**: sorot sebagian Source Text, lalu atur di panel **Character**
+- Font variabel (termasuk animasi ketebalan per huruf), teks tegak, justify, indent, superscript, small caps, dan panel **Paragraph**
+
+**48 efek baru**, sehingga setiap efek bawaan After Effects punya padanannya: Liquify, Reshape, Smear, Vegas, Card Dance, Foam, Wave World, Inner/Outer Key, Key Cleaner, Match Grain, Detail-preserving Upscale, dan lainnya. Dua paket baru:
+- **Immersive Video**: 12 efek untuk video 360 derajat
+- **3D Channel**: kedalaman, ID objek, dan Cryptomatte dari OpenEXR
+
+**Cara kerja**
+- **Ruang kerja** yang bisa disimpan, dengan tujuh susunan bawaan, dan **pintasan yang bisa diubah** (F1)
+- **Proxy**: video berat diganti versi ringan selama bekerja; hasil render tetap memakai aslinya
+- **Output Module**: satu render, beberapa format sekaligus
+- Quality, Sampling Bicubic, Preserve Underlying Transparency, Auto-trace, dan Update Markers From Source
+- Mengubah nilai saat beberapa layer terpilih mengubah semuanya; tahan Ctrl supaya sebanding
+- **Hardware Accelerated Decoding** di Preferences, mati pada bawaannya. Coba nyalakan bila video 4K tersendat
+- Ctrl+Spasi membuka pencarian perintah dan efek. Shift+Spasi memutar dengan pengaturan pratinjau kedua
+
+Proyek lama terbuka dengan gambar yang sama. Yang masih belum ada ditulis di [docs/11](docs/11-AUDIT-AFTER-EFFECTS.md).
+
 ## 1.4.0 (1 Januari 2027)
 Fokus: pratinjau dan alur beat yang bekerja seperti di After Effects, dan efek bawaan yang selama ini belum ada.
 

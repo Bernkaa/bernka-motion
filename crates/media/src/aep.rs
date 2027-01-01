@@ -528,6 +528,9 @@ fn by_name(e: &Ent, vals: &Ch, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &H
     use bm_core::registry::{effects, group_spec, PKind};
     if !["ADBE ", "CC ", "CS "].iter().any(|p| e.name.starts_with(p)) { return None }
     let own = e.c.kid("fnam").map(|f| f.label()).unwrap_or_default();
+    // Awalan "CC" dan dua nama yang berbeda di sini disesuaikan dulu.
+    let bare = own.strip_prefix("CC ").unwrap_or(&own);
+    let own = match bare { "Mr. Mercury" => "Liquid Mercury", "Mr. Smoothie" => "Color Smoothie", "Smear" if own.starts_with("CC ") => "Push Smear", _ => bare };
     let kind = if own == "Color Balance (HLS)" { "fx.hue" } else { effects().find(|s| s.label == own)?.kind };
     let (pars, spec) = (defs.get(&e.name)?, group_spec(kind)?);
     let flat = |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };

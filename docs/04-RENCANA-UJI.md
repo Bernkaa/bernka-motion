@@ -48,6 +48,21 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
 
+## Paint, tampilan 3D, teks, dan efek 1.5
+| Yang diuji | Hasil |
+|---|---|
+| Teks: 16 ragam dibandingkan dengan 1.4 | sama persis, piksel demi piksel |
+| Semua template dan adegan 3D dibandingkan dengan 1.4 | sama persis; preset yang memakai angka acak bergeser karena benihnya nomor properti |
+| Semua efek baru pada klip bergerak | tidak ada yang kosong, tak berhingga, atau tanpa pengaruh |
+| Warp Stabilizer pada guncangan 6 piksel antarframe | tersisa paling banyak 1 piksel |
+| Cryptomatte: hash nama | cocok dengan nilai rujukan MurmurHash3 |
+| Lima proyeksi bola bolak-balik; putar 180 derajat dua kali | kembali ke titik dan gambar semula |
+| Lima keluaran dari satu render | frame PNG sama persis dengan render terpisah; satu tujuan yang gagal tidak menahan yang lain |
+| Proxy | dipakai di pratinjau, tidak di hasil; berkas yang hilang kembali ke aslinya |
+| Feather per titik, Smoother, Wiggler, grafik kecepatan, crop | sesuai perhitungan |
+
+Belum diuji: dekode video di kartu grafis, EXR dari perangkat render sungguhan, dan video 360 sungguhan.
+
 ## Pratinjau, beat, dan efek 1.4
 | Yang diuji | Hasil |
 |---|---|

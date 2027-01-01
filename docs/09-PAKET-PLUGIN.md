@@ -78,6 +78,12 @@ Jaringan, nebula, jamur lendir, gradasi bebas, dan grafik data.
 
 Nebula, Slime Mold, Free Gradient, Line Chart, Audio Waveform, Fractal Noise, Cell Pattern, Node Network, Wave Lines, Particle Grid.
 
+### Immersive Video
+VR Blur, VR Chromatic Aberrations, VR Color Gradients, VR Converter, VR De-Noise, VR Digital Glitch, VR Fractal Noise, VR Glow, VR Plane to Sphere, VR Rotate Sphere, VR Sharpen, VR Sphere to Plane.
+
+### 3D Channel
+3D Channel Extract, Cryptomatte, Depth Matte, EXtractoR, Fog 3D, ID Matte, IDentifier. Membutuhkan berkas OpenEXR yang memuat kanal itu.
+
 ### Audio
 
 Efek untuk layer bersuara.

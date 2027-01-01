@@ -37,6 +37,8 @@ Project { format, items[], color? }
   group  { uid, kind, name, enabled, items[] }
   prop   { uid, key, value, keys[], expr? }
 ```
+Tambahan 1.5, semuanya dengan nilai bawaan yang mempertahankan gambar lama: `quality`, `bicubic`, dan `keep` pada layer; `proxy` pada footage; properti `edge` pada mask; serta `runs`, `orient`, dan sumbu font pada teks. Versi lama melewati field yang tidak dikenalnya.
+
 Waktu dalam detik; waktu keyframe relatif terhadap layer. `kind` dan `key` adalah nama tetap, sedangkan `name` boleh diganti pengguna.
 
 Contoh proyek dari 0.9.1, 0.12, 0.15, dan 0.18 ada di `crates/media/tests/data/lama` dan dibuka pada setiap pengujian.

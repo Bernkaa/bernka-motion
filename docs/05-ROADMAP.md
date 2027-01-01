@@ -30,12 +30,11 @@
 | 1.2 | Ekspresi lengkap, Object Box, Collapse Transformations, impor `.aep` lebih utuh, proyek besar | Selesai; impor `.aep` masih menunggu proyek nyata dari pengguna |
 | 1.3 | Pemutaran mengikuti waktu, panel Footage, marker, menu lengkap, penggaris dan garis bantu | Selesai; kelancaran di komputer pengguna menunggu laporan |
 | 1.4 | Pratinjau yang bertahan dan siap saat diam, panel Preview, gelombang suara, 97 efek dan kontrol baru, audit | Selesai; kelancaran di komputer pengguna menunggu laporan |
+| 1.5 | Seluruh daftar audit: Paint, tampilan 3D, feather per titik, pelacakan mask, 48 efek, gaya per huruf, ruang kerja, pintasan, proxy, Output Module | Selesai; dekode kartu grafis dan kelancaran di komputer pengguna menunggu laporan |
 
 Versi 0.19 sampai 0.23 adalah tahap pengerjaan dan terbit sekaligus sebagai 1.0.
 
-## Setelah 1.4
-Urutan 1.5 sampai 1.8 ada di [audit](11-AUDIT-AFTER-EFFECTS.md).
-
-Belum dijadwalkan: dekode video di kartu grafis, beberapa viewer sekaligus, Region of Interest, memperluas impor `.aep` dari proyek nyata, tampilan HDR, feather mask per titik, impor AI berlapis, Mesh Warp dan koreksi lensa di pelacak bidang, efek berbasis simpul, skrip.
+## Setelah 1.5
+Sisa yang belum ada tercatat di [audit](11-AUDIT-AFTER-EFFECTS.md). Kandidat berikutnya: memperluas impor `.aep` dari proyek nyata, efek 1.5 di GPU, panel yang bisa dilepas, Region of Interest yang mempercepat render, bentuk kuas khusus, skrip, tampilan HDR, Mesh Warp dan koreksi lensa di pelacak bidang.
 
 Urutan bisa berubah menurut masukan pengguna.
