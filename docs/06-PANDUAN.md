@@ -10,13 +10,26 @@
 
 **F1** menampilkan semua pintasan. **Ctrl+Shift+P** mencari perintah dan efek.
 
+## Memutar video
+- **Spasi** memutar komposisi. Klik dua kali video di panel Project untuk memutarnya sendiri di panel Footage.
+- Angka di bawah viewer, misalnya `28 / 30 fps`, menunjukkan gambar yang sempat tampil. Bila rendah, pilih **1/2** atau **1/4** di sebelah zoom. Hasil render tidak terpengaruh.
+- **Composition > Preview > Play Every Frame** menampilkan semua frame walau lebih lambat.
+
+## Marker
+- **\*** di papan angka atau **Ctrl+8** menambah marker pada waktu sekarang: di layer yang dipilih, atau di komposisi bila tidak ada yang dipilih.
+- **Shift+angka** menaruh marker bernomor, angkanya saja melompat ke sana.
+- Seret untuk menggeser, **Alt+seret** untuk durasi, klik dua kali untuk komentar dan warna, klik kanan untuk menghapus.
+
+## Garis bantu
+**Ctrl+R** menampilkan penggaris. Tarik dari penggaris untuk membuat garis bantu; kembalikan ke penggaris untuk membuangnya. Layer merekat saat digeser; tahan **Ctrl** untuk mematikannya sementara.
+
 ## Alat gambar
 Rectangle, Ellipse, Star, dan Pen Tool membuat **mask** bila satu layer solid, media, atau teks sedang terpilih. Bila tidak ada yang terpilih, alat itu membuat **shape layer** baru. Batalkan pilihan dengan **Ctrl+Shift+A**.
 
 Dengan Pen Tool: klik menambah titik, seret membuat lengkung, klik titik pertama menutup path, **Enter** selesai.
 
 ## 3D
-Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Shift+K**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Light. Layer yang saling menembus terpotong di garis pertemuannya.
+Nyalakan ikon kubus pada layer, lalu tambah kamera (**Ctrl+Alt+Shift+C**). Tekan **C** untuk berganti alat orbit, geser, dan maju-mundur. Layer 3D terkena cahaya begitu ada layer Light. Layer yang saling menembus terpotong di garis pertemuannya.
 
 **Model 3D.** Impor berkas `.glb` atau `.gltf` seperti media lain, lalu seret ke timeline. Animasi di dalamnya berjalan otomatis dan berulang. Model menerima efek di kategori 3D Objects, tetapi tidak efek lain dan mask secara langsung; pakai **Layer > Pre-compose** dulu.
 
@@ -179,7 +192,7 @@ Turunkan Resolution di bawah viewer, matikan motion blur komposisi selagi menyun
 3. Untuk montase, pilih beberapa klip sesuai urutan, lalu **Animation > Beat > Sequence Layers to Beat**.
 
 ## Satu video, banyak ukuran
-**Ctrl+Alt+K** menyalin komposisi ke 9:16, 4:5, 1:1, atau 16:9 dan menata ulang isinya. Periksa hasilnya; ekspresi yang memuat angka posisi tidak ikut disesuaikan.
+**Composition > Create Alternate Formats** menyalin komposisi ke 9:16, 4:5, 1:1, atau 16:9 dan menata ulang isinya. Periksa hasilnya; ekspresi yang memuat angka posisi tidak ikut disesuaikan.
 
 ## Banyak versi dari CSV
 1. **Composition > Batch Render > Save Sample CSV**. Judul kolom adalah nama layer.

@@ -48,6 +48,19 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
 
+## Pratinjau, marker, dan menu 1.3
+Mesin uji: dua inti, tanpa kartu grafis.
+
+| Yang diuji | Hasil |
+|---|---|
+| Video 1080p30 dua menit, pratinjau otomatis | 28 sampai 31 gambar per detik |
+| Video yang sama dengan memori pratinjau 150 MB | tetap berjalan; versi sebelumnya berhenti saat memori penuh menurut pembacaan kodenya |
+| Video 4K60 | waktunya tetap tepat, 6 sampai 10 gambar per detik yang tampil |
+| Guide Layer di render, pratinjau, dan komposisi bersarang | hanya tampak di pratinjau komposisinya sendiri |
+| Create Shapes from Text dibanding teks aslinya | tidak ada piksel yang berbeda lebih dari 0,3 |
+| Semua pintasan di menu | tidak ada yang bentrok |
+| Collect Files dengan nama berkas kembar dan berkas hilang | keduanya tersalin terpisah; yang hilang dilaporkan |
+
 ## Ekspresi, seleksi, dan proyek besar 1.2
 | Yang diuji | Hasil |
 |---|---|

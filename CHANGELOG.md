@@ -1,5 +1,29 @@
 # Catatan perubahan
 
+## 1.3.0 (1 Januari 2027)
+Fokus: pratinjau video yang benar-benar berjalan, marker di penggaris waktu, dan menu yang lengkap.
+
+**Pratinjau video**
+- Pemutaran mengikuti waktu sebenarnya. Dulu pratinjau bisa berhenti selamanya begitu memori pratinjau penuh; sekarang frame yang terlambat dilewati dan videonya tetap jalan
+- **Panel Footage**: klik dua kali video, gambar, atau suara di panel Project untuk memutarnya tanpa membuat komposisi. Ada Set In, Set Out, Add to Comp, dan New Composition
+- Video dibaca pada ukuran yang diperlukan pratinjau saja, jadi 1080p dan 4K jauh lebih ringan diputar
+- **Play Every Frame** untuk memeriksa tiap frame walau lebih lambat
+
+**Marker**
+- Marker di penggaris waktu kini berbentuk perisai besar yang bisa digeser, diberi komentar, warna, dan durasi
+- Tombol **\*** di papan angka atau **Ctrl+8** menambah marker. **Shift+0** sampai **Shift+9** menaruh marker bernomor; angkanya saja melompat ke sana
+- Klik dua kali membuka Marker Settings. Klik kanan: hapus satu, hapus semua, kunci. Alt+seret mengatur durasi
+
+**Menu**
+- Menu yang panjang dulu terpotong sehingga sebagian perintahnya tidak tampak. Sekarang tampil utuh
+- Hampir 100 perintah baru, antara lain Collect Files, Interpret Footage, Replace Footage, Increment and Save, History, Lift dan Extract Work Area, Switches, Mask, Auto-Orient, Time Stretch, Freeze Frame, Guide Layer, Blending Mode, Track Matte, Layer Styles, Create Shapes/Masks from Text, Keyframe Velocity, Animate Text, Exponential Scale, Go to Time, Resolution, dan Composition Flowchart
+- **Penggaris dan garis bantu** di viewer, dengan perekatan ke garis bantu dan grid
+- Panel **Info** menampilkan koordinat dan warna di bawah kursor
+- Menekan **U** dua kali menampilkan properti yang diubah, **E** dua kali menampilkan yang punya ekspresi
+- Efek baru **Inner Shadow** dan **Inner Glow**
+
+**Pintasan yang berubah** supaya sama dengan After Effects: Light **Ctrl+Alt+Shift+L**, Camera **Ctrl+Alt+Shift+C**, Null Object **Ctrl+Alt+Shift+Y**. Create Alternate Formats kini tanpa pintasan karena **Ctrl+Alt+K** dipakai Keyframe Interpolation.
+
 ## 1.2.0 (1 Januari 2027)
 Fokus: ekspresi yang hampir lengkap, memilih beberapa objek, dan proyek After Effects yang terbuka lebih utuh.
 
