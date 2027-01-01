@@ -307,6 +307,17 @@ impl App {
                     if ui.add(primary("Copy Report")).clicked() { ui.ctx().copy_text(s.clone()) }
                 });
             }
+            Dialog::Imported { name, notes } => {
+                let mut ok = false;
+                keep &= window(ctx, "After Effects Project", 480., |ui| {
+                    ui.label(format!("{name} sudah diimpor. Periksa bagian berikut karena tidak punya padanan atau bekerja sedikit berbeda:"));
+                    ui.add_space(6.);
+                    egui::ScrollArea::vertical().max_height(320.).show(ui, |ui| for n in notes.iter() { ui.horizontal_wrapped(|ui| { ui.label(RichText::new("-").color(MUTED)); ui.label(n); }); });
+                    ui.add_space(8.);
+                    ok = ui.add(primary("OK")).clicked();
+                });
+                keep &= !ok;
+            }
             Dialog::Versions => {
                 let Some(path) = self.path.clone() else { return };
                 let v = bm_media::backup::list(&backup_dir(), &path);

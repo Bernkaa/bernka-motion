@@ -40,7 +40,7 @@ Pilih layer yang Position-nya punya keyframe. Titik dan gagangnya tampil di view
 Impor `.svg`, `.psd`, atau `.psb` seperti media lain. Hasilnya komposisi dengan layer yang terpisah. Bila ada bagian yang tidak bisa dibawa, pesannya muncul setelah impor. Teks Photoshop masuk sebagai gambar.
 
 ## Impor proyek After Effects
-**File > Import > After Effects Project** membuka `.aep` atau `.aepx`. Semua komposisinya masuk ke panel Project, siap disunting. Footage dicari di letak aslinya, lalu di sekitar berkas proyek; yang tidak ketemu bisa disambungkan lewat **File > Dependencies > Find Missing Footage**. Setelah impor, bilah status menyebut apa saja yang tidak punya padanan, misalnya efek dari plugin komersial. Berkas aslinya tidak diubah. Periksa hasilnya sebelum dipakai untuk pekerjaan akhir.
+**File > Import > After Effects Project** membuka `.aep` atau `.aepx`. Semua komposisinya masuk ke panel Project, siap disunting. Footage dicari di letak aslinya, lalu di sekitar berkas proyek; yang tidak ketemu bisa disambungkan lewat **File > Dependencies > Find Missing Footage**. Setelah impor, sebuah jendela menyebut apa saja yang tidak punya padanan, misalnya efek dari plugin komersial. Berkas aslinya tidak diubah. Periksa hasilnya sebelum dipakai untuk pekerjaan akhir.
 
 ## Pembaruan
 Versi baru diunduh sendiri di latar belakang dan dipasang saat aplikasi ditutup. Bila tombol **Restart to Update** muncul di kanan atas, klik untuk memasangnya saat itu juga; proyek yang belum disimpan ditanyakan dulu. Periksa kapan saja lewat **Help > Check for Updates**, atau matikan di **Edit > Preferences > Updates**.

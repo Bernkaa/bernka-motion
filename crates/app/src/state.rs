@@ -117,6 +117,8 @@ pub struct CompForm {
 pub enum Dialog {
     /// Laporan Measure Performance.
     Speed(String),
+    /// Yang tidak ikut saat proyek After Effects diimpor.
+    Imported { name: String, notes: Vec<String> },
     Comp(CompForm),
     Prefs,
     Color,
@@ -503,6 +505,11 @@ impl App {
         self.open_comp(root);
         self.items = vec![root];
         self.left = LeftTab::Project;
+        let ae = name.rsplit('.').next().is_some_and(|e| e.eq_ignore_ascii_case("aep") || e.eq_ignore_ascii_case("aepx"));
+        if ae && !s.notes.is_empty() {
+            self.dialog = Some(Dialog::Imported { name: name.into(), notes: s.notes });
+            return;
+        }
         self.say(if s.notes.is_empty() { format!("{name}: {n} layer siap disunting") } else { format!("{name}: {n} layer. Catatan: {}.", s.notes.join("; ")) });
     }
     pub fn poll(&mut self) {

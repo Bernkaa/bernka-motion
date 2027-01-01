@@ -429,6 +429,7 @@ impl Config {
     pub fn open(p: &str) -> Result<Arc<Config>, String> {
         type Entry = (String, Option<std::time::SystemTime>, Result<Arc<Config>, String>);
         static C: Mutex<Vec<Entry>> = Mutex::new(vec![]);
+        let p = p.trim();
         let t = std::fs::metadata(p).and_then(|m| m.modified()).ok();
         let mut c = C.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(e) = c.iter().find(|e| e.0 == p && e.1 == t) { return e.2.clone() }

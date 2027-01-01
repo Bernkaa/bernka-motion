@@ -249,6 +249,7 @@ pub(crate) fn time_dependent(k: &str) -> bool {
 }
 /// Konfigurasi untuk efek ini: miliknya sendiri, atau yang dipilih di Project Settings.
 pub fn ocio_proc(own: &str, project: &str, space: &str, back: bool) -> Result<Arc<crate::ocio::Proc>, String> {
+    let (own, space) = (own.trim(), space.trim());
     let c = if own.is_empty() { project } else { own };
     if c.is_empty() { return Err("pilih berkas .ocio".into()) }
     if space.is_empty() { return Err("pilih ruang warna".into()) }

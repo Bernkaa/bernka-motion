@@ -5,7 +5,7 @@ Fokus: membawa pekerjaan dari After Effects, warna standar studio, seleksi yang 
 
 **Membuka proyek After Effects**
 - **File > Import > After Effects Project** membaca `.aep` dan `.aepx`: komposisi, layer, transform, keyframe beserta easing, mask, shape, teks, kamera, cahaya, track matte, time remap, dan footage
-- Efek bawaan After Effects yang punya padanan ikut terpasang. Yang tidak punya padanan, termasuk plugin komersial, disebutkan dalam catatan setelah impor
+- Efek bawaan After Effects yang punya padanan ikut terpasang. Yang tidak punya padanan, termasuk plugin komersial, disebutkan di jendela setelah impor
 - Belum diuji pada banyak proyek nyata. Bila hasilnya keliru, kirimkan berkasnya lewat halaman Issues
 
 **Warna**
@@ -14,7 +14,7 @@ Fokus: membawa pekerjaan dari After Effects, warna standar studio, seleksi yang 
 - Tampilan HDR dan CLF belum didukung
 
 **Seleksi**
-- **Detailed AI Model** untuk Remove Background dan Select Subject: tepi jauh lebih rapi, tetapi beberapa detik per frame. Unduh sekali (170 MB) lewat Effect > Download Detailed AI Model. Model cepat yang lama tetap menjadi bawaan
+- **Detailed AI Model** untuk Remove Background dan Select Subject: tepi jauh lebih rapi, tetapi beberapa detik per frame. Unduh sekali (170 MB) lewat Effect > Download Detailed AI Model. Proyek lama tetap memakai model cepat
 
 **Kecepatan**
 - Outline, Long Shadow, Oil Paint, Cartoon, Shutter Streak, Smart Blur, dan Energy Outline dihitung di GPU, kini 122 dari 224 efek

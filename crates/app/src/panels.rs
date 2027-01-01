@@ -289,7 +289,7 @@ impl App {
             }
             let kind = prop_spec(&g.kind, &q.key).map(|s| s.kind);
             let tall = matches!(q.value, Value::Curve(_)) || matches!(kind, Some(PKind::Wheel | PKind::Gradient));
-            let h = match kind { Some(PKind::Wheel) => 84., Some(PKind::Gradient) => 66., _ if tall => if q.key.ends_with("_curve") { 138. } else { 116. }, _ if matches!(q.value, Value::Text(_)) && q.key == "text" => 60., _ if q.key == "code" => 200., _ => 23. };
+            let h = match kind { Some(PKind::Wheel) => 84., Some(PKind::Gradient) => 66., _ if tall => if q.key.ends_with("_curve") { 138. } else { 116. }, _ if matches!(q.value, Value::Text(_)) && q.key == "text" => 60., _ if q.key == "code" && matches!(q.value, Value::Text(_)) => 200., _ => 23. };
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
             if self.prop == Some((l.id, q.uid)) { ui.painter().rect_filled(r, 3., EMBER_DIM.gamma_multiply(0.5)); }
             self.key_controls(ui, c, l, q, Rect::from_min_size(r.min, vec2(18., 23.)));
@@ -305,12 +305,11 @@ impl App {
             }
         }
     }
-    /// Contoh, daftar nama, dan pesan kesalahan untuk Pixel Formula.
     /// Pemilih berkas dan ruang warna untuk OpenColorIO Transform.
     fn ocio_help(&mut self, ui: &mut Ui, l: &Layer, g: &Group) {
         let (Some(c), Some(s)) = (g.prop("config"), g.prop("space")) else { return };
         let (own, now) = (c.value.text().to_string(), s.value.text().to_string());
-        let used = if own.is_empty() { self.proj.color.ocio.clone() } else { own.clone() };
+        let used = if own.trim().is_empty() { self.proj.color.ocio.clone() } else { own.clone() };
         ui.horizontal(|ui| {
             if ui.button("Choose Config...").clicked() { if let Some(f) = crate::dialogs::pick_ocio() { self.set_prop(l.id, c.uid, Value::Text(f)) } }
             if !own.is_empty() && !self.proj.color.ocio.is_empty() && ui.button("Use Project Config").clicked() { self.set_prop(l.id, c.uid, Value::Text(String::new())) }
@@ -322,6 +321,7 @@ impl App {
         }
         if let Err(e) = bm_render::ocio_proc(&own, &self.proj.color.ocio, &now, g.prop("dir").is_some_and(|d| d.value.num() == 1.)) { ui.add(egui::Label::new(RichText::new(format!("Belum berpengaruh: {e}.")).small().color(MUTED)).wrap()); }
     }
+    /// Contoh, daftar nama, dan pesan kesalahan untuk Pixel Formula.
     fn formula_help(&mut self, ui: &mut Ui, l: &Layer, g: &Group) {
         let Some(q) = g.prop("code") else { return };
         ui.horizontal(|ui| {
