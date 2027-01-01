@@ -94,7 +94,7 @@ impl App {
         let res = if z <= 0.26 { 250 } else if z <= 0.53 { 500 } else { 1000 };
         let key = FrameKey { rev: u64::MAX, comp: f.comp, frame: c.frame_of(f.time).clamp(0, c.frames() - 1), res };
         let last = c.frames() - 1;
-        self.engine.request(Req { proj: p.clone(), key, ahead: (f.playing && !still).then_some(Ahead { a: 0, z: last, fps: c.fps, looping: true, every: false, step: 1, idle: false }) });
+        self.engine.request(Req { proj: p.clone(), key, ahead: (f.playing && !still).then_some(Ahead { a: 0, z: last, fps: c.fps, looping: true, every: false, step: 1, idle: false }), side: vec![] });
         if let Some((k, i)) = self.engine.near(&key, if f.playing { (c.fps * 2.) as i64 } else { 0 }) {
             if f.shown != Some(k) {
                 match &mut f.tex { Some(t) => t.set(i, egui::TextureOptions::LINEAR), None => f.tex = Some(ui.ctx().load_texture("footage", i, egui::TextureOptions::LINEAR)) }

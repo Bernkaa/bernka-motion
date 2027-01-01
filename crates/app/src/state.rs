@@ -17,6 +17,8 @@ pub enum Tool {
     Ellipse,
     Star,
     Pen,
+    /// Mask Feather Tool.
+    Feather,
     Text,
     Orbit,
     PanCam,
@@ -265,6 +267,7 @@ pub struct App {
     pub task: Option<crate::vfx::Task>,
     pub fxui: crate::vfx::FxUi,
     pub paint: crate::paint::PaintUi,
+    pub seen: crate::views::SeenCache,
     /// Tombol pengubah pada frame ini, untuk alat di viewer.
     pub alt: bool,
     pub ctrl: bool,
@@ -285,7 +288,7 @@ impl App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, look: 1, looks: Default::default(), look_last: 1, span: (0., 0.), play_from: 0., warm: false, only_audio: false, scrub: None, last_touch: 0., waves: Default::default(), snaps: Default::default(), full: false, paste_how: 0, shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
+            last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         a.load_mine();
         a.find_plugins();
@@ -425,6 +428,7 @@ impl App {
             self.group = None;
             self.playing = false;
             self.view.fit = true;
+            (self.view.layer, self.view.roi) = (None, None);
             self.tl.fit = true;
             self.set_time(self.time);
         }
@@ -448,7 +452,7 @@ impl App {
         let mut f = c.frame_of(self.time);
         let k = self.prefs.play.skip as i64 + 1;
         if self.playing && k > 1 { let a = c.frame_of(self.span.0 + 0.5 / c.fps); f -= (f - a).rem_euclid(k) }
-        Some(FrameKey { rev: self.look, comp: self.comp?, frame: f, res: self.view.res_for(c) })
+        Some(FrameKey { rev: self.vlook(), comp: self.comp?, frame: f, res: self.view.res_for(c) })
     }
     /// Sisipkan layer baru di atas pilihan sekarang lalu pilih.
     pub fn add_layer(&mut self, mut l: Layer) -> Option<u64> {

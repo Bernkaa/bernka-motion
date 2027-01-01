@@ -25,6 +25,16 @@ pub struct View {
     pub lock_lines: bool,
     pub snap_grid: bool,
     pub info: bool,
+    /// Tampilan 3D petak aktif (lihat `views::VIEWS`), susunan petak, dan sumbu gizmo.
+    pub eye: usize,
+    pub eyes: [crate::views::Eye; 10],
+    pub layout: usize,
+    pub panes: Vec<crate::views::Pane>,
+    pub on: usize,
+    pub axis: usize,
+    /// Panel Layer: layer yang dibuka sendirian, dan apakah mask serta efeknya disembunyikan.
+    pub layer: Option<u64>,
+    pub raw: bool,
     /// Region of Interest: kiri, atas, kanan, bawah dalam piksel komposisi.
     pub roi: Option<[f64; 4]>,
     /// Tempat gambar komposisi di layar.
@@ -41,18 +51,21 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
     }
 }
 impl View {
     /// Skala render x1000 untuk komposisi ini.
     pub fn res_for(&self, c: &Comp) -> u32 {
         // Kartu grafis dasar menerima tekstur paling besar 8192 piksel.
-        self.want_res().min(8_000_000 / c.w.max(c.h).max(1))
+        self.res_at(c, self.zoom)
     }
-    fn want_res(&self) -> u32 {
+    pub fn res_at(&self, c: &Comp, zoom: f32) -> u32 {
+        self.want_res(zoom).min(8_000_000 / c.w.max(c.h).max(1))
+    }
+    fn want_res(&self, zoom: f32) -> u32 {
         match self.res {
-            0 => [1., 0.5, 1. / 3., 0.25].into_iter().rev().find(|r| *r >= self.zoom * 0.95).map_or(1000, |r| (r * 1000f32) as u32),
+            0 => [1., 0.5, 1. / 3., 0.25].into_iter().rev().find(|r| *r >= zoom * 0.95).map_or(1000, |r| (r * 1000f32) as u32),
             d => 1000 / d,
         }
     }
@@ -76,6 +89,10 @@ enum Drag {
     Object { start: [f64; 2], add: bool },
     Paint,
     Sketch,
+    Axis { id: u64, dir: DVec3, o: DVec3, p0: [f64; 3], start: [f64; 2] },
+    Ring { id: u64, ax: usize, center: Pos2, last: f64, sum: f64, v0: f64, sign: f64 },
+    Eye(crate::views::Eye),
+    Feather { layer: u64, mask: u64, i: usize },
     Roi { start: [f64; 2] },
     Cam { id: u64, pos: DVec3, tgt: DVec3, m: Pos2 },
 }
@@ -158,7 +175,7 @@ impl App {
         b
     }
     fn hit(&mut self, q: [f64; 2]) -> Option<u64> {
-        let p = self.proj.clone();
+        let p = self.vproj();
         let c = p.comp(self.comp?)?;
         let solo = c.layers.iter().any(|l| l.solo);
         let t = self.time;
@@ -175,11 +192,12 @@ impl App {
         let full = ui.available_rect_before_wrap();
         let foot = Rect::from_min_max(pos2(full.left(), full.bottom() - 32.), full.max);
         let area = Rect::from_min_max(full.min, pos2(full.right(), foot.top()));
-        self.view.area = area;
         if self.foot.is_some() { return self.footage_view(ui, full) }
-        ui.painter().rect_filled(area, 0., BG);
         self.viewer_footer(ui, foot);
-        let p = self.proj.clone();
+        let area = if self.cur().is_some() { self.panes(ui, area) } else { area };
+        self.view.area = area;
+        ui.painter().rect_filled(area, 0., BG);
+        let p = self.vproj();
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return self.welcome(ui, area) };
         let cs = vec2(c.w as f32, c.h as f32);
         // Beri ruang untuk bilah alat supaya tidak menutupi gambar.
@@ -189,7 +207,7 @@ impl App {
             self.view.zoom = k;
             self.view.pan = Vec2::ZERO;
         }
-        let resp = ui.interact(area, ui.id().with("viewer"), Sense::click_and_drag());
+        let resp = ui.interact(area, ui.id().with(("viewer", self.view.on)), Sense::click_and_drag());
         // Zoom di posisi kursor.
         if resp.hovered() {
             let (sc, zd, m) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
@@ -280,10 +298,15 @@ impl App {
         }
         if self.view.overlay && !self.playing {
             self.overlay(&pt, &p, c, &to);
+            self.wires(&pt, &p, c, self.view.eye, &to);
+            self.feather_draw(&pt, &p, c, &to);
+            self.gizmo_draw(&pt, &p, c, resp.hover_pos(), &to);
         }
         if !self.playing { self.vfx_overlay(&pt, &p, c, &to) }
         self.tools(ui, &resp, &p, c, &to, &from);
         self.guide_lines(ui, &pt, c, area, &to, &from);
+        self.pane_label(&pt, area);
+        self.layer_bar(ui.ctx(), area);
         self.vfx_bar(ui.ctx(), area);
         self.paint_bar(ui.ctx(), area);
         if let Some(e) = self.engine.error.lock().unwrap().clone() {
@@ -389,6 +412,12 @@ impl App {
             }
         }
         if icon_button(&mut u, ic::SELECTION, self.view.roi.is_some() || self.tool == Tool::Roi, "Region of Interest").clicked() { self.run(crate::cmds::Cmd::Roi, ui.ctx()) }
+        let mut eye = self.view.eye;
+        egui::ComboBox::from_id_salt("eye").selected_text(crate::views::VIEWS[eye]).width(112.).height(330.).show_ui(&mut u, |ui| for (i, n) in crate::views::VIEWS.iter().enumerate() { if i == 1 || i == 7 { ui.separator(); } ui.selectable_value(&mut eye, i, *n); }).response.on_hover_text("3D View");
+        if eye != self.view.eye { self.set_eye(eye) }
+        let mut lay = self.view.layout;
+        egui::ComboBox::from_id_salt("layout").selected_text(crate::views::LAYOUTS[lay]).width(84.).show_ui(&mut u, |ui| for (i, n) in crate::views::LAYOUTS.iter().enumerate() { ui.selectable_value(&mut lay, i, *n); }).response.on_hover_text("Select View Layout");
+        if lay != self.view.layout { self.set_layout(lay) }
         u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let ms = self.engine.ms.load(std::sync::atomic::Ordering::Relaxed);
             let fps = (c.fps * 1000.).round() / 1000.;
@@ -499,7 +528,7 @@ impl App {
                 let q: Vec<Pos2> = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].iter().filter_map(|k| pl.fwd(*k)).map(to).collect();
                 if q.len() == 4 {
                     pt.add(egui::Shape::closed_line(q.clone(), Stroke::new(1f32, col)));
-                    if self.tool == Tool::Select && !l.lock {
+                    if self.tool == Tool::Select && !l.lock && self.view.layer.is_none() {
                         for i in 0..4 {
                             for h in [q[i], q[i].lerp(q[(i + 1) % 4], 0.5)] {
                                 pt.rect(Rect::from_center_size(h, vec2(7., 7.)), 1., TEXT, Stroke::new(1f32, BG));
@@ -649,7 +678,7 @@ impl App {
         let press = ui.input(|i| i.pointer.press_origin());
         let now = r.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()));
         if r.hovered() {
-            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points | Tool::Roi => egui::CursorIcon::Crosshair, Tool::Roto | Tool::Brush | Tool::Clone | Tool::Eraser => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
+            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points | Tool::Roi | Tool::Feather => egui::CursorIcon::Crosshair, Tool::Roto | Tool::Brush | Tool::Clone | Tool::Eraser => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
             ui.ctx().set_cursor_icon(cur);
         }
         if self.tool == Tool::Roto {
@@ -731,6 +760,7 @@ impl App {
         if self.paint.sketch.is_some() { self.sketch_begin(); return Some(Drag::Sketch) }
         match self.tool {
             Tool::Brush | Tool::Clone | Tool::Eraser => { self.paint_begin(m, q); return Some(Drag::Paint) }
+            Tool::Feather => return self.feather_begin(p, c, m, q, to).map(|(layer, mask, i)| Drag::Feather { layer, mask, i }),
             Tool::Roi => return Some(Drag::Roi { start: q }),
             Tool::Roto if self.fxui.object => return Some(Drag::Object { start: q, add: self.fxui.minus == self.alt }),
             Tool::Roto => return Some(Drag::Brush { add: self.fxui.minus == self.alt, pts: vec![q] }),
@@ -738,7 +768,7 @@ impl App {
             Tool::Puppet => {
                 let hit = self.pin_at(p, c, m, to);
                 if hit.is_none() { self.add_pin(q) }
-                let np = self.proj.clone();
+                let np = self.vproj();
                 let nc = np.comp(self.comp?)?;
                 let (layer, pin, prop) = hit.or_else(|| self.pin_at(&np, nc, m, to))?;
                 self.group = Some(pin);
@@ -746,6 +776,10 @@ impl App {
                 return Some(Drag::Pin { layer, pin, prop });
             }
             Tool::Rect | Tool::Ellipse | Tool::Star => return Some(Drag::Draw { start: q }),
+            Tool::Orbit | Tool::PanCam | Tool::Dolly if self.view.eye > 0 => {
+                if self.tool == Tool::Orbit && self.view.eye < 7 { self.say("Tampilan ini selalu lurus. Pilih Custom View untuk mengitari adegan.") }
+                return Some(Drag::Eye(self.view.eyes[self.view.eye]));
+            }
             Tool::Orbit | Tool::PanCam | Tool::Dolly => {
                 let Some(l) = c.layers.iter().find(|l| l.kind == LayerKind::Camera && l.active(t) && l.visible) else {
                     self.err("Tambahkan layer Camera dulu (Layer > New > Camera)");
@@ -763,6 +797,21 @@ impl App {
             }
             _ => {}
         }
+        if let Some((id, ax, dir, o)) = self.gizmo_hit(p, c, m, to) {
+            let l = c.layer(id)?;
+            let lt = l.local(t);
+            if self.tool == Tool::Rotate {
+                let k = camera_view(p, c, t);
+                let center = to(k.project(o)?);
+                let away = k.view.transform_vector3(dir).z;
+                return Some(Drag::Ring { id, ax, center, last: (m - center).angle() as f64, sum: 0., v0: l.tr(["rotation_x", "rotation_y", "rotation"][ax]).at(lt).num(), sign: if away >= 0. { 1. } else { -1. } });
+            }
+            return Some(Drag::Axis { id, dir, o, p0: l.tr("position").at(lt).v3(), start: q });
+        }
+        if self.tool == Tool::Select { if let Some(id) = self.icon_at(p, c, m, to) {
+            if !self.sel.contains(&id) { self.select(id, shift) }
+            return Some(Drag::Move { start: q, pos: vec![(id, c.layer(id)?.tr("position").at(c.layer(id)?.local(t)).v3())], moved: false });
+        } }
         if let Some((layer, fx, i)) = self.surface_at(p, c, m, to) { return Some(Drag::Surface { layer, fx, i }) }
         // Titik path, lalu parameter titik efek, lalu gagang skala.
         for id in self.sel.clone() {
@@ -781,6 +830,7 @@ impl App {
                 return Some(Drag::PointParam { layer: id, prop });
             }
         }
+        if self.view.layer.is_some() { return None }
         if let Some((id, i, part)) = self.path_hit(p, c, m, to) {
             let pos = c.layer(id)?.tr("position");
             return Some(Drag::Path { id, i, part, start: q, v: pos.keys[i].v.v3(), ti: pos.tangent(i, false), to: pos.tangent(i, true) });
@@ -960,6 +1010,18 @@ impl App {
             }
             Drag::Pin { layer, pin, prop } => self.drag_pin(layer, pin, prop, q),
             Drag::Surface { layer, fx, i } => self.drag_surface(layer, fx, i, q),
+            Drag::Axis { id, dir, o, p0, start } => self.gizmo_move(p, c, id, dir, o, p0, [q[0] - start[0], q[1] - start[1]], shift),
+            Drag::Ring { id, ax, center, last, sum, v0, sign } => {
+                let a = (m - center).angle() as f64;
+                let sum = sum + (a - last + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                self.view.drag = Some(Drag::Ring { id, ax, center, last: a, sum, v0, sign });
+                let mut v = v0 + sum.to_degrees() * sign;
+                if shift { v = (v / 15.).round() * 15. }
+                let v = (v * 10.).round() / 10.;
+                self.edit_layers("Rotate", true, &[id], |l| { let lt = l.local(t); l.tr_mut(["rotation_x", "rotation_y", "rotation"][ax]).set(lt, Value::Num(v)) });
+            }
+            Drag::Feather { layer, mask, i } => self.feather_drag(p, c, layer, mask, i, q),
+            Drag::Eye(e) => { self.eye_drag(e, m - o); ui.ctx().request_repaint() }
             Drag::Paint => { self.paint_drag(m, q); ui.ctx().request_repaint() }
             Drag::Sketch => { let s = from(o); self.sketch_drag([q[0] - s[0], q[1] - s[1]], q); ui.ctx().request_repaint() }
             Drag::Roi { .. } | Drag::Draw { .. } | Drag::Brush { .. } | Drag::Box3 { .. } | Drag::Object { .. } => ui.ctx().request_repaint(),
@@ -993,6 +1055,64 @@ impl App {
             _ => new_group("shape.rect", [w, h]).with("size", Value::V2([w, h])),
         };
         self.add_shape(g, [x + w / 2., y + h / 2.]);
+    }
+    fn feather_of(&self, p: &Project, c: &Comp) -> Vec<(u64, u64, Plane, bm_core::edge::Edge, usize)> {
+        let Some(l) = self.sel.first().and_then(|i| c.layer(*i)).filter(|l| !l.lock) else { return vec![] };
+        let lt = l.local(self.time);
+        l.masks().filter(|g| g.enabled).filter_map(|g| {
+            let (Value::Path(a), Value::Path(f)) = (g.prop("path")?.at(lt), g.prop("edge")?.at(lt)) else { return None };
+            (a.pts.len() > 1).then(|| (l.id, g.uid, Plane::new(p, c, l, self.time), bm_core::edge::Edge::new(&a, &f), f.pts.len()))
+        }).collect()
+    }
+    /// Titik feather di bawah kursor, atau titik baru di tepi mask terdekat. Alt menghapus.
+    fn feather_begin(&mut self, p: &Project, c: &Comp, m: Pos2, q: [f64; 2], to: &dyn Fn([f64; 2]) -> Pos2) -> Option<(u64, u64, usize)> {
+        let v = self.feather_of(p, c);
+        if v.is_empty() { self.err("Pilih layer yang punya mask dulu"); return None }
+        for (l, g, pl, e, _) in &v {
+            for (i, k) in e.pts.iter().enumerate() {
+                let Some((o, n)) = e.at(k[0]) else { continue };
+                if pl.fwd([o[0] + n[0] * k[1], o[1] + n[1] * k[1]]).is_some_and(|z| to(z).distance(m) < 9.) {
+                    if self.alt { let (l, g, k) = (*l, *g, *k); self.feather_edit("Delete Feather Point", false, l, g, |b| b.retain(|x| (x[0] - k[0]).abs() > 1e-9)); return None }
+                    return Some((*l, *g, i));
+                }
+            }
+        }
+        if self.alt { return None }
+        let (l, g, u, old) = v.iter().filter_map(|(l, g, pl, e, _)| {
+            let u = e.near(pl.inv(q)?).1;
+            let d = to(pl.fwd(e.at(u)?.0)?).distance(m);
+            (d < 14.).then_some((d, (*l, *g, u, e.radius(u))))
+        }).min_by(|a, b| a.0.total_cmp(&b.0))?.1;
+        self.feather_edit("Add Feather Point", false, l, g, |b| b.push([u, old]));
+        self.group = Some(g);
+        self.feather_of(&self.vproj(), self.vproj().comp(self.comp?)?).iter().find(|x| x.1 == g)?.3.pts.iter().position(|k| (k[0] - u).abs() < 1e-9).map(|i| (l, g, i))
+    }
+    fn feather_edit(&mut self, label: &str, merge: bool, l: u64, g: u64, f: impl FnOnce(&mut Vec<[f64; 2]>)) {
+        let Some(u) = self.layer(l).and_then(|l| l.root.find_group(g)?.prop("edge").map(|p| p.uid)) else { return };
+        self.edit_prop(label, merge, l, u, |p, lt| {
+            let Value::Path(b) = p.at(lt) else { return };
+            let mut v: Vec<[f64; 2]> = b.pts.iter().map(|q| q.p).collect();
+            f(&mut v);
+            v.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            p.set(lt, Value::Path(BPath { pts: v.into_iter().map(|q| BPt::corner(q[0], q[1])).collect(), closed: false }));
+        });
+    }
+    fn feather_drag(&mut self, p: &Project, c: &Comp, l: u64, g: u64, i: usize, q: [f64; 2]) {
+        let Some((_, _, pl, e, _)) = self.feather_of(p, c).into_iter().find(|x| x.1 == g) else { return };
+        let (Some(k), Some(x)) = (e.pts.get(i), pl.inv(q)) else { return };
+        let Some((o, n)) = e.at(k[0]) else { return };
+        let r = ((x[0] - o[0]) * n[0] + (x[1] - o[1]) * n[1]).clamp(-4000., 4000.);
+        let r = (r * 10.).round() / 10.;
+        self.feather_edit("Mask Feather", true, l, g, |b| if let Some(b) = b.get_mut(i) { b[1] = r });
+    }
+    fn feather_draw(&mut self, pt: &egui::Painter, p: &Project, c: &Comp, to: &dyn Fn([f64; 2]) -> Pos2) {
+        for (_, _, pl, e, n) in self.feather_of(p, c) {
+            if n == 0 || (self.tool != Tool::Feather && self.tool != Tool::Pen) { continue }
+            let f = |u: f64| { let (o, d) = e.at(u)?; let r = e.radius(u); Some((to(pl.fwd(o)?), to(pl.fwd([o[0] + d[0] * r, o[1] + d[1] * r])?))) };
+            let v: Vec<Pos2> = (0..=160).filter_map(|i| f(i as f64 / 160.)).map(|x| x.1).collect();
+            pt.extend(egui::Shape::dashed_line(&v, Stroke::new(1f32, EMBER), 5., 4.));
+            for k in &e.pts { if let Some((a, b)) = f(k[0]) { pt.line_segment([a, b], Stroke::new(1f32, EMBER)); pt.circle(b, 5., BG, Stroke::new(2f32, EMBER)); } }
+        }
     }
     pub fn add_mask(&mut self, layer: u64, path: BPath) {
         let n = self.layer(layer).map_or(0, |l| l.masks().count()) + 1;
@@ -1032,6 +1152,8 @@ impl App {
         let (t, q) = (self.time, from(m));
         if self.path_hit(p, c, m, to).is_some() { return }
         match self.tool {
+            Tool::Select if self.icon_at(p, c, m, to).is_some() => if let Some(h) = self.icon_at(p, c, m, to) { self.select(h, shift) },
+            Tool::Select | Tool::Rotate | Tool::Anchor if self.gizmo_hit(p, c, m, to).is_some() => {}
             Tool::Select | Tool::Rotate | Tool::Anchor => match self.hit(q) {
                 Some(h) => self.select(h, shift),
                 None if !shift => { self.sel.clear(); self.keys.clear(); self.group = None; self.prop = None }
@@ -1046,6 +1168,7 @@ impl App {
                 self.focus_text = true;
             }
             Tool::Brush | Tool::Clone | Tool::Eraser => { self.paint_begin(m, q); self.paint_end() }
+            Tool::Feather => { self.feather_begin(p, c, m, q, to); }
             Tool::Track => self.track(q),
             Tool::Roto if self.fxui.object => self.say("Seret kotak mengelilingi bendanya"),
             Tool::Roto => { let add = self.fxui.minus == self.alt; self.roto_paint(add, &[q]) }
@@ -1165,7 +1288,7 @@ impl App {
 fn fx_origin(p: &Project, c: &Comp, l: &Layer) -> [f64; 2] {
     if matches!(l.kind, LayerKind::Shape | LayerKind::Text) { p.layer_size(c, l).map(|v| v / 2.) } else { [0.; 2] }
 }
-fn channel(i: &egui::ColorImage, c: usize, bg: Option<[u8; 3]>) -> egui::ColorImage {
+pub fn channel(i: &egui::ColorImage, c: usize, bg: Option<[u8; 3]>) -> egui::ColorImage {
     let mut o = i.clone();
     if let (Some(b), 0) = (bg, c) {
         o.pixels.iter_mut().filter(|p| p.a() < 255).for_each(|p| {

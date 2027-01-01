@@ -50,3 +50,15 @@ fn write_on_dan_durasi() {
     let s = stroke(line([20., 50.], [180., 50.])).with("from", Value::Num(1.)).with("dur", Value::Num(0.04));
     assert!(f(s.clone(), 0.96) == 0 && f(s.clone(), 1.) > 0 && f(s, 1.04) == 0);
 }
+#[test]
+fn feather_berbeda_di_tiap_sisi_mask() {
+    let b = draw(|l| {
+        // Kotak 50..150 x 20..80; sisi kiri melebar 40 piksel keluar, sisi lain tetap tajam.
+        let f = Value::Path(BPath { pts: [[0.05, 0.], [0.7, 0.], [0.875, 40.], [0.99, 0.]].map(|q| BPt::corner(q[0], q[1])).to_vec(), closed: false });
+        let g = new_group("mask", S).with("path", Value::Path(BPath::rect(50., 20., 100., 60.))).with("edge", f);
+        l.root.child_mut("masks").unwrap().items.push(Node::Group(g));
+    }, 0.);
+    let a = |x: usize, y: usize| b.px[y * b.w + x][3];
+    assert!(a(100, 50) > 0.99 && a(152, 50) < 0.01, "kanan tajam");
+    assert!((a(30, 50) - 0.5).abs() < 0.06 && a(8, 50) < 0.01 && a(45, 50) > 0.9, "{} {} {}", a(30, 50), a(8, 50), a(45, 50));
+}

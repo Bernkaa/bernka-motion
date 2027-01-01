@@ -976,6 +976,7 @@ impl<'r> Renderer<'r> {
                 continue;
             }
             let path = bm_core::BPath { closed: true, ..path };
+            let mask = path.clone();
             let s = b.scale;
             let (fe, ex, op, inv) = (p.f("feather") * s, p.f("expansion"), p.f("opacity") / 100., p.b("invert"));
             let mut m = Buf::at(b.w, b.h, b.ox, b.oy, b.scale);
@@ -1002,6 +1003,7 @@ impl<'r> Renderer<'r> {
                     }
                 }
             }
+            if let Value::Path(f) = p.get("edge") { if !f.pts.is_empty() { edge_feather(&mut m, &bm_core::edge::Edge::new(&mask, &f)) } }
             if fe > 0.1 {
                 m = buf::gauss(&m, fe / 2., fe / 2., true);
             }
@@ -1190,4 +1192,39 @@ pub fn dependencies(p: &Project, cid: u64) -> Vec<u64> {
         i += 1;
     }
     out
+}
+
+/// Lebar feather yang berbeda di sepanjang tepi: `m` berisi cakupan mask di kanal alpha.
+fn edge_feather(m: &mut Buf, e: &bm_core::edge::Edge) {
+    let (s, w) = (m.scale as f64, m.w);
+    let (ox, oy) = (m.ox as f64, m.oy as f64);
+    let r = e.pts.iter().map(|p| p[1].abs()).fold(0., f64::max);
+    if r < 0.05 { return }
+    // Kotak per potong tepi supaya piksel yang jauh langsung dilewati.
+    let parts: Vec<([f64; 4], bm_core::edge::Edge)> = e.line.windows(2).collect::<Vec<_>>().chunks(12).map(|c| {
+        let line: Vec<([f64; 2], f64)> = c.iter().map(|w| w[0]).chain(c.last().map(|w| w[1])).collect();
+        let b = line.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q.0[0]), b[1].min(q.0[1]), b[2].max(q.0[0]), b[3].max(q.0[1])]);
+        (b, e.part(line))
+    }).collect();
+    m.px.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let qy = (y as f64 + 0.5 + oy) / s;
+        let near: Vec<&([f64; 4], bm_core::edge::Edge)> = parts.iter().filter(|p| qy > p.0[1] - r && qy < p.0[3] + r).collect();
+        if near.is_empty() { return }
+        for (x, px) in row.iter_mut().enumerate() {
+            let q = [(x as f64 + 0.5 + ox) / s, qy];
+            let mut best = (r, 0.);
+            for (b, e) in &near {
+                let (dx, dy) = ((b[0] - q[0]).max(q[0] - b[2]).max(0.), (b[1] - q[1]).max(q[1] - b[3]).max(0.));
+                if dx * dx + dy * dy >= best.0 * best.0 { continue }
+                let n = e.near(q);
+                if n.0 < best.0 { best = n }
+            }
+            if best.0 >= r { continue }
+            let k = e.radius(best.1);
+            let inside = px[3] > 0.5;
+            let t = if k > 0. && !inside { 1. - (best.0 / k).min(1.) } else if k < 0. && inside { (best.0 / -k).min(1.) } else { continue };
+            let t = (t * t * (3. - 2. * t)) as f32;
+            px[3] = if inside { t.min(px[3]) } else { t.max(px[3]) };
+        }
+    });
 }

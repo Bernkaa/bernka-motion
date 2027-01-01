@@ -82,7 +82,7 @@ impl App {
             }
         };
         if ahead.is_some_and(|a| a.idle) { self.want_audio(false) }
-        self.engine.request(Req { proj: self.proj.clone(), key, ahead });
+        self.engine.request(Req { proj: self.vproj(), key, ahead, side: self.sides() });
     }
     /// Siapkan suara komposisi bila belum sesuai dengan keadaan sekarang.
     pub fn want_audio(&mut self, now: bool) {
@@ -140,7 +140,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64((0.5 / fps).clamp(0.004, 0.05)));
         if self.warm {
             let (Some(key), Some(ah)) = (self.frame_key(), self.ahead(false)) else { return };
-            if !self.engine.ready(&Req { proj: self.proj.clone(), key, ahead: Some(ah) }) { self.clock = None; return }
+            if !self.engine.ready(&Req { proj: self.proj.clone(), key, ahead: Some(ah), side: vec![] }) { self.clock = None; return }
             self.warm = false;
         }
         if !ctx.input(|i| i.pointer.any_down()) { self.want_audio(true) }

@@ -21,6 +21,7 @@ mod timeline;
 mod update;
 mod vfx;
 mod viewer;
+mod views;
 mod widgets;
 
 use eframe::egui::{self, vec2, Align2, RichText};
@@ -44,6 +45,7 @@ impl App {
             Tool::Rect | Tool::Ellipse | Tool::Star if mask => "Seret untuk membuat mask pada layer terpilih. Ctrl+Shift+A dulu bila ingin bentuk baru.",
             Tool::Rect | Tool::Ellipse | Tool::Star => "Seret untuk menggambar bentuk. Tahan Shift untuk ukuran sama sisi.",
             Tool::Pen => "Klik menambah titik, seret membuat lengkung, klik titik pertama untuk menutup, Enter selesai.",
+            Tool::Feather => "Klik tepi mask lalu seret keluar atau ke dalam untuk mengatur lebar feather di titik itu. Alt + klik menghapus titik.",
             Tool::Text => "Klik di kanvas tempat teks akan dimulai.",
             Tool::Orbit => "Seret untuk mengitari adegan 3D. Tekan C untuk alat kamera berikutnya.",
             Tool::PanCam => "Seret untuk menggeser kamera. Tekan C untuk alat kamera berikutnya.",

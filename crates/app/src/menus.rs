@@ -30,6 +30,13 @@ const STYLES: &[(&str, &str, &[(&str, f64)])] = &[
     ("Bevel and Emboss", "fx.bevel", &[]), ("Color Overlay", "fx.fill", &[]), ("Gradient Overlay", "fx.ramp", &[]), ("Stroke", "fx.outline", &[]),
 ];
 
+fn view_no(c: Cmd) -> Option<usize> {
+    use Cmd::*;
+    [View0, View1, View2, View3, View4, View5, View6, View7, View8, View9].iter().position(|x| *x == c)
+}
+fn lay_no(c: Cmd) -> Option<usize> {
+    [Cmd::Lay0, Cmd::Lay1, Cmd::Lay2, Cmd::Lay3].iter().position(|x| *x == c)
+}
 /// Efek terakhir yang dipasang: (jenis, nama).
 pub fn last_fx(a: &App) -> Option<(String, String)> {
     let k = a.last_fx.as_ref()?;
@@ -139,6 +146,11 @@ impl App {
             MarkersLock => self.tl.lock_marks,
             VRulers => self.view.rulers,
             Roi => self.view.roi.is_some(),
+            _ if view_no(c).is_some() => view_no(c) == Some(self.view.eye),
+            _ if lay_no(c).is_some() => lay_no(c) == Some(self.view.layout),
+            AxLocal => self.view.axis == 0,
+            AxWorld => self.view.axis == 1,
+            AxView => self.view.axis == 2,
             VGuides => self.view.lines,
             VSnapGuides => self.view.snap_lines,
             VLockGuides => self.view.lock_lines,
@@ -198,9 +210,12 @@ impl App {
             Interpret => self.items.iter().any(|i| self.proj.footage(*i).is_some_and(|f| f.dur > 0.)),
             Replace | ShowFile => foot() || self.layer_footage().is_some(),
             Reload => foot() || self.comp.is_some(),
-            Roi => self.comp.is_some(),
+            Roi | LookAll => self.comp.is_some(),
+            LookSel => some,
+            _ if view_no(c).is_some() || lay_no(c).is_some() => self.comp.is_some(),
+            AxLocal | AxWorld | AxView => true,
             CropRoi => self.view.roi.is_some() && self.comp.is_some(),
-            Sketch => self.sel.len() == 1,
+            Sketch | OpenLayer => self.sel.len() == 1,
             Smooth => self.keys.len() > 2,
             Wiggle | MaskTween => self.keys.len() > 1,
             PurgeUndo => self.hist.undo_label().is_some(),
@@ -274,6 +289,12 @@ impl App {
             Find => self.tl.find = true,
             Roi => if self.view.roi.take().is_none() { self.set_tool(crate::state::Tool::Roi) },
             CropRoi => self.crop_to_roi(),
+            OpenLayer => if let [i] = ids[..] { self.open_layer(i) },
+            _ if view_no(c).is_some() => self.set_eye(view_no(c).unwrap_or(0)),
+            _ if lay_no(c).is_some() => self.set_layout(lay_no(c).unwrap_or(0)),
+            AxLocal | AxWorld | AxView => self.view.axis = match c { AxLocal => 0, AxWorld => 1, _ => 2 },
+            LookSel => self.look_at(&ids, self.view.eye),
+            LookAll => self.look_at(&[], self.view.eye),
             Sketch => self.dialog = Some(Dialog::Tool(Tool::Sketch { speed: 100., tol: 2. })),
             Smooth => self.dialog = Some(Dialog::Tool(Tool::Smooth { tol: 1. })),
             Wiggle => self.dialog = Some(Dialog::Tool(Tool::Wiggle { freq: 5., mag: 10., jagged: false, dims: 3 })),

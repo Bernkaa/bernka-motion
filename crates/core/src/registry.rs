@@ -250,6 +250,7 @@ pub static GROUPS: &[GSpec] = &[
         n("feather", "Mask Feather", 0., 0., 2000.),
         pc("opacity", "Mask Opacity", 100., 0., 100.),
         n("expansion", "Mask Expansion", 0., -2000., 2000.),
+        path("edge", "Variable Feather"),
     ]),
     // --- Teks ---
     g("text", "Text", "", &[

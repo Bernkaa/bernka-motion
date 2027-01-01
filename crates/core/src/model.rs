@@ -392,10 +392,20 @@ pub struct Comp {
     pub markers: Vec<Marker>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<Guide>,
+    /// Tampilan selain kamera aktif; hanya untuk pratinjau dan tidak pernah disimpan.
+    #[serde(skip)]
+    pub eye: Option<EyeView>,
+}
+/// Pengamat di luar kamera komposisi: sumbu (kanan, bawah, depan), letak, dan zoom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EyeView {
+    pub axes: [[f64; 3]; 3],
+    pub pos: [f64; 3],
+    pub zoom: f64,
 }
 impl Comp {
     pub fn new(w: u32, h: u32, fps: f64, dur: f64) -> Self {
-        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![], guides: vec![] }
+        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![], guides: vec![], eye: None }
     }
     pub fn layer(&self, id: u64) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)

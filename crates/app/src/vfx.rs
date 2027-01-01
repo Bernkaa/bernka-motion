@@ -222,8 +222,10 @@ impl App {
         }
         self.dialog = Some(Dialog::Planar { motion: 0 });
     }
-    pub fn track_plane(&mut self, motion: usize) {
+    /// `direct`: hasilnya langsung menjadi keyframe Mask Path.
+    pub fn track_plane(&mut self, motion: usize, direct: bool) {
         let (Some(cid), Some((lid, mask, path))) = (self.comp, self.plane_mask()) else { return };
+        let had = self.layer(lid).is_some_and(|l| l.effects().any(|g| g.kind == "fx.planar"));
         let Some(fx) = self.ensure_fx(lid, "fx.planar") else { return };
         let (t, poly) = (self.time, BPath { closed: true, ..path.clone() }.flatten(8));
         let quad = corners_of(&path);
@@ -238,6 +240,14 @@ impl App {
             let mut v = vec![("data", vfx::blob(Data::Plane(d)))];
             v.extend(SURFACE.iter().zip(quad).map(|(k, q)| (*k, Value::V2(q))));
             a.set_fx("Track Mask", cid, lid, fx, v);
+            if direct {
+                a.plane_mask_keys(lid, fx, mask);
+                if !had { a.edit_layers("Track Mask", false, &[lid], |l| if let Some(e) = l.root.child_mut("effects") { e.items.retain(|n| !matches!(n, Node::Group(g) if g.uid == fx)) }) }
+                a.sel = vec![lid];
+                a.group = Some(mask);
+                if let Some(k) = lost { a.say(format!("Mask mengikuti sampai frame {}. Setelah itu objeknya hilang atau tertutup.", k + 1)) }
+                return;
+            }
             // Mask hanya penanda daerah; dimatikan supaya gambarnya tidak terpotong.
             a.edit_layers("Track Mask", true, &[lid], |l| if let Some(p) = l.root.find_group_mut(mask).and_then(|g| g.prop_mut("mode")) { p.value = Value::Num(4.) });
             a.sel = vec![lid];
@@ -289,7 +299,7 @@ impl App {
         }).collect();
         let n = keys.len();
         self.edit_layers("Apply Track to Mask", false, &[lid], |l| if let Some(g) = l.root.find_group_mut(mask) {
-            if let Some(q) = g.prop_mut("mode") { q.value = Value::Num(0.) }
+            if let Some(q) = g.prop_mut("mode").filter(|q| q.value.num() == 4.) { q.value = Value::Num(0.) }
             if let Some(q) = g.prop_mut("path") { q.keys = keys.iter().map(|(t, b)| Key::new(*t, Value::Path(b.clone()))).collect() }
         });
         self.say(format!("Mask mengikuti permukaan di {n} frame"));
@@ -664,17 +674,20 @@ impl App {
         let mut keep = true;
         match d {
             Dialog::Planar { motion } => {
-                let mut ok = false;
-                keep &= crate::dialogs::window(ctx, "Track Mask", 400., |ui| {
+                let (mut ok, mut more) = (false, false);
+                keep &= crate::dialogs::window(ctx, "Track Mask", 460., |ui| {
                     ui.label("Permukaan di dalam mask dilacak maju dan mundur dari frame ini.");
                     ui.add_space(8.);
                     ui.label("Method");
                     for (i, (_, n)) in MOTIONS.iter().enumerate() { ui.radio_value(motion, i, *n); }
                     ui.label(RichText::new("Perspektif cocok untuk layar, papan, dan dinding. Pilih yang lebih sederhana bila daerahnya kecil atau minim detail.").small().color(MUTED));
                     ui.add_space(8.);
-                    ok = ui.add(crate::dialogs::primary("Analyze")).clicked() || enter;
+                    ui.horizontal(|ui| {
+                        ok = ui.add(crate::dialogs::primary("Track Mask")).on_hover_text("Mask mendapat keyframe di setiap frame dan mengikuti objeknya").clicked() || enter;
+                        more = ui.button("Analyze for Insert, Corner Pin, Stabilize...").clicked();
+                    });
                 });
-                if ok { self.track_plane(*motion); keep = false }
+                if ok || more { self.track_plane(*motion, !more); keep = false }
             }
             Dialog::PlanarUse { layer, fx, mask, info } => {
                 let (l, f, m) = (*layer, *fx, *mask);

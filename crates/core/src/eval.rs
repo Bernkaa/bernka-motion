@@ -104,7 +104,7 @@ pub fn local_matrix(p: &Project, c: &Comp, l: &Layer, t: f64) -> DMat4 {
         let d = at(t + h) - at(t - h);
         if d.length() > 1e-6 { if l.is_3d() { face = look_at(DVec3::ZERO, d) * DMat4::from_rotation_y(-std::f64::consts::FRAC_PI_2) } else { rz += d.y.atan2(d.x).to_degrees() } }
     } else if l.orient == 2 && l.is_3d() && l.is_visual() {
-        face = look_at(pos, camera_view(p, c, t).pos) * DMat4::from_rotation_y(std::f64::consts::PI);
+        face = look_at(pos, active_camera(p, c, t).pos) * DMat4::from_rotation_y(std::f64::consts::PI);
     }
     if !l.is_3d() {
         pos.z = 0.;
@@ -161,6 +161,16 @@ pub fn default_zoom(c: &Comp) -> f64 {
 }
 /// Kamera aktif: layer kamera teratas yang menyala, atau kamera bawaan 50 mm.
 pub fn camera_view(p: &Project, c: &Comp, t: f64) -> CameraView {
+    if let Some(e) = &c.eye {
+        let pos = DVec3::from_array(e.pos);
+        let [r, d, f] = e.axes.map(DVec3::from_array);
+        let rot = DMat4::from_cols(r.extend(0.), d.extend(0.), f.extend(0.), glam::DVec4::W);
+        return CameraView { view: rot.transpose() * DMat4::from_translation(-pos), zoom: e.zoom, center: [c.w as f64 / 2., c.h as f64 / 2.], pos, dof: None };
+    }
+    active_camera(p, c, t)
+}
+/// Kamera komposisi, tanpa memedulikan tampilan pratinjau.
+pub fn active_camera(p: &Project, c: &Comp, t: f64) -> CameraView {
     let center = [c.w as f64 / 2., c.h as f64 / 2.];
     if let Some(l) = c.layers.iter().find(|l| l.kind == LayerKind::Camera && l.visible && l.active(t)) {
         let m = layer_matrix(p, c, l, t);

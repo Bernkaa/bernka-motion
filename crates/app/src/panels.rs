@@ -23,6 +23,7 @@ impl App {
                 (Tool::Ellipse, ic::CIRCLE, "Ellipse Tool", None),
                 (Tool::Star, ic::STAR, "Star Tool", None),
                 (Tool::Pen, ic::PEN_NIB, "Pen Tool", Some(Cmd::ToolPen)),
+                (Tool::Feather, ic::FEATHER, "Mask Feather Tool", Some(Cmd::ToolFeather)),
                 (Tool::Text, ic::TEXT_T, "Horizontal Type Tool", Some(Cmd::ToolText)),
                 (Tool::Brush, ic::PAINT_BRUSH_BROAD, "Brush Tool", Some(Cmd::ToolPaint)),
                 (Tool::Clone, ic::STAMP, "Clone Stamp Tool", Some(Cmd::ToolPaint)),

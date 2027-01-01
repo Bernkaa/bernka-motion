@@ -67,8 +67,9 @@ impl App {
         self.one().filter(|l| !l.lock && l.root.child("effects").is_some() && !matches!(l.kind, LayerKind::Camera | LayerKind::Light | LayerKind::Null)).map(|l| l.id)
     }
     fn on_layer(&self, id: u64, q: [f64; 2]) -> Option<[f64; 2]> {
-        let c = self.cur()?;
-        Plane::new(&self.proj, c, c.layer(id)?, self.time).inv(q)
+        let p = self.vproj();
+        let c = p.comp(self.comp?)?;
+        Plane::new(&p, c, c.layer(id)?, self.time).inv(q)
     }
     /// Tombol ditekan; `q` piksel komposisi.
     pub fn paint_begin(&mut self, m: Pos2, q: [f64; 2]) {
@@ -138,9 +139,10 @@ impl App {
             if v.len() > 1 { pt.add(Shape::line(v, Stroke::new(1.5f32, EMBER))); }
         }
         if !is_paint(self.tool) { return }
-        let Some(c) = self.cur() else { return };
+        let p = self.vproj();
+        let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         let u = &self.paint;
-        let pl = self.paint_target().and_then(|i| c.layer(i)).map(|l| Plane::new(&self.proj, c, l, self.time));
+        let pl = self.paint_target().and_then(|i| c.layer(i)).map(|l| Plane::new(&p, c, l, self.time));
         let z = self.view.zoom;
         // Kuas diukur di layer, jadi lingkarannya ikut skala layer di bawah kursor.
         let rad = m.and_then(|m| { let pl = pl.as_ref()?; let o = self.view.img.min; let q = pl.inv([((m.x - o.x) / z) as f64, ((m.y - o.y) / z) as f64])?; Some(to(pl.fwd([q[0] + u.size / 2., q[1]])?).distance(to(pl.fwd(q)?))) }).unwrap_or(u.size as f32 / 2. * z).max(1.5);
@@ -211,11 +213,12 @@ impl App {
     /// `d` = geseran sejak tombol ditekan; `q` letak kursor.
     pub fn sketch_drag(&mut self, d: [f64; 2], q: [f64; 2]) {
         let Some((from, el, p0, id)) = self.paint.sketch.as_ref().and_then(|s| Some((s.from, s.t0?.elapsed().as_secs_f64() * s.speed / 100., s.p0, s.layer))) else { return };
-        let Some(c) = self.cur() else { return };
+        let p = self.vproj();
+        let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         let (t, end) = (from + el, c.work.1 - 1. / c.fps);
         let Some(l) = c.layer(id) else { return };
         if t > end { return }
-        let v = crate::viewer::PathSpace::new(&self.proj, c, l, t).shift(p0, d).to_array();
+        let v = crate::viewer::PathSpace::new(&p, c, l, t).shift(p0, d).to_array();
         let lt = l.local(t);
         if let Some(s) = &mut self.paint.sketch {
             if s.rec.last().is_none_or(|r| lt > r.0 + 1e-4) { s.rec.push((lt, v)) }

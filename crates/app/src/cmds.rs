@@ -112,6 +112,7 @@ cmds! {
     NewTorus, "Layer>New 3D Shape", "Torus", None;
     NewCapsule, "Layer>New 3D Shape", "Capsule", None;
     NewPlane, "Layer>New 3D Shape", "Plane", None;
+    OpenLayer, "Layer", "Open Layer", None;
     LayerSet, "Layer", "Layer Settings...", k(CS, Key::Y);
     NewMask, "Layer>Mask", "New Mask", k(CS, Key::N);
     MaskReset, "Layer>Mask", "Reset Mask", None;
@@ -251,6 +252,25 @@ cmds! {
     ChG, "View>Show Channel", "Green", k(A, Key::Num2);
     ChB, "View>Show Channel", "Blue", k(A, Key::Num3);
     ChA, "View>Show Channel", "Alpha", k(A, Key::Num4);
+    View0, "View>Switch 3D View", "Active Camera", k(N, Key::F12);
+    View1, "View>Switch 3D View", "Front", k(N, Key::F10);
+    View2, "View>Switch 3D View", "Left", None;
+    View3, "View>Switch 3D View", "Top", None;
+    View4, "View>Switch 3D View", "Back", None;
+    View5, "View>Switch 3D View", "Right", None;
+    View6, "View>Switch 3D View", "Bottom", None;
+    View7, "View>Switch 3D View", "Custom View 1", k(N, Key::F11);
+    View8, "View>Switch 3D View", "Custom View 2", None;
+    View9, "View>Switch 3D View", "Custom View 3", None;
+    Lay0, "View>View Layout", "1 View", None;
+    Lay1, "View>View Layout", "2 Views - Horizontal", None;
+    Lay2, "View>View Layout", "2 Views - Vertical", None;
+    Lay3, "View>View Layout", "4 Views", None;
+    AxLocal, "View>3D Axis", "Local Axis Mode", None;
+    AxWorld, "View>3D Axis", "World Axis Mode", None;
+    AxView, "View>3D Axis", "View Axis Mode", None;
+    LookSel, "View", "Look at Selected Layers", k(CAS, Key::Backslash);
+    LookAll, "View", "Look at All Layers", None;
     Roi, "View", "Region of Interest", None;
     VRulers, "View", "Show Rulers", k(C, Key::R);
     VGuides, "View", "Show Guides", k(C, Key::Semicolon);
@@ -316,6 +336,7 @@ cmds! {
     ToolEllipse, "Tools", "Ellipse Tool", None;
     ToolStar, "Tools", "Star Tool", None;
     ToolPen, "Tools", "Pen Tool", k(N, Key::G);
+    ToolFeather, "Tools", "Mask Feather Tool", None;
     ToolText, "Tools", "Horizontal Type Tool", k(C, Key::T);
     ToolRoto, "Tools", "Roto Brush Tool", k(A, Key::W);
     ToolPaint, "Tools", "Brush, Clone Stamp, Eraser Tools", k(C, Key::B);
@@ -335,7 +356,7 @@ pub const ALIAS: &[(Cmd, Sc)] = &[
     (Cmd::Queue, Sc::new(CS, Key::Slash)), (Cmd::Prefs, Sc::new(CA, Key::Semicolon)), (Cmd::KeyPos, Sc::new(AS, Key::P)), (Cmd::KeyScale, Sc::new(AS, Key::S)), (Cmd::KeyRot, Sc::new(AS, Key::R)), (Cmd::KeyOpacity, Sc::new(AS, Key::T)),
     (Cmd::WinFx, Sc::new(CS, Key::T)), (Cmd::WinProject, Sc::new(C, Key::Num0)), (Cmd::WinQueue, Sc::new(CA, Key::Num0)), (Cmd::Play, Sc::new(S, Key::Space)),
 ];
-const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::CropRoi, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
+const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::View0, Cmd::Roi, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::CropRoi, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
 
 pub fn shortcut(c: Cmd, ctx: &egui::Context) -> String {
     ALL.iter().find(|x| x.0 == c).and_then(|x| x.3).map(|s| {
@@ -814,6 +835,7 @@ impl App {
             Subject => self.roto_subject(),
             ToolRoto => self.start_roto(),
             ToolPaint => self.next_paint(),
+            ToolFeather => self.set_tool(Tool::Feather),
             ToolPuppet => self.start_puppet(),
             ToolPoints => { self.fxui.pts.clear(); self.set_tool(Tool::Points) }
             KeyPos | KeyScale | KeyRot | KeyOpacity => {

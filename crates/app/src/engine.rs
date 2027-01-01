@@ -21,6 +21,8 @@ pub struct Req {
     pub key: FrameKey,
     /// Sedang diputar: frame di depan disiapkan selama pemutaran.
     pub ahead: Option<Ahead>,
+    /// Gambar untuk petak viewer lain.
+    pub side: Vec<(Arc<Project>, FrameKey)>,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Ahead {
@@ -73,7 +75,7 @@ impl Engine {
     }
     pub fn request(&self, r: Req) {
         let mut g = self.req.lock().unwrap();
-        if g.as_ref().is_some_and(|o| o.key == r.key && o.ahead == r.ahead) {
+        if g.as_ref().is_some_and(|o| o.key == r.key && o.ahead == r.ahead && o.side.iter().map(|s| s.1).eq(r.side.iter().map(|s| s.1))) {
             return;
         }
         *g = Some(r);
@@ -120,6 +122,7 @@ impl Engine {
         if !f.m.contains_key(&r.key) {
             return Some(r.key);
         }
+        if let Some(s) = r.side.iter().find(|s| !f.m.contains_key(&s.1)) { return Some(s.1) }
         let p = r.ahead?;
         let (cur, n) = (r.key.frame.clamp(p.a, p.z), p.len());
         let sz = f.m.get(&r.key).map_or(0, |i| i.0.pixels.len() * 4).max(1);
@@ -203,13 +206,16 @@ impl Engine {
             self.busy.store(true, Relaxed);
             let t0 = std::time::Instant::now();
             let base = FrameKey { frame: 0, ..k };
-            if self.disk.on() && ckey.is_none_or(|c| c.0 != base) {
-                let h = self.disk.comp_key(&r.proj, k.comp);
-                let n = r.proj.comp(k.comp).map_or(0, |c| c.frames());
+            let proj = if k.rev == r.key.rev { &r.proj } else { r.side.iter().find(|s| s.1 == k).map_or(&r.proj, |s| &s.0) };
+            // Tampilan 3D lain tidak disimpan ke disk.
+            let disk = self.disk.on() && proj.comp(k.comp).is_none_or(|c| c.eye.is_none());
+            if disk && ckey.is_none_or(|c| c.0 != base) {
+                let h = self.disk.comp_key(proj, k.comp);
+                let n = proj.comp(k.comp).map_or(0, |c| c.frames());
                 *self.ondisk.lock().unwrap() = (Some(base), (0..n).filter(|f| self.disk.has(DiskCache::frame_key(h, *f, k.res))).collect());
                 ckey = Some((base, h));
             }
-            let dk = ckey.filter(|c| self.disk.on() && c.0 == base).map(|c| DiskCache::frame_key(c.1, k.frame, k.res));
+            let dk = ckey.filter(|c| disk && c.0 == base).map(|c| DiskCache::frame_key(c.1, k.frame, k.res));
             if let Some((w, h, d)) = dk.and_then(|d| self.disk.get(d)) {
                 self.ms.store(t0.elapsed().as_millis() as u64, Relaxed);
                 self.put(k, egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) }, play(&r));
@@ -219,9 +225,9 @@ impl Engine {
             }
             let faults = bm_render::fx::FAULTS.load(Relaxed);
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut rn = Renderer::new(&r.proj, &self.media, &self.content).with_gpu();
+                let mut rn = Renderer::new(proj, &self.media, &self.content).with_gpu();
                 rn.guides = true;
-                let fps = r.proj.comp(k.comp).map_or(25., |c| c.fps);
+                let fps = proj.comp(k.comp).map_or(25., |c| c.fps);
                 let (w, h, d) = rn.frame_rgba8(k.comp, k.frame as f64 / fps, k.res as f32 / 1000., false, true);
                 let img = egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) };
                 // Frame yang cepat dirender tidak perlu disimpan.
