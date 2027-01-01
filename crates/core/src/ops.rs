@@ -143,6 +143,67 @@ pub fn delete_items(p: &mut Project, ids: &[u64]) {
     }
 }
 
+/// Buang isi work area dari layer `ids` (semua bila kosong). `close` menutup celahnya.
+pub fn cut_range(c: &mut Comp, ids: &[u64], close: bool) {
+    let (a, b) = c.work;
+    let all: Vec<u64> = c.layers.iter().filter(|l| !l.lock && (ids.is_empty() || ids.contains(&l.id))).map(|l| l.id).collect();
+    let mut gone = vec![];
+    for id in all {
+        let Some(l) = c.layer(id) else { continue };
+        let (i, o) = (l.tin, l.tout);
+        if o <= a + 1e-9 { continue }
+        if i >= b - 1e-9 { if close { if let Some(l) = c.layer_mut(id) { l.shift(a - b) } } continue }
+        let tail = if o > b + 1e-9 { if i < a - 1e-9 { split(c, id, b) } else { if let Some(l) = c.layer_mut(id) { l.tin = b } Some(id) } } else { None };
+        if i < a - 1e-9 { if let Some(l) = c.layer_mut(id) { l.tout = a } } else if tail != Some(id) { gone.push(id) }
+        if let (Some(t), true) = (tail.and_then(|t| c.layer_mut(t)), close) { t.shift(a - b) }
+    }
+    delete_layers(c, &gone);
+}
+/// Item yang tidak dipakai oleh komposisi `keep` (atau komposisi mana pun bila kosong); folder kosong ikut.
+pub fn unused(p: &Project, keep: &[u64]) -> Vec<u64> {
+    let mut used: Vec<u64> = if keep.is_empty() { p.comps().map(|c| c.0).collect() } else { keep.to_vec() };
+    let mut i = 0;
+    while i < used.len() {
+        if let Some(c) = p.comp(used[i]) { for l in &c.layers { if let LayerKind::Item(x) = l.kind { if !used.contains(&x) { used.push(x) } } } }
+        i += 1;
+    }
+    let mut up: Vec<u64> = vec![];
+    for it in p.items.iter().filter(|i| used.contains(&i.id)) { let mut f = it.folder; while let Some(x) = f { if up.contains(&x) { break } up.push(x); f = p.item(x).and_then(|i| i.folder); } }
+    p.items.iter().filter(|i| if i.kind == ItemKind::Folder { !keep.is_empty() && !up.contains(&i.id) } else { !used.contains(&i.id) }).map(|i| i.id).collect()
+}
+/// Satukan footage yang berkas dan pengaturannya sama; kembaliannya jumlah yang dibuang.
+pub fn consolidate(p: &mut Project) -> usize {
+    let mut map: Vec<(u64, u64)> = vec![];
+    let list: Vec<(u64, Footage)> = p.items.iter().filter_map(|i| if let ItemKind::Footage(f) = &i.kind { Some((i.id, f.clone())) } else { None }).collect();
+    for (n, (id, f)) in list.iter().enumerate() { if let Some(o) = list[..n].iter().find(|o| o.1 == *f) { map.push((*id, o.0)) } }
+    if map.is_empty() { return 0 }
+    for c in p.comps().map(|c| c.0).collect::<Vec<_>>() {
+        if let Some(c) = p.comp_mut(c) { for l in &mut c.layers { if let LayerKind::Item(i) = &mut l.kind { if let Some(m) = map.iter().find(|m| m.0 == *i) { *i = m.1 } } } }
+    }
+    p.items.retain(|i| !map.iter().any(|m| m.0 == i.id));
+    map.len()
+}
+/// Ganti skala terpilih menjadi pertumbuhan eksponensial: terasa berkecepatan tetap.
+pub fn exponential(p: &mut Prop, sel: &[usize], fps: f64) {
+    for w in sel.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>().into_iter().rev() {
+        let (Some(a), Some(b)) = (p.keys.get(w.0).cloned(), p.keys.get(w.1).cloned()) else { continue };
+        let (x, y) = (a.v.comps(), b.v.comps());
+        let n = ((b.t - a.t) * fps).round() as usize;
+        if n < 2 || x.iter().zip(&y).any(|(a, b)| a * b <= 0.) { continue }
+        for i in 1..n {
+            let u = i as f64 / n as f64;
+            let v: Vec<f64> = x.iter().zip(&y).map(|(a, b)| a * (b / a).powf(u)).collect();
+            p.set_key(a.t + (b.t - a.t) * u, a.v.with_comps(&v));
+        }
+        for k in p.keys.iter_mut().filter(|k| k.t >= a.t - 1e-9 && k.t <= b.t + 1e-9) { k.interp = Interp::Linear }
+    }
+}
+/// Bekukan sumber layer pada waktu lokal `t` (waktu sumber sekarang).
+pub fn freeze(l: &mut Layer, source: f64, dur: f64) {
+    enable_remap(l, dur, true);
+    if let Some(p) = l.root.child_mut("remap").and_then(|g| g.prop_mut("time")) { p.keys.clear(); p.expr = None; p.set_key(0., Value::Num(source)); p.keys[0].interp = Interp::Hold; p.value = Value::Num(source) }
+}
+
 /// Setel induk sambil mempertahankan posisi visual pada waktu `t`.
 pub fn set_parent(p: &mut Project, cid: u64, child: u64, parent: Option<u64>, t: f64) -> bool {
     let Some(c) = p.comp(cid) else { return false };

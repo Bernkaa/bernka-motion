@@ -95,7 +95,17 @@ pub fn local_matrix(p: &Project, c: &Comp, l: &Layer, t: f64) -> DMat4 {
     let g = Params { proj: p, comp: c, layer: l, group: l.transform(), t };
     let v = |k: &str| DVec3::from_array(g.get(k).v3());
     let (mut pos, mut anchor) = (v("position"), v("anchor"));
-    let rz = g.n("rotation");
+    let mut rz = g.n("rotation");
+    // Auto-Orient searah lintasan: arah gerak sesaat ditambahkan ke putaran.
+    let mut face = DMat4::IDENTITY;
+    if l.orient == 1 && l.is_visual() {
+        let at = |t: f64| DVec3::from_array(Params { t, ..g }.get("position").v3());
+        let h = 0.25 / c.fps.max(1.);
+        let d = at(t + h) - at(t - h);
+        if d.length() > 1e-6 { if l.is_3d() { face = look_at(DVec3::ZERO, d) * DMat4::from_rotation_y(-std::f64::consts::FRAC_PI_2) } else { rz += d.y.atan2(d.x).to_degrees() } }
+    } else if l.orient == 2 && l.is_3d() && l.is_visual() {
+        face = look_at(pos, camera_view(p, c, t).pos) * DMat4::from_rotation_y(std::f64::consts::PI);
+    }
     if !l.is_3d() {
         pos.z = 0.;
         anchor.z = 0.;
@@ -113,7 +123,7 @@ pub fn local_matrix(p: &Project, c: &Comp, l: &Layer, t: f64) -> DMat4 {
             };
             DMat4::from_translation(pos) * look * r
         }
-        _ => DMat4::from_translation(pos) * r * DMat4::from_scale(v("scale") / 100.) * DMat4::from_translation(-anchor),
+        _ => DMat4::from_translation(pos) * face * r * DMat4::from_scale(v("scale") / 100.) * DMat4::from_translation(-anchor),
     }
 }
 

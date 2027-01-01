@@ -159,6 +159,7 @@ impl App {
         let foot = Rect::from_min_max(pos2(full.left(), full.bottom() - 32.), full.max);
         let area = Rect::from_min_max(full.min, pos2(full.right(), foot.top()));
         self.view.area = area;
+        if self.foot.is_some() { return self.footage_view(ui, full) }
         ui.painter().rect_filled(area, 0., BG);
         self.viewer_footer(ui, foot);
         let p = self.proj.clone();
@@ -209,6 +210,9 @@ impl App {
         }
         // Ambil frame yang siap; sambil menunggu, frame lama tetap tampil.
         if let Some(k) = self.frame_key() {
+            // Saat memutar, tampilkan frame terbaru yang sudah siap walau sedikit tertinggal.
+            let back = if self.playing && !self.every_frame { (c.fps * 2.) as i64 } else { 0 };
+            let k = self.engine.near(&k, back).map_or(k, |x| x.0);
             // Kecuali di atas papan catur, latar disatukan sebelum gambar dikecilkan: menyaring gambar
             // tembus pandang memberi garis terang di tepi objek.
             let want = (k, self.view.channel, (!self.view.checker).then_some(bg));
@@ -218,6 +222,7 @@ impl App {
                     let o = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..Default::default() };
                     match &mut self.view.tex { Some(t) => t.set(i, o), None => self.view.tex = Some(ui.ctx().load_texture("frame", i, o)) }
                     self.view.shown = Some(want);
+                    if self.playing { self.shown.push_back(std::time::Instant::now()) }
                 }
             }
         }
@@ -358,7 +363,14 @@ impl App {
         }
         u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let ms = self.engine.ms.load(std::sync::atomic::Ordering::Relaxed);
-            ui.label(egui::RichText::new(format!("{ms} ms/frame   {}x{}   {} fps", c.w, c.h, (c.fps * 1000.).round() / 1000.)).font(mono(11.)).color(MUTED));
+            let fps = (c.fps * 1000.).round() / 1000.;
+            if self.playing {
+                let now = std::time::Instant::now();
+                while self.shown.front().is_some_and(|t| now.duration_since(*t).as_secs_f32() > 1.) { self.shown.pop_front(); }
+                let n = self.shown.len() as f64;
+                ui.label(egui::RichText::new(format!("{n:.0} / {fps} fps")).font(mono(11.)).color(if n > fps * 0.9 { MINT } else { EMBER })).on_hover_text("Gambar yang tampil per detik. Bila di bawah target, sebagian frame dilewati supaya waktunya tetap tepat. Turunkan Resolution di bawah pratinjau supaya lebih mulus");
+            } else { self.shown.clear(); }
+            ui.label(egui::RichText::new(format!("{ms} ms/frame   {}x{}   {fps} fps", c.w, c.h)).font(mono(11.)).color(MUTED));
         });
     }
 

@@ -53,6 +53,10 @@ pub struct Audio {
 /// Sumber piksel dan suara dari luar proyek (berkas).
 pub trait Media: Sync {
     fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>>;
+    /// Frame untuk pratinjau: boleh lebih kecil daripada aslinya, paling kecil `s` kali. Skalanya tertulis di hasilnya.
+    fn frame_small(&self, f: &Footage, t: f64, _s: f32) -> Option<Arc<Buf>> {
+        self.frame(f, t)
+    }
     fn audio(&self, f: &Footage) -> Option<Arc<Audio>>;
     fn model(&self, _: &Footage) -> Option<Arc<mesh::Model>> {
         None
@@ -204,6 +208,8 @@ pub struct Renderer<'r> {
     pub proj: &'r Project,
     pub media: &'r dyn Media,
     pub cache: &'r ContentCache,
+    /// Guide Layer ikut digambar (pratinjau saja).
+    pub guides: bool,
     pub motion_blur: bool,
     #[cfg(feature = "gpu")]
     pub gpu: Option<&'r gpu::Gpu>,
@@ -418,7 +424,7 @@ impl<'r> Renderer<'r> {
     }
     pub fn new(proj: &'r Project, media: &'r dyn Media, cache: &'r ContentCache) -> Self {
         Self::enable_bounds();
-        Renderer { proj, media, cache, motion_blur: true, #[cfg(feature = "gpu")] gpu: None }
+        Renderer { proj, media, cache, motion_blur: true, guides: false, #[cfg(feature = "gpu")] gpu: None }
     }
     /// Pakai GPU bila tersedia dan sudah lolos pemeriksaan di mesin ini.
     pub fn with_gpu(mut self) -> Self {
@@ -640,6 +646,10 @@ impl<'r> Renderer<'r> {
             let d = density(h, a).max(1e-3);
             // Dibulatkan ke 1/8 oktaf supaya cache terpakai selama animasi skala halus.
             (2f64.powf((d.log2() * 8.).ceil() / 8.) as f32).clamp(0.05, 8.)
+        } else if s < 0.99 && matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(|f| f.kind == bm_core::FootageKind::Video)) {
+            // Pratinjau: video cukup dibaca sebesar yang tampak di layar.
+            let d = density(h, a) as f32 * 0.95;
+            if d <= 0.25 { 0.25 } else if d <= 0.5 { 0.5 } else { 1. }
         } else {
             s
         };
@@ -862,9 +872,9 @@ impl<'r> Renderer<'r> {
         }
     }
     /// Footage pada waktu pecahan: campuran atau gerak antara dua frame sumber.
-    fn retimed(&self, c: &Comp, l: &Layer, f: &Footage, t: f64, st: f64) -> Option<Arc<Buf>> {
+    fn retimed(&self, c: &Comp, l: &Layer, f: &Footage, t: f64, st: f64, s: f32) -> Option<Arc<Buf>> {
         let last = (f.dur * f.fps).round().max(1.) as i64 - 1;
-        let get = |i: i64| self.media.frame(f, i.clamp(0, last) as f64 / f.fps + 1e-6);
+        let get = |i: i64| self.media.frame_small(f, i.clamp(0, last) as f64 / f.fps + 1e-6, s);
         let pos = (st * f.fps).max(0.);
         // Banyaknya frame sumber yang terlewati dalam satu frame komposisi.
         let step = (self.source_time(c, l, t + 1. / c.fps) - st) * f.fps;
@@ -895,9 +905,9 @@ impl<'r> Renderer<'r> {
                         return None;
                     }
                     if l.frame_blend != FrameBlend::Off && f.fps > 0. {
-                        self.retimed(c, l, f, t, st)?
+                        self.retimed(c, l, f, t, st, s)?
                     } else {
-                        self.media.frame(f, st.max(0.))?
+                        self.media.frame_small(f, st.max(0.), s)?
                     }
                 }
                 ItemKind::Comp(x) => Arc::new(self.comp(x, self.nested_time(c, l, x, t)?, s, depth + 1)),

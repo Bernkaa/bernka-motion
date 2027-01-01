@@ -36,7 +36,7 @@ fn main() {
             let s = [480., 270.];
             let mut c = Comp::new(480, 270, 30., 3.);
             c.bg = [0.11, 0.12, 0.14];
-            for i in 0..5 { c.markers.push(Marker { t: 0.25 + i as f64 * 0.7, text: String::new() }) }
+            for i in 0..5 { c.markers.push(Marker::at(0.25 + i as f64 * 0.7, "")) }
             let mut l = Layer::new("L", LayerKind::Text, 3., s);
             for (k, x) in [("text", Value::Text(if *text { "Halo semua".into() } else { "Bm".into() })), ("size", Value::Num(if *text { 58. } else { 130. })), ("fill", Value::Color([1., 0.65, 0.3, 1.]))] { l.root.child_mut("text").unwrap().prop_mut(k).unwrap().value = x }
             l.tr_mut("position").value = Value::V3([240., 165., 0.]);

@@ -244,7 +244,7 @@ impl<'r> Renderer<'r> {
         for p in objs {
             let tex = look(p.n("texture"));
             let (m, own) = match p.i("source") {
-                1 => { let f = p.get("file"); if f.text().is_empty() { continue } let path = if p.b("seq") { sequence(p, l.local(t)) } else { f.text().into() }; let f = Footage { path, kind: FootageKind::Model, w: 1, h: 1, fps: 0., dur: 0., has_audio: false }; let Some(m) = self.media.model(&f) else { continue }; (m, p.b("own")) }
+                1 => { let f = p.get("file"); if f.text().is_empty() { continue } let path = if p.b("seq") { sequence(p, l.local(t)) } else { f.text().into() }; let f = Footage { path, kind: FootageKind::Model, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 }; let Some(m) = self.media.model(&f) else { continue }; (m, p.b("own")) }
                 2 => {
                     let Some(x) = c.layer(p.n("layer") as u64).filter(|x| x.id != l.id && matches!(x.kind, LayerKind::Text | LayerKind::Shape)) else { continue };
                     let mut q = bm_core::new_group("geometry", [1.; 2]);
@@ -355,7 +355,7 @@ impl<'r> Renderer<'r> {
             return None;
         }
         let solo = c.layers.iter().any(|l| l.solo);
-        let v: Vec<Caster> = c.layers.iter().filter(|l| l.three_d && !l.adjustment && l.is_visual() && l.active(t) && if solo { l.solo } else { l.visible }).filter_map(|l| {
+        let v: Vec<Caster> = c.layers.iter().filter(|l| l.three_d && !l.adjustment && l.is_visual() && l.active(t) && !(l.guide && (depth > 0 || !self.guides)) && if solo { l.solo } else { l.visible }).filter_map(|l| {
             let p = self.params(c, l, l.root.child("material")?, t);
             if p.i("cast") == 0 {
                 return None;

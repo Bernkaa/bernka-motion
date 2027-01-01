@@ -135,6 +135,7 @@ cmds! {
     Graph, "View", "Graph Editor", k(S, Key::F3);
     Play, "View>Preview", "Play/Stop", k(N, Key::Space);
     Loop, "View>Preview", "Loop", None;
+    EveryFrame, "View>Preview", "Play Every Frame", None;
     Home, "View>Go to", "Beginning", k(N, Key::Home);
     End, "View>Go to", "End", k(N, Key::End);
     PrevFrame, "View>Go to", "Previous Frame", k(N, Key::PageUp);
@@ -492,8 +493,8 @@ impl App {
                 self.dialog = Some(Dialog::Comp(CompForm { id: Some(id), name: self.proj.item(id).map_or(String::new(), |i| i.name.clone()), c: Comp { layers: vec![], ..c.clone() }, from: None }));
             },
             TrimComp => { self.edit_comp("Trim Comp to Work Area", false, |c| { let (a, z) = c.work; c.layers.iter_mut().for_each(|l| l.shift(-a)); c.markers.iter_mut().for_each(|m| m.t -= a); c.dur = z - a; c.work = (0., c.dur) }); self.tl.fit = true }
-            CompMarker => self.edit_comp("Marker", false, |c| c.markers.push(bm_core::Marker { t, text: String::new() })),
-            Marker => self.edit_layers("Add Marker", false, &ids, |l| { let t = l.local(t); l.markers.push(bm_core::Marker { t, text: String::new() }) }),
+            CompMarker => self.edit_comp("Marker", false, |c| c.markers.push(bm_core::Marker::at(t, ""))),
+            Marker => self.edit_layers("Add Marker", false, &ids, |l| { let t = l.local(t); l.markers.push(bm_core::Marker::at(t, "")) }),
             Queue => self.queue(),
             SaveFrame => if let (Some(id), Some(f)) = (self.comp, rfd::FileDialog::new().set_file_name("frame.png").add_filter("PNG", &["png"]).save_file()) {
                 let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).shown(id, t, 1., false);
@@ -652,6 +653,7 @@ impl App {
             }
             Play => self.toggle_play(),
             Loop => self.looping = !self.looping,
+            EveryFrame => { self.every_frame = !self.every_frame; self.say(if self.every_frame { "Semua frame diputar, walau lebih lambat dari waktu sebenarnya" } else { "Pemutaran mengikuti waktu; frame yang terlambat dilewati" }) }
             PrevFrame => self.seek(t - fd),
             NextFrame => self.seek(t + fd),
             Back10 => self.seek(t - 10. * fd),
@@ -760,6 +762,8 @@ impl App {
         self.tl.reveal = Some(r);
     }
     pub fn toggle_play(&mut self) {
+        if self.foot.is_some() { return self.foot_toggle() }
+        if self.comp.is_none() { if let Some(i) = self.items.iter().copied().find(|i| self.proj.footage(*i).is_some()) { return self.open_footage(i) } }
         self.playing = !self.playing;
         let (Some((work, fps, dur)), Some(id)) = (self.cur().map(|c| (c.work, c.fps, c.dur)), self.comp) else { return };
         if !self.playing { return }

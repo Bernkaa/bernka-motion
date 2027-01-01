@@ -29,7 +29,7 @@ fn build(id: &str) -> Option<(Project, u64, f64)> {
     let mut p = Project::default();
     let mut c = Comp::new(320, 180, 30., 4.);
     c.bg = [0.13, 0.14, 0.17];
-    c.markers = (0..6).map(|i| Marker { t: 0.1 + i as f64 * 0.5, text: String::new() }).collect();
+    c.markers = (0..6).map(|i| Marker::at(0.1 + i as f64 * 0.5, "")).collect();
     let d3 = matches!(id, "fx.replicate" | "fx.deform" | "fx.environ" | "fx.ao" | "fx.part") || id.starts_with("d3_");
     let big = d3 || matches!(id, "fx.emitter" | "fx.flares") || ["pt_", "fl_"].iter().any(|k| id.starts_with(k));
     let still = match kind {

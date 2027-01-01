@@ -19,8 +19,22 @@ pub struct FrameKey {
 pub struct Req {
     pub proj: Arc<Project>,
     pub key: FrameKey,
-    /// Rentang frame yang disiapkan di muka (RAM preview).
-    pub ahead: Option<(i64, i64)>,
+    /// Sedang diputar: frame di depan disiapkan selama pemutaran.
+    pub ahead: Option<Ahead>,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Ahead {
+    pub a: i64,
+    pub z: i64,
+    pub fps: f64,
+    pub looping: bool,
+    /// Semua frame ditampilkan walau lebih lambat dari waktu sebenarnya.
+    pub every: bool,
+}
+impl Ahead {
+    fn len(&self) -> i64 { (self.z - self.a + 1).max(1) }
+    /// Berapa langkah lagi `f` diputar bila sekarang di `cur`.
+    fn dist(&self, cur: i64, f: i64) -> i64 { (f - cur).rem_euclid(self.len()) }
 }
 #[derive(Default)]
 struct Frames {
@@ -40,12 +54,15 @@ pub struct Engine {
     pub limit: AtomicUsize,
     pub error: Mutex<Option<String>>,
     pub ms: AtomicU64,
+    /// Nilai tengah waktu per frame (mikrodetik) saat memutar. Lompatan posisi video yang sesekali lambat tidak ikut menentukan.
+    avg: AtomicU64,
+    times: Mutex<std::collections::VecDeque<u64>>,
     pub busy: AtomicBool,
 }
 impl Engine {
     pub fn start(ctx: egui::Context, limit: usize, disk: u64) -> Arc<Engine> {
         bm_media::enable_sampling();
-        let e = Arc::new(Engine { req: Mutex::new(None), cv: Condvar::new(), frames: Mutex::default(), media: MediaStore::default(), disk: DiskCache::open(&crate::state::cache_dir(), disk), ondisk: Mutex::default(), content: ContentCache::default(), limit: AtomicUsize::new(limit), error: Mutex::new(None), ms: AtomicU64::new(0), busy: AtomicBool::new(false) });
+        let e = Arc::new(Engine { req: Mutex::new(None), cv: Condvar::new(), frames: Mutex::default(), media: MediaStore::default(), disk: DiskCache::open(&crate::state::cache_dir(), disk), ondisk: Mutex::default(), content: ContentCache::default(), limit: AtomicUsize::new(limit), error: Mutex::new(None), ms: AtomicU64::new(0), avg: AtomicU64::new(0), times: Mutex::default(), busy: AtomicBool::new(false) });
         let w = e.clone();
         std::thread::Builder::new().name("render".into()).stack_size(32 << 20).spawn(move || w.work(ctx)).expect("thread render");
         e
@@ -66,6 +83,10 @@ impl Engine {
             e.1 = t;
             e.0.clone()
         })
+    }
+    /// Frame siap yang paling dekat sebelum `k`, paling jauh `back` frame ke belakang.
+    pub fn near(&self, k: &FrameKey, back: i64) -> Option<(FrameKey, Arc<egui::ColorImage>)> {
+        (0..=back.min(k.frame)).find_map(|d| { let q = FrameKey { frame: k.frame - d, ..*k }; self.get(&q).map(|i| (q, i)) })
     }
     /// Frame yang sudah siap untuk komposisi dan revisi ini.
     pub fn cached(&self, k: FrameKey) -> Vec<i64> {
@@ -91,16 +112,25 @@ impl Engine {
         if !f.m.contains_key(&r.key) {
             return Some(r.key);
         }
-        let (a, z) = r.ahead?;
-        let sz = f.m.get(&r.key).map_or(0, |i| i.0.pixels.len() * 4);
-        // Berhenti sebelum cache penuh supaya frame awal tidak terbuang.
-        if f.bytes + 2 * sz > self.limit.load(Relaxed) {
-            return None;
+        let p = r.ahead?;
+        let (cur, n) = (r.key.frame.clamp(p.a, p.z), p.len());
+        let sz = f.m.get(&r.key).map_or(0, |i| i.0.pixels.len() * 4).max(1);
+        // Yang muat di memori; frame yang sudah lewat diganti oleh yang akan datang.
+        let room = (self.limit.load(Relaxed) / sz) as i64 - 2;
+        let n = n.min(room.max(4));
+        let n = if p.looping { n } else { n.min(p.z - cur + 1) };
+        let at = |d: i64| FrameKey { frame: p.a + (cur - p.a + d) % p.len(), ..r.key };
+        let has = |d: i64| f.m.contains_key(&at(d));
+        // Render lebih lambat daripada pemutaran: lompati beberapa frame supaya gambarnya tetap mengikuti waktu.
+        let cost = self.avg.load(Relaxed) as f64 / 1e6 * p.fps;
+        if !p.every && cost > 0.9 {
+            let gap = (cost * 1.1).ceil() as i64;
+            let lead = (cost * 1.2).ceil() as i64;
+            if let Some(d) = (lead..n.min(lead + gap * 40)).find(|d| (0..gap).all(|b| *d - b < 0 || !has(d - b)) && !(1..gap).any(|b| has(d + b))) { return Some(at(d)) }
         }
-        let c = r.key.frame.clamp(a, z);
-        (c..=z).chain(a..c).map(|frame| FrameKey { frame, ..r.key }).find(|k| !f.m.contains_key(k))
+        (1..n).find(|d| !has(*d)).map(at)
     }
-    fn put(&self, k: FrameKey, i: egui::ColorImage) {
+    fn put(&self, k: FrameKey, i: egui::ColorImage, play: Option<(Ahead, i64)>) {
         let mut f = self.frames.lock().unwrap();
         f.tick += 1;
         let t = f.tick;
@@ -108,11 +138,21 @@ impl Engine {
         f.m.insert(k, (Arc::new(i), t));
         let lim = self.limit.load(Relaxed);
         while f.bytes > lim && f.m.len() > 1 {
-            let Some(o) = f.m.iter().min_by_key(|e| (e.0.rev == k.rev, e.1 .1)).map(|e| *e.0) else { break };
+            // Saat memutar, yang dibuang adalah frame yang paling lama lagi diputar.
+            let far = |q: &FrameKey| play.map_or(0, |(p, cur)| if (q.comp, q.res) == (k.comp, k.res) { -p.dist(cur, q.frame) } else { i64::MIN });
+            let Some(o) = f.m.iter().min_by_key(|e| (e.0.rev == k.rev, far(e.0), e.1 .1)).map(|e| *e.0) else { break };
             if let Some(x) = f.m.remove(&o) {
                 f.bytes -= x.0.pixels.len() * 4;
             }
         }
+    }
+    fn pace(&self, d: std::time::Duration) {
+        let mut q = self.times.lock().unwrap();
+        q.push_back(d.as_micros() as u64);
+        if q.len() > 9 { q.pop_front(); }
+        let mut v: Vec<u64> = q.iter().copied().collect();
+        v.sort_unstable();
+        self.avg.store(if v.len() < 3 { v[0].min(20_000) } else { v[v.len() / 2] }, Relaxed);
     }
     fn work(&self, ctx: egui::Context) {
         std::thread::scope(|sc| {
@@ -136,6 +176,8 @@ impl Engine {
     #[allow(clippy::type_complexity)]
     fn render_loop(&self, ctx: egui::Context, tx: std::sync::mpsc::SyncSender<(u128, FrameKey, usize, usize, Vec<u8>)>) {
         let mut ckey: Option<(FrameKey, u128)> = None;
+        // Pembuangan memakai posisi putar terbaru, bukan saat render dimulai.
+        let play = |r: &Req| { let g = self.req.lock().unwrap(); let q = g.as_ref().filter(|q| q.key.comp == r.key.comp).unwrap_or(r); q.ahead.map(|a| (a, q.key.frame)) };
         loop {
             let (r, k) = {
                 let mut g = self.req.lock().unwrap();
@@ -161,13 +203,15 @@ impl Engine {
             let dk = ckey.filter(|c| self.disk.on() && c.0 == base).map(|c| DiskCache::frame_key(c.1, k.frame, k.res));
             if let Some((w, h, d)) = dk.and_then(|d| self.disk.get(d)) {
                 self.ms.store(t0.elapsed().as_millis() as u64, Relaxed);
-                self.put(k, egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) });
+                self.put(k, egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) }, play(&r));
+                self.pace(t0.elapsed());
                 ctx.request_repaint();
                 continue;
             }
             let faults = bm_render::fx::FAULTS.load(Relaxed);
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let rn = Renderer::new(&r.proj, &self.media, &self.content).with_gpu();
+                let mut rn = Renderer::new(&r.proj, &self.media, &self.content).with_gpu();
+                rn.guides = true;
                 let fps = r.proj.comp(k.comp).map_or(25., |c| c.fps);
                 let (w, h, d) = rn.frame_rgba8(k.comp, k.frame as f64 / fps, k.res as f32 / 1000., false, true);
                 let img = egui::ColorImage { size: [w, h], pixels: premul_pixels(&d) };
@@ -182,7 +226,8 @@ impl Engine {
                 *self.error.lock().unwrap() = Some(format!("Frame {} gagal dirender. Proyek tetap aman.", k.frame));
                 egui::ColorImage::new([1, 1], egui::Color32::TRANSPARENT)
             });
-            self.put(k, img);
+            self.put(k, img, play(&r));
+            self.pace(t0.elapsed());
             ctx.request_repaint();
         }
     }

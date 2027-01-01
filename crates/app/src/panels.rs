@@ -143,7 +143,7 @@ impl App {
                 if it.kind == ItemKind::Folder && resp.clicked() { if open { self.tl.open.remove(&it.id); } else { self.tl.open.insert(it.id); } }
             }
             if resp.double_clicked() {
-                match it.kind { ItemKind::Comp(_) => self.open_comp(it.id), ItemKind::Footage(_) => self.insert_item(it.id), _ => {} }
+                match it.kind { ItemKind::Comp(_) => self.open_comp(it.id), ItemKind::Footage(_) => self.open_footage(it.id), _ => {} }
             }
             resp.context_menu(|ui| {
                 let nid = ui.id().with("nm");
@@ -159,7 +159,8 @@ impl App {
                 ui.data_mut(|d| d.insert_temp(nid, n));
                 if it.kind != ItemKind::Folder {
                     if ui.button("Add to Current Comp").clicked() { self.insert_item(it.id); ui.close_menu() }
-                    if ui.button("New Comp from Selection...").clicked() { self.dialog = Some(Dialog::Comp(self.comp_form(Some(it.id)))); ui.close_menu() }
+                    if matches!(it.kind, ItemKind::Footage(_)) && ui.button("Open in Footage Panel").clicked() { self.open_footage(it.id); ui.close_menu() }
+                    if ui.button("New Comp from Selection").clicked() { let v = if self.items.contains(&it.id) { self.items.clone() } else { vec![it.id] }; let v: Vec<u64> = v.into_iter().filter(|i| self.proj.item_size(*i).is_some()).collect(); self.comp_from(&v); ui.close_menu() }
                 }
                 if let ItemKind::Footage(_) = it.kind {
                     if ui.button("Replace Footage...").clicked() {

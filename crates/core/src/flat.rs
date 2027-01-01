@@ -30,7 +30,7 @@ fn open(p: &Project, c: &Comp, t: f64, depth: u32) -> Comp {
     let mut out = Comp { layers: vec![], ..c.clone() };
     let solo = c.layers.iter().any(|l| l.solo);
     let need = needed(c, t);
-    for l in c.layers.iter().filter(|l| need.contains(&l.id)) {
+    for l in c.layers.iter().filter(|l| need.contains(&l.id) && !(depth > 0 && l.guide)) {
         let inner = if let LayerKind::Item(i) = l.kind { p.comp(i) } else { None };
         let (Some(inner), true) = (inner.filter(|_| depth < 12 && l.visible && l.active(t)), collapses(p, c, l)) else {
             out.layers.push(bake(p, c, l, t));

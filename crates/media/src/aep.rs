@@ -964,7 +964,7 @@ fn footage(pin: &Ch, find: &mut Finder, n: &mut Notes) -> Option<(String, Footag
     // Tetap dibuat supaya susunannya utuh dan berkasnya bisa dihubungkan lewat Replace Footage.
     let (w, h) = (s.u32(30).min(30000), s.u32(34).min(30000));
     let kind = if w == 0 { FootageKind::Audio } else if folder { FootageKind::Sequence { files: vec![format!("{full}/{first}")] } } else if dur > 0. { FootageKind::Video } else { FootageKind::Image };
-    Some((name, Footage { path: if folder { format!("{full}/{first}") } else { full }, kind, w, h, fps: rate, dur, has_audio: s.f64(160) > 0. }))
+    Some((name, Footage { path: if folder { format!("{full}/{first}") } else { full }, kind, w, h, fps: rate, dur, has_audio: s.f64(160) > 0., rate: 1., loops: 1 }))
 }
 fn blend(c: u8, n: &mut Notes) -> Blend {
     match c {
@@ -978,7 +978,7 @@ fn markers(src: &Ch) -> Vec<Marker> {
     let Some(m) = get(src, "ADBE Marker") else { return vec![] };
     let t = m.find("tdbs").map_or(vec![], keys);
     let names: Vec<String> = m.find("mrky").into_iter().flat_map(|k| k.all("Nmrd")).map(|k| k.label()).collect();
-    t.iter().enumerate().map(|(i, k)| Marker { t: k.t, text: names.get(i).cloned().unwrap_or_default().replace('\r', " ") }).collect()
+    t.iter().enumerate().map(|(i, k)| Marker::at(k.t, names.get(i).cloned().unwrap_or_default().replace('\r', " "))).collect()
 }
 fn transform(l: &mut Layer, src: &Ch, size: Option<[f64; 2]>, center: [f64; 2], n: &mut Notes) {
     let used = |c: &&Ch| flags(c) & 2 == 0;
@@ -1042,7 +1042,7 @@ fn layer(y: &Ch, comp: [f64; 2], dur: f64, its: &Items, ids: &HashMap<u32, u64>,
     (l.tin, l.tout) = (a.min(b), a.max(b));
     (l.visible, l.audio, l.fx_on, l.motion_blur) = (b39 & 1 != 0, b39 & 2 != 0, b39 & 4 != 0, b39 & 8 != 0);
     (l.lock, l.shy, l.solo, l.adjustment, l.three_d) = (b39 & 32 != 0, b39 & 64 != 0, b38 & 8 != 0, b38 & 2 != 0, b38 & 4 != 0);
-    if b37 & 2 != 0 { n.add("guide layer menjadi layer biasa yang disembunyikan"); l.visible = false }
+    l.guide = b37 & 2 != 0;
     if b39 & 0x80 != 0 && matches!(src, Some((_, Src::Item { .. }))) { l.collapse = matches!(l.kind, LayerKind::Item(_)) }
     l.blend = blend(h.u8(99), n);
     l.parent = ids.get(&h.u32(132)).copied().filter(|_| h.u32(132) != 0);

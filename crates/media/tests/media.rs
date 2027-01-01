@@ -93,7 +93,7 @@ fn cancel_leaves_no_file() {
 #[test]
 fn missing_file_is_reported_not_fatal() {
     let m = MediaStore::default();
-    let f = Footage { path: "/tidak/ada.png".into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false };
+    let f = Footage { path: "/tidak/ada.png".into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 };
     assert!(m.frame(&f, 0.).is_none());
     assert!(m.errors.lock().unwrap().contains_key("/tidak/ada.png"));
     assert!(probe(std::path::Path::new("/tidak/ada.png")).is_err());

@@ -20,7 +20,7 @@ impl Media for Clip {
 fn scene(kind: &str, set: &[(&str, f64)]) -> (Project, u64) {
     let s = [W as f64, H as f64];
     let mut p = Project::default();
-    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: W as u32, h: H as u32, fps: 25., dur: 8., has_audio: false }), None);
+    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: W as u32, h: H as u32, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1 }), None);
     let mut c = Comp::new(W as u32, H as u32, 25., 8.);
     let mut l = Layer::new("L", LayerKind::Item(f), 8., s);
     l.tr_mut("anchor").value = Value::V3([s[0] / 2., s[1] / 2., 0.]);

@@ -123,7 +123,7 @@ fn main() {
     fx(&mut grade, new_group("fx.vignette", S).with("amount", N(45.)));
     fx(&mut grade, new_group("fx.glow", S).with("threshold", N(82.)).with("intensity", N(0.35)));
     m.layers = vec![grade, judul, sub, garis, orbit, api, kartu, latar];
-    m.markers.push(Marker { t: 1.6, text: "Subjudul".into() });
+    m.markers.push(Marker::at(1.6, "Subjudul"));
     m.work = (0., d);
     p.add("Pembuka", ItemKind::Comp(m), None);
     // Komposisi utama di urutan pertama supaya langsung terbuka.

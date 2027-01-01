@@ -12,6 +12,7 @@ mod selftest;
 mod state;
 mod theme;
 mod thumbs;
+mod footage;
 mod timeline;
 mod update;
 mod vfx;
@@ -24,42 +25,52 @@ use std::sync::atomic::Ordering::Relaxed;
 use theme::*;
 
 impl App {
-    /// Majukan jam pemutaran; berhenti menunggu bila frame berikutnya belum siap.
+    /// Majukan jam pemutaran. Waktu berjalan sesuai jam; frame yang terlambat dilewati.
     fn tick(&mut self, ctx: &egui::Context) {
         let sh = self.audio.sh.clone();
         let Some(c) = self.cur().filter(|_| self.playing) else {
             sh.play.store(false, Relaxed);
+            self.clock = None;
             return;
         };
         let (fps, (a, z)) = (c.fps, c.work);
-        let dt = ctx.input(|i| i.stable_dt).min(0.1) as f64;
+        let frame = |t: f64| (t * fps + 1e-6).floor() as i64;
+        let now = std::time::Instant::now();
+        let dt = self.clock.map_or(0., |p| now.duration_since(p).as_secs_f64().min(0.5));
+        self.clock = Some(now);
+        // Cukup dua kali lebih sering daripada frame; sisanya untuk merender.
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((0.5 / fps).clamp(0.004, 0.05)));
         let mut t = self.time + dt;
         if t >= z {
             if !self.looping {
                 self.playing = false;
-                self.time = z - 1. / fps;
+                self.time = (z - 1. / fps).max(a);
                 sh.play.store(false, Relaxed);
                 return;
             }
-            t = a + (t - z).min(1. / fps);
+            t = a + (t - z).rem_euclid((z - a).max(1. / fps));
         }
-        let key = self.frame_key().map(|k| engine::FrameKey { frame: c.frame_of(t), ..k });
-        let ready = key.is_some_and(|k| self.engine.get(&k).is_some());
-        if ready {
-            self.time = t;
-            let want = (t * self.audio.rate as f64) as usize;
-            // Koreksi hanya bila selisih terdengar.
-            if sh.pos.load(Relaxed).abs_diff(want) > self.audio.rate as usize / 20 || !sh.play.load(Relaxed) {
-                sh.pos.store(want, Relaxed);
+        if self.every_frame {
+            // Setiap frame ditunggu, termasuk yang lebih lambat daripada waktu sebenarnya.
+            let key = self.frame_key().map(|k| engine::FrameKey { frame: frame(t), ..k });
+            if !key.is_some_and(|k| self.engine.get(&k).is_some()) {
+                sh.play.store(false, Relaxed);
+                return;
             }
         }
-        sh.play.store(ready, Relaxed);
-        ctx.request_repaint();
+        self.time = t;
+        let want = (t * self.audio.rate as f64) as usize;
+        // Koreksi hanya bila selisih terdengar.
+        if sh.pos.load(Relaxed).abs_diff(want) > self.audio.rate as usize / 15 || !sh.play.load(Relaxed) {
+            sh.pos.store(want, Relaxed);
+        }
+        sh.play.store(true, Relaxed);
     }
     fn request_frame(&mut self) {
         let (Some(key), Some(c)) = (self.frame_key(), self.cur()) else { return };
         let (a, z) = (c.frame_of(c.work.0 + 0.5 / c.fps), c.frame_of(c.work.1 - 0.5 / c.fps));
-        self.engine.request(engine::Req { proj: self.proj.clone(), key, ahead: self.playing.then_some((a, z)) });
+        let ahead = self.playing.then_some(engine::Ahead { a, z: z.max(a), fps: c.fps, looping: self.looping, every: self.every_frame });
+        self.engine.request(engine::Req { proj: self.proj.clone(), key, ahead });
     }
 }
 impl App {
@@ -128,7 +139,7 @@ impl eframe::App for App {
         }
         self.shortcuts(ctx);
         self.self_test(ctx);
-        self.tick(ctx);
+        if self.foot.is_none() { self.tick(ctx) }
         // Ctrl + dan Ctrl - mengubah ukuran tampilan; pilihan itu diingat.
         let z = ctx.zoom_factor();
         if (z - self.prefs.zoom).abs() > 0.01 && self.test.is_none() {
@@ -169,7 +180,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(fr(0.)).show(ctx, |ui| self.viewer(ui));
         self.designer(ctx);
         self.dialogs(ctx);
-        self.request_frame();
+        if self.foot.is_none() { self.request_frame() }
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "drop".into()));
             let r = ctx.screen_rect();

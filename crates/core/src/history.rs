@@ -41,6 +41,10 @@ impl History {
         self.undo.push((l.clone(), now.clone()));
         Some((l, p))
     }
+    /// Nama semua langkah yang bisa diurungkan, terbaru lebih dulu.
+    pub fn steps(&self) -> Vec<String> {
+        self.undo.iter().rev().map(|x| x.0.clone()).collect()
+    }
     pub fn undo_label(&self) -> Option<&str> {
         self.undo.last().map(|x| x.0.as_str())
     }

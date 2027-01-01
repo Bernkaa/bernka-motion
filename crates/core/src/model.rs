@@ -240,6 +240,23 @@ impl FrameBlend {
 pub struct Marker {
     pub t: f64,
     pub text: String,
+    /// Panjang marker dalam detik; 0 = satu titik.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub dur: f64,
+    /// Warna label; 0 = abu-abu.
+    #[serde(default, skip_serializing_if = "none")]
+    pub color: u8,
+}
+fn zero(v: &f64) -> bool { *v == 0. }
+fn none(v: &u8) -> bool { *v == 0 }
+impl Marker {
+    pub fn at(t: f64, text: impl Into<String>) -> Marker { Marker { t, text: text.into(), dur: 0., color: 0 } }
+}
+/// Garis bantu di viewer, dalam piksel komposisi.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    pub vertical: bool,
+    pub at: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -267,6 +284,12 @@ pub struct Layer {
     /// Collapse Transformations: isi komposisi digambar langsung di komposisi ini.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapse: bool,
+    /// Guide Layer: hanya tampak di pratinjau komposisinya sendiri.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guide: bool,
+    /// Auto-Orient: 0 mati, 1 searah lintasan, 2 menghadap kamera.
+    #[serde(default, skip_serializing_if = "none")]
+    pub orient: u8,
     /// Frame di antara frame saat video diperlambat, dipercepat, atau beda fps.
     #[serde(default, skip_serializing_if = "FrameBlend::is_off")]
     pub frame_blend: FrameBlend,
@@ -304,7 +327,7 @@ impl Layer {
         }
         let color = match kind { LayerKind::Item(_) => 1, LayerKind::Solid => 2, LayerKind::Shape => 3, LayerKind::Text => 4, LayerKind::Null => 5, LayerKind::Camera => 6, LayerKind::Light => 7, LayerKind::Mesh => 3 };
         let mut l = Layer {
-            id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false, collapse: false,
+            id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false, collapse: false, guide: false, orient: 0,
             lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, frame_blend: FrameBlend::Off, blend: Blend::Normal,
             matte: None, parent: None, color, markers: vec![], root,
         };
@@ -367,10 +390,12 @@ pub struct Comp {
     pub mb_samples: u32,
     #[serde(default)]
     pub markers: Vec<Marker>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<Guide>,
 }
 impl Comp {
     pub fn new(w: u32, h: u32, fps: f64, dur: f64) -> Self {
-        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![] }
+        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![], guides: vec![] }
     }
     pub fn layer(&self, id: u64) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)
@@ -432,7 +457,17 @@ pub struct Footage {
     pub fps: f64,
     pub dur: f64,
     pub has_audio: bool,
+    /// Interpret Footage: kecepatan dibanding berkas aslinya. `fps` dan `dur` sudah memperhitungkannya.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub rate: f64,
+    /// Berapa kali diulang; `dur` sudah memuat seluruh ulangan.
+    #[serde(default = "single", skip_serializing_if = "is_single")]
+    pub loops: u32,
 }
+fn one() -> f64 { 1. }
+fn is_one(v: &f64) -> bool { *v == 1. }
+fn single() -> u32 { 1 }
+fn is_single(v: &u32) -> bool { *v == 1 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ItemKind {
     Folder,

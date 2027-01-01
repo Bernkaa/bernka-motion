@@ -39,7 +39,7 @@ impl Media for Clip {
 }
 fn hole(g: Group) -> (Project, u64) {
     let mut p = Project::default();
-    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: W as u32, h: H as u32, fps: 25., dur: 2., has_audio: false }), None);
+    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: W as u32, h: H as u32, fps: 25., dur: 2., has_audio: false, rate: 1., loops: 1 }), None);
     let mut l = Layer::new("L", LayerKind::Item(f), 2., S);
     l.tr_mut("anchor").value = Value::V3([W as f64 / 2., H as f64 / 2., 0.]);
     let mut m = fx("mask", &[("mode", n(1.))]);
@@ -127,7 +127,7 @@ impl Media for Photo {
 fn background_is_removed_from_a_photo() {
     assert!(bm_vision::ai::available());
     let mut p = Project::default();
-    let f = p.add("f", ItemKind::Footage(Footage { path: "f".into(), kind: FootageKind::Image, w: 256, h: 256, fps: 0., dur: 0., has_audio: false }), None);
+    let f = p.add("f", ItemKind::Footage(Footage { path: "f".into(), kind: FootageKind::Image, w: 256, h: 256, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 }), None);
     let mut l = Layer::new("L", LayerKind::Item(f), 1., [256.; 2]);
     l.tr_mut("anchor").value = Value::V3([128., 128., 0.]);
     l.tr_mut("position").value = Value::V3([128., 128., 0.]);

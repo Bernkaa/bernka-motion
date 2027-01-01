@@ -24,7 +24,7 @@ fn image(f: impl Fn(usize, usize) -> [f32; 3]) -> Arc<Buf> {
 }
 fn run(m: &dyn Media, video: bool, fx: Vec<Group>, t: f64) -> Buf {
     let mut p = Project::default();
-    let f = p.add("f", ItemKind::Footage(Footage { path: "x".into(), kind: if video { FootageKind::Video } else { FootageKind::Image }, w: 320, h: 180, fps: if video { 25. } else { 0. }, dur: if video { 4. } else { 0. }, has_audio: false }), None);
+    let f = p.add("f", ItemKind::Footage(Footage { path: "x".into(), kind: if video { FootageKind::Video } else { FootageKind::Image }, w: 320, h: 180, fps: if video { 25. } else { 0. }, dur: if video { 4. } else { 0. }, has_audio: false, rate: 1., loops: 1 }), None);
     let mut l = Layer::new("L", LayerKind::Item(f), 4., S);
     l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
     l.root.child_mut("effects").unwrap().items = fx.into_iter().map(Node::Group).collect();
@@ -99,7 +99,7 @@ const R: u32 = 48_000;
 fn sound(src: impl Fn(usize) -> f32, fx: Vec<Group>, parts: &[(f64, usize)]) -> Vec<Vec<[f32; 2]>> {
     let m = Tone(Arc::new(Audio { rate: R, data: (0..R as usize * 6).map(|i| [src(i); 2]).collect() }));
     let mut p = Project::default();
-    let f = p.add("f", ItemKind::Footage(Footage { path: "x".into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur: 6., has_audio: true }), None);
+    let f = p.add("f", ItemKind::Footage(Footage { path: "x".into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur: 6., has_audio: true, rate: 1., loops: 1 }), None);
     let mut l = Layer::new("L", LayerKind::Item(f), 6., S);
     l.root.child_mut("effects").unwrap().items = fx.into_iter().map(Node::Group).collect();
     let mut c = Comp::new(320, 180, 25., 6.);

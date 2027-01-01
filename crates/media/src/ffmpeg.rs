@@ -76,10 +76,10 @@ pub fn probe(p: &Path) -> Result<Footage, String> {
             return Err("Ukuran video tidak terbaca".into());
         }
         let fps = if fps > 0. { fps.min(240.) } else { 25. };
-        return Ok(Footage { path, kind: FootageKind::Video, w, h, fps, dur: num(&v["duration"]).filter(|d| *d > 0.).unwrap_or(dur).max(1. / fps), has_audio });
+        return Ok(Footage { path, kind: FootageKind::Video, w, h, fps, dur: num(&v["duration"]).filter(|d| *d > 0.).unwrap_or(dur).max(1. / fps), has_audio, rate: 1., loops: 1 });
     }
     if has_audio && dur > 0. {
-        return Ok(Footage { path, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio });
+        return Ok(Footage { path, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1 });
     }
     Err(format!("Berkas tidak bisa dibaca: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("tidak ada stream")))
 }
@@ -106,10 +106,10 @@ fn parse_info(path: &str, s: &str) -> Result<Footage, String> {
         if (rot.abs() / 90.).round() as i64 % 2 == 1 {
             std::mem::swap(&mut w, &mut h);
         }
-        return Ok(Footage { path: path.into(), kind: FootageKind::Video, w, h, fps, dur: dur.max(1. / fps), has_audio });
+        return Ok(Footage { path: path.into(), kind: FootageKind::Video, w, h, fps, dur: dur.max(1. / fps), has_audio, rate: 1., loops: 1 });
     }
     if has_audio && dur > 0. {
-        return Ok(Footage { path: path.into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio });
+        return Ok(Footage { path: path.into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1 });
     }
     Err(format!("Berkas tidak bisa dibaca: {}", s.lines().rev().find(|l| !l.trim().is_empty() && !l.contains("At least one output")).unwrap_or("tidak ada stream").trim()))
 }
@@ -128,14 +128,17 @@ pub struct Reader {
     path: String,
     w: usize,
     h: usize,
+    scale: f32,
     fps: f64,
     proc: Option<(Child, ChildStdout)>,
     next: i64,
     last: Option<Buf>,
 }
 impl Reader {
-    pub fn new(f: &Footage) -> Self {
-        Reader { path: f.path.clone(), w: f.w as usize, h: f.h as usize, fps: f.fps, proc: None, next: 0, last: None }
+    /// `scale` di bawah 1 membaca gambar yang diperkecil, untuk pratinjau.
+    pub fn new(f: &Footage, scale: f32) -> Self {
+        let z = |v: u32| ((v as f32 * scale).round() as usize).max(1);
+        Reader { path: f.path.clone(), w: z(f.w), h: z(f.h), scale, fps: f.fps / if f.rate > 0. { f.rate } else { 1. }, proc: None, next: 0, last: None }
     }
     fn stop(&mut self) {
         if let Some((mut c, o)) = self.proc.take() {
@@ -152,7 +155,8 @@ impl Reader {
             // Seperempat frame lebih awal supaya pembulatan tidak melewati frame tujuan.
             c.args(["-ss", &format!("{:.6}", (i as f64 - 0.25) / self.fps)]);
         }
-        let vf = format!("fps={:.6}:round=near,scale={}:{}:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp", self.fps, self.w, self.h);
+        let flags = if self.scale < 1. { "fast_bilinear" } else { "bicubic+accurate_rnd+full_chroma_int+full_chroma_inp" };
+        let vf = format!("fps={:.6}:round=near,scale={}:{}:flags={flags}", self.fps, self.w, self.h);
         let mut p = c.arg("-i").arg(&self.path).args(["-an", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| MISSING.to_string())?;
         let o = p.stdout.take().ok_or("Tidak ada keluaran FFmpeg")?;
         self.proc = Some((p, o));
@@ -173,7 +177,8 @@ impl Reader {
             }
             self.next += 1;
             if self.next > i {
-                let b = Buf::from_rgba8(self.w, self.h, &d);
+                let mut b = Buf::from_rgba8(self.w, self.h, &d);
+                b.scale = self.scale;
                 self.last = Some(b.clone());
                 return Ok(b);
             }

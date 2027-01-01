@@ -59,20 +59,20 @@ pub fn probe(path: &Path) -> Result<Footage, String> {
     }
     if IMAGE_EXT.contains(&e.as_str()) {
         let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.into_dimensions().map_err(|e| format!("Gambar tidak bisa dibaca: {e}"))?;
-        return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false });
+        return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 });
     }
     if is_model(path) {
         let z = model(path)?.size();
-        return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false });
+        return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 });
     }
     if e == "psd" || e == "psb" {
         let p = psd::read(path)?;
-        return Ok(Footage { path: ps, kind: FootageKind::Psd { layer: None }, w: p.w as u32, h: p.h as u32, fps: 0., dur: 0., has_audio: false });
+        return Ok(Footage { path: ps, kind: FootageKind::Psd { layer: None }, w: p.w as u32, h: p.h as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 });
     }
     if e == "wav" {
         if let Ok(r) = hound::WavReader::open(path) {
             let dur = r.duration() as f64 / r.spec().sample_rate as f64;
-            return Ok(Footage { path: ps, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio: true });
+            return Ok(Footage { path: ps, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio: true, rate: 1., loops: 1 });
         }
     }
     if VIDEO_EXT.contains(&e.as_str()) || AUDIO_EXT.contains(&e.as_str()) {
@@ -151,7 +151,7 @@ pub struct MediaStore {
 }
 impl Default for MediaStore {
     fn default() -> Self {
-        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), models: Mutex::default(), errors: Mutex::default(), limit: 1 << 30 }
+        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), models: Mutex::default(), errors: Mutex::default(), limit: 640 << 20 }
     }
 }
 impl MediaStore {
@@ -203,20 +203,27 @@ impl MediaStore {
 }
 impl Media for MediaStore {
     fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>> {
-        let n = (f.dur * f.fps).round().max(1.) as i64;
-        let i = ((t * f.fps + 1e-3).floor() as i64).clamp(0, n - 1);
-        let (path, idx) = match &f.kind {
+        self.frame_small(f, t, 1.)
+    }
+    fn frame_small(&self, f: &Footage, t: f64, s: f32) -> Option<Arc<Buf>> {
+        // Hanya video yang dibaca lebih kecil; gambar diam cukup dibuka sekali.
+        let s = if f.kind != FootageKind::Video || s > 0.5 { 1. } else if s > 0.25 { 0.5 } else { 0.25 };
+        let all = (f.dur * f.fps).round().max(1.) as i64;
+        let n = (all / f.loops.max(1) as i64).max(1);
+        let i = ((t * f.fps + 1e-3).floor() as i64).clamp(0, all - 1) % n;
+        let (mut path, idx) = match &f.kind {
             FootageKind::Image => (f.path.clone(), 0),
             FootageKind::Sequence { files } => (files.get(i as usize)?.clone(), 0),
             FootageKind::Video => (f.path.clone(), i),
             FootageKind::Psd { layer } => (f.path.clone(), -1 - layer.map_or(0, |l| l as i64 + 1)),
             FootageKind::Audio | FootageKind::Model => return None,
         };
+        if s < 1. { path = format!("{path}|{s}") }
         let k = (path, idx);
         if let Some(b) = self.get(&k) {
             return Some(b);
         }
-        if self.errors.lock().unwrap().contains_key(&k.0) {
+        if self.errors.lock().unwrap().contains_key(&f.path) || self.errors.lock().unwrap().contains_key(&k.0) {
             return None;
         }
         if f.kind != FootageKind::Video {
@@ -236,10 +243,10 @@ impl Media for MediaStore {
         if let Some(b) = self.get(&k) {
             return Some(b);
         }
-        if rs.len() > 6 && !rs.contains_key(&k.0) {
+        if rs.len() > 24 && !rs.contains_key(&k.0) {
             rs.clear();
         }
-        let r = rs.entry(k.0.clone()).or_insert_with(|| ffmpeg::Reader::new(f));
+        let r = rs.entry(k.0.clone()).or_insert_with(|| ffmpeg::Reader::new(f, s));
         match r.read(i) {
             Ok(b) => {
                 let b = Arc::new(b);
@@ -247,7 +254,7 @@ impl Media for MediaStore {
                 Some(b)
             }
             Err(e) => {
-                self.fail(&k.0, e);
+                self.fail(&f.path, e);
                 None
             }
         }

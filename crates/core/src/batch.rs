@@ -141,7 +141,7 @@ mod tests {
         let mut c = Comp::new(100, 100, 25., 1.);
         c.layers.push(Layer::new("Judul", LayerKind::Text, 1., [100.; 2]));
         c.layers.push(Layer::new("Latar", LayerKind::Solid, 1., [100.; 2]));
-        let f = |w, h| Footage { path: "x".into(), kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false };
+        let f = |w, h| Footage { path: "x".into(), kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 };
         let i = p.add("foto", ItemKind::Footage(f(100, 100)), None);
         c.layers.push(Layer::new("Foto", LayerKind::Item(i), 1., [100.; 2]));
         let id = p.add("Main", ItemKind::Comp(c), None);

@@ -184,6 +184,14 @@ pub struct App {
     pub time: f64,
     pub playing: bool,
     pub looping: bool,
+    /// Play Every Frame: tunggu tiap frame, jangan melompat.
+    pub every_frame: bool,
+    pub clock: Option<std::time::Instant>,
+    /// Panel Footage yang sedang terbuka.
+    pub foot: Option<crate::footage::Foot>,
+    pub foot_mark: Arc<std::sync::atomic::AtomicU64>,
+    /// Gambar berbeda yang tampil dalam satu detik terakhir saat memutar.
+    pub shown: std::collections::VecDeque<std::time::Instant>,
     pub sel: Vec<u64>,
     pub keys: Vec<KeySel>,
     pub prop: Option<(u64, u64)>,
@@ -243,7 +251,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let proj = Arc::new(Project::default());
         let mut a = App {
-            saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, sel: vec![], keys: vec![], prop: None, group: None,
+            saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, foot_mark: Arc::default(), shown: Default::default(), sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
@@ -361,6 +369,7 @@ impl App {
         self.set_time(t);
     }
     pub fn open_comp(&mut self, id: u64) {
+        if self.foot.is_some() { self.close_footage() }
         if !self.tabs.contains(&id) {
             self.tabs.push(id);
         }
@@ -575,7 +584,7 @@ impl App {
                             // Marker tanpa catatan dianggap hasil deteksi sebelumnya.
                             c.markers.retain(|m| !m.text.is_empty());
                             let d = c.dur;
-                            c.markers.extend(t.into_iter().filter(|t| *t < d).map(|t| Marker { t, text: String::new() }));
+                            c.markers.extend(t.into_iter().filter(|t| *t < d).map(|t| Marker::at(t, "")));
                             c.markers.sort_by(|a, b| a.t.total_cmp(&b.t));
                         });
                         self.say(format!("{n} beat ditandai, sekitar {bpm:.0} BPM. Pakai preset \"Beat\" atau Animation > Beat > Sequence Layers to Beat."));
@@ -639,6 +648,10 @@ impl App {
         }
     }
     pub fn open(&mut self, path: &std::path::Path) -> bool {
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bmotion") || e.eq_ignore_ascii_case("json")) {
+            self.import(vec![path.into()], false);
+            return true;
+        }
         match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| Project::from_json(&s)) {
             Ok(mut p) => {
                 let n = path.parent().map_or(0, |d| bm_media::relink(&mut p, d));
