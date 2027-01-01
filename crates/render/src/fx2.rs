@@ -707,6 +707,8 @@ pub fn tail(p: &Params) -> f64 {
     match p.group.kind.as_str() {
         "fx.a_delay" => { let f = (p.n("feedback") / 100.).clamp(0., 0.95); let n = if f < 0.01 { 1. } else { ((0.001f64).ln() / f.ln()).ceil() + 1. }; (p.n("time") / 1000. * n).min(12.) }
         "fx.a_reverb" => (p.n("decay") * 1.2 + 0.2).min(12.),
+        "fx.a_comp" | "fx.a_gate" | "fx.a_deess" => 0.5,
+        "fx.a_flange" => 0.5,
         _ => 0.06,
     }
 }
@@ -769,6 +771,92 @@ pub fn audio<'a>(v: &mut [[f32; 2]], rate: u32, at: impl Fn(usize) -> Params<'a>
                     // Ping-pong: gema pertama di kiri, berikutnya di kanan.
                     for c in 0..2 { s[c] = s[c] * (1. - mix * 0.5) + e[c] * mix }
                     w = (w + 1) % n;
+                }
+            }
+        }
+        "fx.a_bass" | "fx.a_pass" => {
+            let mut f: Vec<Biquad> = (0..2).map(|_| Biquad { b: [1., 0., 0.], a: [0.; 2], z: [[0.; 2]; 2] }).collect();
+            for (k, ch) in v.chunks_mut(B).enumerate() {
+                let p = at(k * B);
+                let (two, mix) = if kind == "fx.a_bass" { f[0].set(0, 200., p.n("bass"), 0.707, r); f[1].set(2, 3500., p.n("treble"), 0.707, r); (true, 1.) } else { let t = if p.i("type") == 0 { 4 } else { 3 }; f[0].set(t, p.n("freq"), 0., 0.707, r); f[1].set(t, p.n("freq"), 0., 0.707, r); (true, p.f("mix") / 100.) };
+                for s in ch { for c in 0..2 { let y = f[0].run(s[c], c); let y = if two { f[1].run(y, c) } else { y }; s[c] += (y - s[c]) * mix } }
+            }
+        }
+        "fx.a_flange" | "fx.a_mod" => {
+            let n = (r * 0.4) as usize;
+            let mut line = vec![[0f32; 2]; n];
+            let mut w = 0;
+            for (k, ch) in v.chunks_mut(B).enumerate() {
+                let p = at(k * B);
+                let t0 = p.layer.local(p.t);
+                let fl = kind == "fx.a_flange";
+                let (vc, rate) = (if fl { (p.n("voices") as usize).clamp(1, 6) } else { 1 }, p.n("rate"));
+                let (sep, dep, mix, amp, tri) = (if fl { p.n("sep") } else { 3. }, p.n("depth") / 100., if fl { p.f("mix") / 100. } else { 1. }, if fl { 0. } else { p.f("amp") / 100. }, !fl && p.i("type") == 1);
+                for (i, s) in ch.iter_mut().enumerate() {
+                    line[w] = *s;
+                    let t = t0 + i as f64 / r;
+                    let osc = |ph: f64| { let x = (t * rate + ph).rem_euclid(1.); if tri { 1. - 4. * (x - 0.5).abs() } else { (x * std::f64::consts::TAU).sin() } };
+                    for c in 0..2 {
+                        let mut y = 0.;
+                        for j in 0..vc {
+                            let d = (sep * (j + 1) as f64 * (1. + dep * osc(j as f64 / vc as f64 + c as f64 * 0.12)) / 1000. * r).clamp(1., n as f64 - 2.);
+                            let (q, f) = (d as usize, d.fract() as f32);
+                            let (a, b) = (line[(w + n - q) % n][c], line[(w + n - q - 1) % n][c]);
+                            y += a + (b - a) * f;
+                        }
+                        y /= vc as f32;
+                        s[c] = (s[c] + (y - s[c]) * mix) * (1. - amp * (0.5 - 0.5 * osc(0.) as f32));
+                    }
+                    w = (w + 1) % n;
+                }
+            }
+        }
+        "fx.a_mixer" | "fx.a_dist" | "fx.a_tone" => for (k, ch) in v.chunks_mut(64).enumerate() {
+            let p = at(k * 64);
+            match kind.as_str() {
+                "fx.a_mixer" => {
+                    let (l, g, a, b, sg) = (p.f("left") / 100., p.f("right") / 100., p.f("lpan") / 100., p.f("rpan") / 100., if p.b("invert") { -1. } else { 1. });
+                    for s in ch { let (x, y) = (s[0] * l, s[1] * g * sg); *s = [x * (1. - a) / 2. + y * (1. - b) / 2., x * (1. + a) / 2. + y * (1. + b) / 2.] }
+                }
+                "fx.a_dist" => {
+                    let (t, d, o, m) = (p.i("type"), 10f32.powf(p.f("drive") / 20.), 10f32.powf(p.f("out") / 20.), p.f("mix") / 100.);
+                    for s in ch { for c in s { let x = *c * d; let y = match t { 0 => x.tanh(), 1 => x.clamp(-1., 1.), _ => { let q = (x + 1.).rem_euclid(4.); if q < 2. { q - 1. } else { 3. - q } } }; *c += (y * o - *c) * m } }
+                }
+                _ => {
+                    let t0 = p.layer.local(p.t);
+                    let (w, f, g, ov) = (p.i("wave"), [p.n("f1"), p.n("f2"), p.n("f3")], p.f("level") / 100., p.b("over"));
+                    let n = f.iter().filter(|f| **f > 0.).count().max(1) as f32;
+                    for (i, s) in ch.iter_mut().enumerate() {
+                        let t = t0 + i as f64 / r;
+                        let y = f.iter().filter(|f| **f > 0. && **f < r / 2.).map(|f| { let x = (t * f).rem_euclid(1.); (match w { 0 => (x * std::f64::consts::TAU).sin(), 1 => if x < 0.5 { 1. } else { -1. }, 2 => 1. - 4. * (x - 0.5).abs(), _ => 2. * x - 1. }) as f32 }).sum::<f32>() / n * g;
+                        for c in s { *c = y + if ov { *c } else { 0. } }
+                    }
+                }
+            }
+        },
+        "fx.a_comp" | "fx.a_gate" | "fx.a_deess" => {
+            let mut env = 0f32;
+            let mut gain = 1f32;
+            let mut f = Biquad { b: [1., 0., 0.], a: [0.; 2], z: [[0.; 2]; 2] };
+            for (k, ch) in v.chunks_mut(B).enumerate() {
+                let p = at(k * B);
+                let co = |ms: f64| (-1. / (ms.max(0.05) / 1000. * r)).exp() as f32;
+                let th = 10f32.powf(p.f("thresh") / 20.);
+                let de = kind == "fx.a_deess";
+                if de { f.set(4, p.n("freq"), 0., 0.9, r) }
+                let (at_, re) = if de { (co(1.), co(60.)) } else { (co(p.n("attack")), co(p.n("release"))) };
+                for s in ch {
+                    let hi = if de { [f.run(s[0], 0), f.run(s[1], 1)] } else { *s };
+                    let x = hi[0].abs().max(hi[1].abs());
+                    env = if x > env { x } else { x + (env - x) * co(if de { 15. } else { 20. }) };
+                    let want = match kind.as_str() {
+                        "fx.a_comp" => if env > th { (env / th).powf(1. / p.f("ratio").max(1.) - 1.) } else { 1. },
+                        "fx.a_gate" => if env >= th { 1. } else { 10f32.powf(p.f("range") / 20.) },
+                        _ => if env > th { 1. - p.f("amount") / 100. * (1. - th / env) } else { 1. },
+                    };
+                    let down = want < gain;
+                    gain = want + (gain - want) * if (kind == "fx.a_gate") != down { at_ } else { re };
+                    if de { for c in 0..2 { s[c] += hi[c] * (gain - 1.) } } else { let g = gain * if kind == "fx.a_comp" { 10f32.powf(p.f("gain") / 20.) } else { 1. }; for c in 0..2 { s[c] *= g } }
                 }
             }
         }

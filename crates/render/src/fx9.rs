@@ -22,7 +22,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.clone" => clone(b, p),
         "fx.unmult" => unmult(b, p),
         "fx.muzzle" => muzzle(b, p, cx, lt),
-        _ => b,
+        _ => crate::fx10::apply(b, p, cx),
     }
 }
 /// Gambar disusun ulang dari huruf; huruf diurutkan sendiri menurut banyaknya tinta.

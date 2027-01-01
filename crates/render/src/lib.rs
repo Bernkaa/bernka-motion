@@ -6,6 +6,7 @@ pub mod buf;
 mod fx8;
 pub use fx8::ocio_proc;
 mod fx9;
+mod fx10;
 mod fill;
 pub mod view;
 pub mod lut;
