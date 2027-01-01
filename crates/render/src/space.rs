@@ -421,7 +421,7 @@ impl<'r> Renderer<'r> {
     /// Urutan gambar dari belakang ke depan.
     pub(crate) fn order<'c>(&self, c: &'c Comp, t: f64, s: f32, sc: &Scene, depth: u32) -> Vec<Run<'c>> {
         let solo = c.layers.iter().any(|l| l.solo);
-        let v: Vec<&Layer> = c.layers.iter().rev().filter(|l| l.is_visual() && l.active(t) && if solo { l.solo } else { l.visible }).collect();
+        let v: Vec<&Layer> = c.layers.iter().rev().filter(|l| l.is_visual() && l.active(t) && !(l.guide && (depth > 0 || !self.guides)) && if solo { l.solo } else { l.visible }).collect();
         v.chunk_by(|a, b| [a, b].iter().all(|l| l.three_d && !l.adjustment)).map(|r| {
             if !r[0].three_d || r[0].adjustment {
                 return Run { layers: r.to_vec(), deep: false };

@@ -383,7 +383,8 @@ impl App {
                 let n = self.shown.len() as f64;
                 ui.label(egui::RichText::new(format!("{n:.0} / {fps} fps")).font(mono(11.)).color(if n > fps * 0.9 { MINT } else { EMBER })).on_hover_text("Gambar yang tampil per detik. Bila di bawah target, sebagian frame dilewati supaya waktunya tetap tepat. Turunkan Resolution di bawah pratinjau supaya lebih mulus");
             } else { self.shown.clear(); }
-            ui.label(egui::RichText::new(format!("{ms} ms/frame   {}x{}   {fps} fps", c.w, c.h)).font(mono(11.)).color(MUTED));
+            // Di jendela sempit keterangan ini mengalah supaya tidak menimpa tombol.
+            if ui.available_width() > 250. { ui.label(egui::RichText::new(format!("{ms} ms/frame   {}x{}   {fps} fps", c.w, c.h)).font(mono(11.)).color(MUTED)); }
         });
     }
 

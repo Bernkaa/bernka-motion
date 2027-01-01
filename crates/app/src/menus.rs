@@ -752,7 +752,8 @@ impl App {
                     ui.add_space(8.);
                     ok |= ui.add_enabled(hit.is_some(), primary("OK")).clicked();
                 });
-                if ok { if let Some(t) = hit { self.seek(t) } else { ok = false } }
+                // Dihitung ulang: Enter bisa tiba di frame yang sama dengan angka terakhir.
+                if ok { if let Some(t) = parse_time(s, self.time, &c) { self.seek(t) } else { ok = false } }
                 keep
             }
             Tool::Flow => {
@@ -789,7 +790,8 @@ impl App {
             i.pixels.get(y * i.size[0] + x).copied()
         });
         let mut open = true;
-        egui::Window::new("Info").open(&mut open).resizable(false).collapsible(false).default_pos(self.view.area.right_top() + vec2(-190., 30.)).default_width(160.).show(ctx, |ui| {
+        egui::Window::new("Info").open(&mut open).resizable(false).collapsible(false).default_pos(self.view.area.right_top() + vec2(-250., 30.)).default_width(220.).show(ctx, |ui| {
+            ui.set_min_width(210.);
             ui.horizontal(|ui| {
                 let (b, _) = ui.allocate_exact_size(vec2(34., 34.), Sense::hover());
                 ui.painter().rect(b, 3., px.unwrap_or(BG), Stroke::new(1f32, LINE));
