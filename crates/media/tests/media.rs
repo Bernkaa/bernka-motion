@@ -111,7 +111,7 @@ fn beberapa_keluaran_sekali_render() {
     assert_eq!(std::fs::read(d.join("a_00012.png")).unwrap(), std::fs::read(d.join("z_00012.png")).unwrap());
     if ffmpeg::available() { assert!((probe(&d.join("d.mp4")).unwrap().dur - 1.).abs() < 0.05) }
     // Satu tujuan yang gagal tidak menahan yang lain.
-    let bad = vec![set(Format::PngSeq, d.join("f.png")), set(Format::Gif, "/proc/tidak/ada.gif".into())];
+    let bad = vec![set(Format::PngSeq, d.join("f.png")), set(Format::Gif, d.join("c.wav").join("ada.gif"))];
     assert!(render_all(&p, &MediaStore::default(), id, &bad, &Progress::default()).is_err());
     assert!(d.join("f_00024.png").is_file());
     std::fs::remove_dir_all(d).unwrap();
@@ -139,5 +139,7 @@ fn proxy_dipakai_di_pratinjau_bukan_di_hasil() {
     // Proxy yang hilang kembali ke aslinya.
     f.proxy = Some((d.join("hilang.mp4").to_string_lossy().into(), true));
     assert_eq!(m.frame(&f, 0.52).unwrap().w, 320);
-    std::fs::remove_dir_all(d).unwrap();
+    // Windows mengunci berkas selama pembacanya masih hidup.
+    drop(m);
+    let _ = std::fs::remove_dir_all(d);
 }

@@ -191,7 +191,10 @@ impl App {
         let src = std::path::PathBuf::from(&f.path);
         let out = src.with_file_name(format!("{}_proxy.mp4", src.file_stem().unwrap_or_default().to_string_lossy()));
         // Folder sumber bisa saja tidak boleh ditulisi.
+        let free = |o: std::path::PathBuf| { let s = o.file_stem().unwrap_or_default().to_string_lossy().into_owned(); let mut q = o.clone(); let mut n = 2; while q.exists() { q = o.with_file_name(format!("{s}_{n}.mp4")); n += 1 } q };
         let out = if std::fs::OpenOptions::new().create(true).append(true).open(out.with_extension("coba")).is_ok() { let _ = std::fs::remove_file(out.with_extension("coba")); out } else { config_dir().join("proxy").join(out.file_name().unwrap_or_default()) };
+        // Proxy lama bisa sedang dibaca; Windows tidak mengizinkannya ditimpa.
+        let out = free(out);
         if let Some(d) = out.parent() { let _ = std::fs::create_dir_all(d); }
         let (w, fps, dur) = (f.w, f.fps / f.rate, f.dur * f.rate / f.loops.max(1) as f64);
         self.work("Creating Proxy", move |_, _, tick| {
