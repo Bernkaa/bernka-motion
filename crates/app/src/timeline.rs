@@ -652,7 +652,11 @@ impl App {
     }
     pub fn add_menu(&mut self, ui: &mut Ui, layer: u64, g: &Group) {
         if g.kind == "animator" {
-            ui.menu_button("Property", |ui| for (k, v) in ANIM_MORE {
+            ui.label(egui::RichText::new("Selector").small().color(MUTED));
+            self.add_kinds(ui, layer, g);
+            ui.separator();
+            ui.label(egui::RichText::new("Property").small().color(MUTED));
+            egui::ScrollArea::vertical().max_height(170.).show(ui, |ui| for (k, v) in ANIM_MORE {
                 let (Some(s), Some(p)) = (prop_spec("animator", k), g.prop(k)) else { continue };
                 if p.animated() || changed(g, p, [1.; 2]) { continue }
                 if ui.button(s.label).clicked() {
@@ -661,7 +665,6 @@ impl App {
                     ui.close_menu();
                 }
             });
-            ui.menu_button("Selector", |ui| self.add_kinds(ui, layer, g));
             return;
         }
         self.add_kinds(ui, layer, g)

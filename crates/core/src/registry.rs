@@ -257,7 +257,7 @@ pub static GROUPS: &[GSpec] = &[
         p3("target", "Point of Interest", 0., 0., 0.),
         n("cone", "Cone Angle", 90., 0., 180.),
         pc("feather", "Cone Feather", 50., 0., 100.),
-        n("radius", "Falloff Distance (0 = off)", 0., 0., 100000.),
+        n("radius", "Fade-Out Distance (0 = off)", 0., 0., 100000.),
         ck("shadows", "Casts Shadows", false),
         pc("darkness", "Shadow Darkness", 100., 0., 100.),
         n("diffusion", "Shadow Diffusion", 0., 0., 2000.),

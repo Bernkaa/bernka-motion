@@ -36,6 +36,9 @@ Fokus: kekurangan berprioritas tinggi dari audit per item terhadap After Effects
 - **Camera Settings** dengan preset lensa 15-200 mm, sudut pandang, dan F-Stop; **Iris Shape** dan Highlight; **Light Settings** dan Falloff
 - Ekspresi: thisProject, colorDepth, layerByComment, nextKey/previousKey, cameraOption, lightOption, materialOption, eval, dan gaya untuk sebagian huruf
 
+**Diperbaiki**
+- Pintasan yang memakai Ctrl dengan Shift atau Alt ditambah C, X, atau V (misalnya Ctrl+Shift+C untuk Pre-compose) sebelumnya hanya menyalin dan tidak menjalankan perintahnya
+
 Proyek lama terbuka dan tampil sama seperti sebelumnya.
 
 ## 1.5.0 (1 Januari 2027)

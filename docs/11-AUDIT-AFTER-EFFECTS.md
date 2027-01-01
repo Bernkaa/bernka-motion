@@ -1,6 +1,6 @@
 # Audit terhadap After Effects
 
-Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 275 ada, 275 sebagian, 211 belum; 19 lagi tidak berlaku.
+Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 379 ada, 254 sebagian, 128 belum; 19 lagi tidak berlaku.
 
 "Ada" berarti berfungsi untuk tujuan yang sama, bukan hasil yang identik. Kendali efek After Effects dibandingkan dari pengetahuan tentang efeknya, bukan dari aplikasinya yang dibuka berdampingan.
 
@@ -47,7 +47,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Create Proxy > Still | Belum | Rendah | Hanya proxy video |
 | Create Proxy > Movie | Ada | - |  |
 | Set Proxy > File, None | Ada | - |  |
-| Interpret Footage > Main | Sebagian | Tinggi | Hanya Frame Rate dan Loop. Alpha, Fields/Pulldown, Pixel Aspect Ratio, dan Color Management belum ada |
+| Interpret Footage > Main | Sebagian | Rendah | Alpha, Fields, Pixel Aspect Ratio, frame rate, dan Loop ada. Color Management per footage dan Pulldown belum |
 | Interpret Footage > Proxy, Remember Interpretation, Apply Interpretation | Belum | Rendah | Belum ada |
 | Replace Footage > File | Sebagian | Rendah | Ada. With Placeholder, With Solid, dan With Layered Comp belum ada |
 | Reload Footage | Ada | - |  |
@@ -68,7 +68,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Copy Expression Only | Ada | - |  |
 | Paste Reversed Keyframes, Paste at Current Time | Ada | - |  |
 | Paste Mocha mask | Tidak berlaku | - | Terikat plugin Mocha |
-| Copy Frame to Clipboard | Belum | Sedang | Baru di AE 26.3 |
+| Copy Frame to Clipboard | Ada | - |  |
 | Paste SVG/Illustrator sebagai shape layer | Belum | Sedang | Baru di AE 26.3 |
 | Copy/Paste Text Formatting saja | Belum | Rendah | Baru di AE 26.3 |
 | Duplicate, Split Layer | Ada | - |  |
@@ -77,9 +77,9 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Label > warna label | Sebagian | Sedang | 10 warna. AE punya 16 dan namanya bisa diubah |
 | Label > Select Label Group | Ada | - |  |
 | Purge | Sebagian | Rendah | All Memory & Disk, All Memory, dan Undo ada. Snapshot dan cache 3D tidak dipisah |
-| Edit Original, Edit in Adobe Audition | Belum | Rendah | Membuka file di aplikasi asalnya belum ada |
-| Templates > Render Settings, Output Module | Belum | Tinggi | Templat pengaturan render belum ada |
-| Preferences | Sebagian | Tinggi | 15 kategori di AE, 9 pengaturan di sini. Rinciannya di bagian Preferences |
+| Edit Original, Edit in Adobe Audition | Ada | - |  |
+| Templates > Render Settings, Output Module | Ada | - |  |
+| Preferences | Sebagian | Sedang | Sembilan halaman. Pengaturan tampilan gelap/terang, jumlah versi Auto-Save, dan beberapa kategori kecil belum |
 | Sync Settings | Tidak berlaku | - | Terikat akun Adobe |
 | Keyboard Shortcuts (bisa diubah) | Ada | - |  |
 | Keyboard Shortcuts: susunan tersimpan | Sebagian | Rendah | Bisa diubah dan dikembalikan. Menyimpan beberapa susunan dan tampilan papan tombol belum ada |
@@ -91,7 +91,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Composition Settings (dialog) | Ada | - | Isinya dirinci di bagian Composition Settings |
 | Set Poster Time | Belum | Rendah | Gambar mini selalu dari frame bawaan |
 | Trim Comp to Work Area, Crop Comp to Region of Interest | Ada | - |  |
-| Crop Comp to Selected Layers | Belum | Sedang | Baru di AE 26.0 |
+| Crop Comp to Selected Layers | Ada | - |  |
 | Add to Render Queue | Ada | - |  |
 | Add Output Module (lewat menu) | Belum | Rendah | Ada sebagai tombol di Render Queue |
 | Preview > Play Current Preview, Audio | Sebagian | Rendah | Ada. Cache Work Area in Background hanya lewat Cache Frames When Idle |
@@ -100,14 +100,14 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Save Current Preview | Belum | Rendah | Menyimpan cache pratinjau sebagai video |
 | Responsive Design - Time (Intro, Outro, Protected Region) | Belum | Sedang | Belum ada |
 | Composition Flowchart | Ada | - |  |
-| Composition Mini-Flowchart | Belum | Sedang | Tombol Tab untuk pindah antar komposisi bersarang |
+| Composition Mini-Flowchart | Ada | - |  |
 | VR > Create VR Environment, Extract Cubemap | Belum | Rendah | Efek VR ada, pembuat lingkungannya belum |
 
 ## Menu Layer
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | New > Text, Solid, Light, Camera, Null Object, Shape Layer, Adjustment Layer | Ada | - |  |
-| New > Light, Camera: dialog pengaturan | Sebagian | Tinggi | Langsung dibuat dengan nilai bawaan. Preset lensa 15-200 mm, Film Size, Angle of View, dan F-Stop belum ada |
+| New > Light, Camera: dialog pengaturan | Ada | - |  |
 | New > Environment Light | Belum | Sedang | Cahaya dari gambar HDR belum ada sebagai layer |
 | New > Content-Aware Fill Layer | Belum | Rendah | Ada sebagai efek, bukan sebagai layer hasil |
 | New > Adobe Photoshop File, Cinema 4D File | Tidak berlaku | - | Terikat produk lain |
@@ -115,12 +115,12 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Layer Settings | Ada | - |  |
 | Open Layer, Open Layer Source | Sebagian | Rendah | Open Layer ada. Open Layer Source (Footage) hanya lewat panel Project |
 | Mask > New Mask, Reset Mask, Remove Mask, Remove All Masks, Inverted | Ada | - |  |
-| Mask > Mode | Sebagian | Sedang | Lewat panel. Mode Lighten dan Darken belum ada |
+| Mask > Mode | Ada | - |  |
 | Mask > Mask Shape, Mask Feather, Mask Opacity, Mask Expansion (dialog angka) | Belum | Rendah | Diatur di panel, tanpa dialog |
 | Mask > Motion Blur per mask | Belum | Rendah | Belum ada |
 | Mask > Feather Falloff (Smooth, Linear) | Belum | Rendah | Belum ada |
-| Mask > Locked, Lock Other Masks, Unlock All Masks, Hide Locked Masks | Belum | Sedang | Belum ada |
-| Mask and Shape Path > RotoBezier, Set First Vertex, Free Transform Points, Convert To Bezier Path | Belum | Tinggi | Belum ada |
+| Mask > Locked, Lock Other Masks, Unlock All Masks, Hide Locked Masks | Ada | - |  |
+| Mask and Shape Path > RotoBezier, Set First Vertex, Free Transform Points, Convert To Bezier Path | Ada | - |  |
 | Mask and Shape Path > Closed | Sebagian | Rendah | Hanya saat menggambar |
 | Quality > Best, Draft, Wireframe, Bilinear, Bicubic | Ada | - |  |
 | Switches (Lock, Shy, Video, Audio, Solo, Effect, Motion Blur, Adjustment, Hide Other Video, Show All Video) | Ada | - |  |
@@ -146,7 +146,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Camera > Create Orbit Null, Set Focus Distance to Layer | Sebagian | Sedang | Ada. Create Stereo 3D Rig, Link Focus Distance to Layer/Point of Interest, Create Camera from 3D View belum ada |
 | Light > Link Light to Camera, 3D Helper commands | Belum | Rendah | Belum ada |
 | Auto-trace | Ada | - |  |
-| Pre-compose | Sebagian | Tinggi | Hanya nama. Pilihan "Leave all attributes", "Adjust duration", dan "Open New Composition" belum ada |
+| Pre-compose | Ada | - |  |
 | Scene Edit Detection | Belum | Sedang | Memotong video di pergantian adegan |
 
 ## Menu Effect
@@ -166,8 +166,8 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Add Keyframe untuk properti apa pun yang dipilih | Sebagian | Rendah | Lewat tombol di timeline |
 | Toggle Hold Keyframe, Keyframe Interpolation, Keyframe Velocity | Ada | - |  |
 | Remove All Text Animators | Ada | - |  |
-| Animate Text | Sebagian | Tinggi | 9 dari sekitar 24 properti. Rinciannya di bagian Teks |
-| Add Text Selector (Range, Wiggly, Expression) | Belum | Tinggi | Satu animator hanya punya satu selector |
+| Animate Text | Sebagian | Rendah | 19 properti. Line Anchor dan Stroke Hue/Saturation/Brightness belum |
+| Add Text Selector (Range, Wiggly, Expression) | Ada | - |  |
 | Add Expression | Ada | - |  |
 | Separate Dimensions | Ada | - |  |
 | Track Camera, Track Motion, Stabilize, Track Mask | Ada | - |  |
@@ -230,11 +230,11 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Lock Aspect Ratio | Belum | Rendah | Ubah lebar tidak mengikuti tinggi |
 | Pixel Aspect Ratio | Belum | Sedang | Selalu piksel persegi |
 | Resolution milik komposisi | Belum | Rendah | Diatur di viewer |
-| Start Timecode / Start Frame, Drop Frame | Belum | Sedang | Waktu selalu mulai dari 0 |
-| Anchor (posisi isi saat ukuran diubah) | Belum | Sedang | Isi tidak bisa ditahan di tengah atau sudut |
+| Start Timecode / Start Frame, Drop Frame | Ada | - |  |
+| Anchor (posisi isi saat ukuran diubah) | Ada | - |  |
 | Shutter Angle, Samples Per Frame | Ada | - |  |
-| Shutter Phase, Adaptive Sample Limit | Belum | Sedang | Belum ada |
-| Preserve frame rate / resolution when nested | Belum | Sedang | Belum ada |
+| Shutter Phase, Adaptive Sample Limit | Sebagian | Rendah | Shutter Phase ada. Adaptive Sample Limit belum |
+| Preserve frame rate / resolution when nested | Ada | - |  |
 | 3D Renderer (Classic 3D, Advanced 3D, Cinema 4D) | Belum | Rendah | Satu perender untuk semua |
 | Preset komposisi | Sebagian | Rendah | Ada beberapa, tetapi tidak bisa menyimpan preset sendiri |
 
@@ -242,19 +242,19 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | Kolom Layer Name, Switches, Mode, Track Matte, Parent & Link | Ada | - |  |
-| Kolom Source Name, Comment, Keys, In, Out, Duration, Stretch | Belum | Tinggi | Tidak bisa menampilkan atau menyembunyikan kolom |
+| Kolom Source Name, Comment, Keys, In, Out, Duration, Stretch | Ada | - |  |
 | Kolom Render Time | Belum | Sedang | Lama render tiap layer dan efek tidak terlihat |
-| Kolom Label (klik untuk memilih warna) | Belum | Rendah | Warna label ada, pilihannya lewat klik kanan |
-| Parent Pick Whip | Belum | Tinggi | Hanya daftar pilihan, tanpa tarikan |
-| Property Pick Whip (Parent & Link untuk properti) | Belum | Tinggi | Tidak bisa menarik tautan dari properti ke properti |
+| Kolom Label (klik untuk memilih warna) | Ada | - |  |
+| Parent Pick Whip | Ada | - |  |
+| Property Pick Whip (Parent & Link untuk properti) | Ada | - |  |
 | Search, Hide Shy Layers, Motion Blur, Graph Editor, Snapping | Ada | - |  |
 | Enable Frame Blending, Draft 3D sebagai tombol utama | Belum | Rendah | Frame blending diatur per layer |
 | Cache hijau di penggaris, Work Area, marker | Ada | - |  |
 | Waktu sekarang bisa diketik | Sebagian | Rendah | Lewat Go to Time |
 | Menyaring properti dengan satu huruf (P, S, R, T, U, E, M ...) | Ada | - |  |
-| Shift + huruf untuk menambah properti yang tampil | Belum | Tinggi | Huruf kedua menggantikan yang pertama |
+| Shift + huruf untuk menambah properti yang tampil | Ada | - |  |
 | Mengubah nilai banyak layer sekaligus, sebanding (Proportional Scrubbing) | Ada | - | Tahan Ctrl |
-| Nilai geser halus dan cepat | Sebagian | Sedang | Terbalik dari AE: Shift di sini memperhalus, di AE mempercepat 10 kali |
+| Nilai geser halus dan cepat | Ada | - |  |
 | Lipat/buka semua anak dengan Ctrl+klik segitiga | Belum | Rendah | Belum ada |
 | Collapse/Expand Work Area, Comp Marker Bin | Belum | Rendah | Marker dibuat dari menu atau tombol |
 | Klik dua kali layer membuka panel Layer/Footage | Belum | Rendah | Klik dua kali mengganti nama atau membuka komposisi |
@@ -265,7 +265,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Value Graph, Speed Graph, menarik gagang, banyak properti | Ada | - |  |
 | Choose Graph Type: Auto-Select, Show Reference Graph | Sebagian | Rendah | Hanya Value dan Speed |
 | Show Audio Waveforms, In/Out Points, Markers, Tool Tips, Expression Editor di grafik | Belum | Rendah | Belum ada |
-| Transform Box untuk beberapa keyframe | Belum | Tinggi | Skala waktu atau nilai banyak keyframe sekaligus |
+| Transform Box untuk beberapa keyframe | Ada | - |  |
 | Auto-zoom, Fit Selection, Fit All | Belum | Sedang | Belum ada tombolnya |
 | Edit Selected Keyframes, Convert to Hold/Linear/Auto Bezier di bilah grafik | Belum | Rendah | Lewat klik kanan dan F9 |
 
@@ -276,17 +276,17 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Orbit, Pan, Dolly | Ada | - |  |
 | Orbit Around Cursor/Scene/Camera POI, Pan Under Cursor/Camera POI, Dolly Towards/to Cursor/POI | Sebagian | Sedang | Satu ragam tiap alat; AE punya tiga |
 | Shape: Rectangle, Ellipse, Star | Sebagian | Sedang | Rounded Rectangle dan Polygon lewat mengubah properti, bukan alat sendiri |
-| Pen: Add Vertex, Delete Vertex, Convert Vertex | Belum | Tinggi | Titik pada path atau mask yang sudah jadi tidak bisa ditambah, dihapus, atau diubah dari sudut ke lengkung |
-| Memilih beberapa titik path sekaligus | Belum | Tinggi | Hanya satu titik yang bisa digeser pada satu waktu |
+| Pen: Add Vertex, Delete Vertex, Convert Vertex | Ada | - |  |
+| Memilih beberapa titik path sekaligus | Ada | - |  |
 | Mask Feather Tool | Ada | - |  |
 | Type: Horizontal, Vertical | Sebagian | Rendah | Teks tegak lewat properti Orientation |
-| Mengetik langsung di viewer | Belum | Tinggi | Teks diketik di panel, bukan di gambar |
+| Mengetik langsung di viewer | Ada | - |  |
 | Brush, Clone Stamp, Eraser | Ada | - |  |
 | Refine Edge Tool | Belum | Tinggi | Ada pengaturan tepi, tanpa menyapukan daerah rambut |
 | Puppet: Position, Starch, Overlap | Sebagian | Rendah | Ada lewat satu alat |
 | Puppet: Bend Pin dan Advanced Pin (skala dan putaran per pin) | Belum | Tinggi | Belum ada |
 | Puppet: Mesh Density, Expansion, Show Mesh per layer | Belum | Sedang | Kerapatan jala otomatis |
-| Fill dan Stroke di bilah alat | Belum | Tinggi | Warna shape berikutnya tidak bisa dipilih lebih dulu |
+| Fill dan Stroke di bilah alat | Ada | - |  |
 | Zoom Tool (Z) | Belum | Rendah | Zoom hanya dengan roda tetikus dan tombol . dan , |
 | Snapping antar layer di viewer, dengan perpanjangan garis tepi | Belum | Sedang | Snap hanya ke guide dan grid |
 
@@ -306,8 +306,8 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | Daftar item, folder, cari, seret | Sebagian | Rendah | Tanpa gambar mini di kepala panel dan tanpa keterangan jumlah pemakaian |
-| Kolom Type, Size, Frame Rate, In, Out, Comment, File Path, Date | Belum | Tinggi | Hanya nama; urutan tidak bisa diganti |
-| Warna label item | Belum | Sedang | Hanya layer yang punya label |
+| Kolom Type, Size, Frame Rate, In, Out, Comment, File Path, Date | Sebagian | Sedang | Ukuran, fps, durasi, komentar, dan label tampil saat panel dilebarkan. Urutan kolom belum bisa dipilih |
+| Warna label item | Ada | - |  |
 | Filter Search | Sebagian | Rendah | Hanya nama; Used, Unused, Missing Footage belum ada |
 | Project Flowchart | Belum | Rendah | Hanya flowchart komposisi |
 | Bits per channel (8, 16, 32) | Tidak berlaku | - | Selalu float 32-bit, lebih teliti tetapi tanpa pilihan |
@@ -318,16 +318,16 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 |---|---|---|---|
 | Anchor Point, Position, Scale, Rotation, Opacity | Ada | - |  |
 | 3D: Orientation, X/Y/Z Rotation | Ada | - |  |
-| Material Options | Sebagian | Sedang | Casts Shadows hanya ya/tidak (tanpa Only); Specular Shininess ada; Metal, Appears in Reflections, dan Reflection Intensity/Sharpness/Rolloff belum ada |
+| Material Options | Sebagian | Rendah | Termasuk Casts Shadows Only. Metal memakai Metallic pada Geometry Options |
 | Geometry Options (ekstrusi) | Sebagian | Sedang | Bevel None, Angular, Round. Concave, Convex, Hole Bevel Depth, dan bahan per sisi belum ada |
 | Camera Options: Zoom, Depth of Field, Focus Distance, Aperture, Blur Level | Ada | - |  |
-| Camera: Iris Shape, Rotation, Roundness, Aspect Ratio, Diffraction Fringe, Highlight Gain/Threshold/Saturation | Belum | Tinggi | Bentuk bokeh kamera tidak bisa diatur |
+| Camera: Iris Shape, Rotation, Roundness, Aspect Ratio, Diffraction Fringe, Highlight Gain/Threshold/Saturation | Ada | - |  |
 | Light Options: Ambient, Point, Spot, Parallel, Cone, Shadow | Ada | - |  |
-| Light: Falloff None/Smooth/Inverse Square dengan Radius dan Distance, Environment | Belum | Sedang | Hanya satu jarak pudar |
+| Light: Falloff None/Smooth/Inverse Square dengan Radius dan Distance, Environment | Ada | - |  |
 | Audio Levels | Sebagian | Rendah | Satu nilai dan Pan, bukan kiri dan kanan terpisah |
 | Time Remap | Ada | - |  |
-| Label 16 warna | Sebagian | Sedang | 10 warna |
-| Layer Comment | Belum | Sedang | Belum ada |
+| Label 16 warna | Ada | - |  |
+| Layer Comment | Ada | - |  |
 | Essential Properties (Master Properties) | Belum | Tinggi | Nilai komposisi bersarang tidak bisa diganti per pemakaian |
 | Motion Blur, Collapse Transformations, Frame Blending, Adjustment, Guide, Shy | Ada | - |  |
 
@@ -336,32 +336,32 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 |---|---|---|---|
 | Mask Path, Feather, Opacity, Expansion, Inverted, feather per titik | Ada | - |  |
 | Mode mask | Sebagian | Sedang | Add, Subtract, Intersect, Difference, None |
-| Mode Lighten dan Darken | Belum | Sedang | Belum ada |
-| Mask Feather X dan Y terpisah | Sebagian | Sedang | Satu nilai |
-| Free Transform mask dengan klik dua kali | Belum | Tinggi | Titik hanya bisa digeser satu per satu; kotak skala dan putar belum ada |
+| Mode Lighten dan Darken | Ada | - |  |
+| Mask Feather X dan Y terpisah | Ada | - |  |
+| Free Transform mask dengan klik dua kali | Ada | - |  |
 | Track Mask | Ada | - |  |
 | Mask Tracker baru (AE 26.3, tombol di timeline) | Sebagian | Rendah | Pelacakannya ada, tombolnya belum |
-| Warna mask, kunci mask | Belum | Rendah | Belum ada |
+| Warna mask, kunci mask | Ada | - |  |
 
 ## Shape Layer
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | Rectangle, Ellipse, Polystar, Path | Ada | - |  |
 | Fill, Stroke, Gradient Fill, Gradient Stroke | Ada | - |  |
-| Composite (Below/Above Previous in Same Group) dan Blend Mode pada Fill/Stroke | Belum | Sedang | Urutan saja yang menentukan |
-| Blend Mode pada Group | Belum | Sedang | Belum ada |
-| Stroke Dashes | Sebagian | Rendah | Satu Dash dan satu Gap; AE sampai tiga pasang |
-| Stroke Taper (Start/End Length, Width, Ease) | Belum | Tinggi | Belum ada |
-| Stroke Wave (Amount, Units, Phase) | Belum | Sedang | Belum ada |
+| Composite (Below/Above Previous in Same Group) dan Blend Mode pada Fill/Stroke | Ada | - |  |
+| Blend Mode pada Group | Ada | - |  |
+| Stroke Dashes | Ada | - |  |
+| Stroke Taper (Start/End Length, Width, Ease) | Ada | - |  |
+| Stroke Wave (Amount, Units, Phase) | Ada | - |  |
 | Gradient Highlight Length dan Angle | Belum | Rendah | Belum ada |
 | Trim Paths, Merge Paths, Offset Paths, Round Corners, Zig Zag, Pucker & Bloat | Ada | - |  |
-| Offset Paths: Copies dan Copy Offset | Belum | Sedang | Belum ada |
-| Twist | Belum | Sedang | Belum ada |
-| Wiggle Transform | Belum | Sedang | Belum ada |
-| Wiggle Paths | Sebagian | Sedang | Points Corner/Smooth, Correlation, Temporal/Spatial Phase belum ada |
+| Offset Paths: Copies dan Copy Offset | Ada | - |  |
+| Twist | Ada | - |  |
+| Wiggle Transform | Ada | - |  |
+| Wiggle Paths | Ada | - |  |
 | Repeater | Ada | - |  |
-| Repeater: Composite Above/Below | Belum | Rendah | Belum ada |
-| Group Transform | Sebagian | Sedang | Skew dan Skew Axis belum ada |
+| Repeater: Composite Above/Below | Ada | - |  |
+| Group Transform | Ada | - |  |
 | Group Shapes, Ungroup Shapes | Belum | Sedang | Grup dibuat dari menu Add |
 | Arah path (reverse path direction) | Belum | Sedang | Belum ada |
 | Create Nulls From Paths | Belum | Tinggi | Skrip bawaan AE yang sangat sering dipakai |
@@ -372,26 +372,26 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Character: Font, Size, Fill, Stroke, Leading, Tracking, Baseline, Scale, Faux, All/Small Caps, Super/Subscript | Ada | - |  |
 | Gaya berbeda per huruf | Ada | - |  |
 | Kerning | Sebagian | Sedang | Metrics saja. Optical dan kerning per pasangan belum ada |
-| Stroke Over Fill / Fill Over Stroke | Belum | Sedang | Belum bisa dipilih |
+| Stroke Over Fill / Fill Over Stroke | Ada | - |  |
 | Ligatures, Stylistic Sets, Alternates, Hindi Digits (OpenType) | Belum | Rendah | Belum ada |
 | Variable Font Axes | Sebagian | Rendah | Weight, Width, Slant, Optical Size |
 | Daftar font | Sebagian | Sedang | Favorit, font terakhir, dan filter variable font belum ada |
 | Paragraph: rata kiri sampai Justify All, indent, jarak paragraf | Ada | - |  |
 | Arah teks kanan ke kiri, Composer (Single-line, Every-line) | Belum | Rendah | Teks Arab belum dijamin benar |
-| Paragraph text (kotak teks) | Sebagian | Tinggi | Wrap dengan angka, tanpa kotak yang bisa ditarik; tidak ada batas tinggi |
-| Path Options | Sebagian | Tinggi | Path dan Offset ada. Reverse Path, Perpendicular To Path, Force Alignment, First/Last Margin belum ada |
-| More Options: Anchor Point Grouping, Grouping Alignment, Fill & Stroke, Inter-Character Blending | Belum | Tinggi | Titik putar huruf tidak bisa diatur |
+| Paragraph text (kotak teks) | Ada | - |  |
+| Path Options | Ada | - |  |
+| More Options: Anchor Point Grouping, Grouping Alignment, Fill & Stroke, Inter-Character Blending | Ada | - |  |
 | Animator: Position, Scale, Rotation, Opacity, Tracking, Blur, Fill Color | Ada | - |  |
-| Animator: Anchor Point, Skew, Skew Axis | Belum | Tinggi | Belum ada |
-| Animator: Stroke Color, Stroke Width | Belum | Sedang | Belum ada |
-| Animator: Fill Hue, Saturation, Brightness, Opacity; Stroke Hue, Saturation, Brightness, Opacity | Belum | Rendah | Belum ada |
-| Animator: Line Anchor, Line Spacing, Character Offset, Character Value, Character Range | Belum | Sedang | Scramble di properti teks menutup sebagian |
-| Animator: Z Position, per-character 3D | Sebagian | Sedang | Hanya putaran X dan Y; posisi Z belum ada |
+| Animator: Anchor Point, Skew, Skew Axis | Ada | - |  |
+| Animator: Stroke Color, Stroke Width | Ada | - |  |
+| Animator: Fill Hue, Saturation, Brightness, Opacity; Stroke Hue, Saturation, Brightness, Opacity | Ada | - |  |
+| Animator: Line Anchor, Line Spacing, Character Offset, Character Value, Character Range | Sebagian | Rendah | Line Anchor belum |
+| Animator: Z Position, per-character 3D | Ada | - |  |
 | Animator: Font Weight (variable font) | Ada | - |  |
 | Range Selector: Based On, Shape, Start, End, Offset, Amount, Randomize Order | Ada | - |  |
-| Range Selector: Units Index, Mode, Smoothness, Ease High, Ease Low | Belum | Tinggi | Belum ada |
-| Wiggly Selector | Sebagian | Sedang | Hanya Wiggles/Second. Correlation, Mode, Max/Min Amount, Lock Dimensions belum ada |
-| Expression Selector (textIndex, textTotal, selectorValue) | Sebagian | Sedang | Bisa lewat ekspresi pada Amount, tetapi tidak bisa ditambahkan sebagai selector |
+| Range Selector: Units Index, Mode, Smoothness, Ease High, Ease Low | Ada | - |  |
+| Wiggly Selector | Sebagian | Rendah | Lock Dimensions belum: kedua sumbu selalu bergerak bersama |
+| Expression Selector (textIndex, textTotal, selectorValue) | Ada | - |  |
 
 ## Keyframe dan animasi
 | Item | Status | Prioritas | Catatan |
@@ -400,7 +400,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Continuous Bezier | Ada | - | Gagang menyatu, Alt memisahkannya |
 | Motion Sketch, Smoother, Wiggler, Mask Interpolation | Ada | - |  |
 | Keyframe berlabel warna | Belum | Rendah | Belum ada |
-| Alt+tarik keyframe ujung untuk merenggangkan semua | Belum | Tinggi | Belum ada |
+| Alt+tarik keyframe ujung untuk merenggangkan semua | Ada | - |  |
 | Preference: default spatial interpolation Linear | Belum | Sedang | Belum ada |
 
 ## Render Queue
@@ -408,16 +408,16 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 |---|---|---|---|
 | Banyak antrean, beberapa Output Module | Ada | - |  |
 | Format: H.264, H.265, ProRes 4444, VP9, GIF, PNG, EXR, WAV | Ada | - |  |
-| Format: AVI, QuickTime Animation, DNxHR, ProRes 422/LT/Proxy, TIFF, TGA, PSD, JPEG, DPX/Cineon, AIFF, MP3 | Belum | Tinggi | Belum ada |
-| Render Settings: Quality, Proxy Use, Effects, Solo Switches, Guide Layers, Color Depth, Frame Blending, Motion Blur, Time Span, Frame Rate | Belum | Tinggi | Hanya skala dan Work Area Only |
-| Output Module: Channels, Depth, Color (Straight/Premultiplied), Starting # | Belum | Tinggi | Hanya centang Alpha |
-| Output Module: Resize, Crop, Use Region of Interest | Belum | Sedang | Hanya skala |
-| Output Module: Post-Render Action (Import, Import & Replace, Set Proxy) | Belum | Sedang | Belum ada |
-| Output To dengan templat nama [compName]_[####] | Sebagian | Rendah | Nama otomatis dari komposisi |
-| Skip existing files (lanjutkan render berurutan) | Belum | Sedang | Render yang putus diulang dari awal |
-| Bit rate target/maksimum, profil H.264, format audio dan sample rate | Belum | Sedang | Hanya CRF; audio 48 kHz |
-| Pause, Render in Background, perkiraan sisa waktu, pemberitahuan dan suara selesai | Belum | Tinggi | Hanya Stop dan bilah kemajuan |
-| PNG compression level, segmentasi file, Embed Color Profile | Belum | Rendah | PNG compression baru di AE 27.0 |
+| Format: AVI, QuickTime Animation, DNxHR, ProRes 422/LT/Proxy, TIFF, TGA, PSD, JPEG, DPX/Cineon, AIFF, MP3 | Sebagian | Rendah | ProRes 422 HQ/422/LT/Proxy, Animation, DNxHR, AVI, TIFF, Targa, JPEG, DPX, MP3, AIFF ada. Keluaran PSD dan Cineon belum |
+| Render Settings: Quality, Proxy Use, Effects, Solo Switches, Guide Layers, Color Depth, Frame Blending, Motion Blur, Time Span, Frame Rate | Ada | - |  |
+| Output Module: Channels, Depth, Color (Straight/Premultiplied), Starting # | Ada | - |  |
+| Output Module: Resize, Crop, Use Region of Interest | Sebagian | Rendah | Resize dan Crop ada. Use Region of Interest belum |
+| Output Module: Post-Render Action (Import, Import & Replace, Set Proxy) | Ada | - |  |
+| Output To dengan templat nama [compName]_[####] | Ada | - |  |
+| Skip existing files (lanjutkan render berurutan) | Ada | - |  |
+| Bit rate target/maksimum, profil H.264, format audio dan sample rate | Ada | - |  |
+| Pause, Render in Background, perkiraan sisa waktu, pemberitahuan dan suara selesai | Ada | - |  |
+| PNG compression level, segmentasi file, Embed Color Profile | Sebagian | Rendah | Kompresi PNG ada. Segmentasi berkas dan profil warna belum |
 | Render dari baris perintah (aerender) | Ada | - | bernka-render |
 | Multi-Frame Rendering | Sebagian | Sedang | Satu frame memakai semua inti; beberapa frame sekaligus belum |
 
@@ -429,7 +429,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | MP4, MOV, MKV, WebM, AVI, MPEG, WMV, FLV | Ada | - |  |
 | R3D, ARRIRAW, MXF, BRAW | Sebagian | Rendah | MXF umumnya terbaca FFmpeg tetapi belum terdaftar; yang lain belum |
 | WAV, MP3, AAC, FLAC, OGG, M4A | Ada | - |  |
-| AIFF | Sebagian | Rendah | FFmpeg bisa, ekstensinya belum terdaftar |
+| AIFF | Ada | - |  |
 | PSD | Sebagian | Tinggi | Layer, blend, mask, teks sebagai gambar. Adjustment layer dilewati; layer style dan teks yang bisa diedit belum |
 | Illustrator (.ai), PDF, EPS | Belum | Tinggi | Belum ada. AE 27.0 bahkan membawa teksnya sebagai teks |
 | SVG | Sebagian | Rendah | Menjadi komposisi shape. Filter dilewati, teks menjadi bentuk |
@@ -463,7 +463,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Track Motion 1, 2, dan 4 titik; planar; 3D Camera Tracker | Ada | - |  |
 | Tracker: pilihan jenis dan opsi | Sebagian | Sedang | Affine dan Adaptive Feature, Channel, Process Before Match belum ada |
 | 3D Camera Tracker | Sebagian | Rendah | Solusi kamera, null, teks, solid, shadow catcher. Shot Type, Solve Method, dan menghapus titik secara manual belum ada |
-| Warp Stabilizer | Sebagian | Tinggi | Hanya Position dan Position, Scale, Rotation. Perspective, Subspace Warp, No Motion, Crop, Auto-scale, Synthesize Edges, dan Detailed Analysis belum ada |
+| Warp Stabilizer | Sebagian | Rendah | Perspective, Subspace Warp, dan Detailed Analysis belum |
 | Content-Aware Fill | Sebagian | Sedang | Tanpa Reference Frame dan mode Object/Surface/Edge Blend yang setara |
 | Scene Edit Detection | Belum | Sedang | Belum ada |
 | Mocha AE | Tidak berlaku | - | Plugin pihak ketiga. Padanannya Track Mask planar |
@@ -472,12 +472,12 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | Editor ekspresi | Sebagian | Sedang | Dialog sendiri dengan hasil langsung. Tidak bisa diketik di timeline |
-| Expression Pick Whip | Belum | Tinggi | Harus mengetik nama properti |
-| Expression Language Menu | Belum | Tinggi | Hanya daftar contoh |
-| Autocomplete, warna sintaks, nomor baris | Belum | Sedang | Belum ada |
+| Expression Pick Whip | Ada | - |  |
+| Expression Language Menu | Ada | - |  |
+| Autocomplete, warna sintaks, nomor baris | Ada | - |  |
 | Graph ekspresi setelah dihitung (Post-Expression Graph) | Belum | Sedang | Belum ada |
 | Enable/Disable Expressions untuk layer terpilih | Belum | Rendah | Hanya satu per satu |
-| Alt+klik stopwatch untuk menambah ekspresi | Belum | Tinggi | Kebiasaan utama pengguna AE |
+| Alt+klik stopwatch untuk menambah ekspresi | Ada | - |  |
 
 ## Preferences
 | Item | Status | Prioritas | Catatan |
@@ -485,17 +485,17 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | General/Startup: tooltips, Home Screen, Start in Safe Mode, migrate | Belum | Rendah | Belum ada |
 | Auto-Save | Sebagian | Sedang | Jeda ada. Jumlah versi, lokasi, dan saat render dimulai belum bisa diatur |
 | Project: template proyek baru, folder solid | Belum | Rendah | Belum ada |
-| Composition: anchor di tengah untuk shape baru, layer mulai di awal komposisi, split di atas, Position terpisah, switch ke komposisi bersarang | Belum | Tinggi | Belum ada |
+| Composition: anchor di tengah untuk shape baru, layer mulai di awal komposisi, split di atas, Position terpisah, switch ke komposisi bersarang | Sebagian | Sedang | Layer mulai di awal komposisi ada. Anchor di tengah untuk shape baru, split di atas, dan Position terpisah belum |
 | Previews: kualitas zoom dan warna, Mute saat tidak realtime, jeda cache | Belum | Rendah | Jeda cache tetap |
 | Appearance: terang/gelap, warna label di gagang, kecerahan | Belum | Rendah | Tema gelap saja |
 | Display: jumlah keyframe motion path, ukuran titik path | Belum | Rendah | Belum ada |
-| Grids & Guides: warna, jarak, pembagian, batas aman | Belum | Sedang | Nilainya tetap |
-| Labels: nama dan warna, label bawaan tiap jenis layer | Belum | Sedang | Belum ada |
+| Grids & Guides: warna, jarak, pembagian, batas aman | Ada | - |  |
+| Labels: nama dan warna, label bawaan tiap jenis layer | Ada | - |  |
 | Type: ukuran pratinjau font, font terakhir | Belum | Rendah | Belum ada |
-| Import: durasi gambar diam, fps urutan gambar, alpha tak berlabel, reload otomatis | Belum | Tinggi | Belum ada |
-| Output: nama dan folder bawaan, suara saat selesai | Belum | Sedang | Belum ada |
-| Audio Hardware: pilih perangkat, buffer, sample rate | Belum | Tinggi | Selalu perangkat bawaan Windows |
-| Media & Disk Cache | Sebagian | Tinggi | Ukuran ada. Pilih folder cache belum |
+| Import: durasi gambar diam, fps urutan gambar, alpha tak berlabel, reload otomatis | Ada | - |  |
+| Output: nama dan folder bawaan, suara saat selesai | Ada | - |  |
+| Audio Hardware: pilih perangkat, buffer, sample rate | Ada | - |  |
+| Media & Disk Cache | Ada | - |  |
 | Memory & CPU | Sebagian | Sedang | Batas cache ada. Cadangan RAM untuk aplikasi lain dan jumlah inti belum |
 | 3D: perilaku tombol 1 sampai 6, arah roda | Belum | Rendah | Belum ada |
 
@@ -509,7 +509,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | 26.0 Modify Default Camera Settings, Single 3D Gizmo | Belum | Rendah | Belum ada |
 | 26.2 Quick Apply, Proportional Scrubbing, Unmult | Ada | - |  |
 | 26.3 Mask Tracker baru, Curl Noise | Sebagian | Rendah | Ada, tanpa tombol di timeline |
-| 26.3 Copy Frame to Clipboard, paste SVG/Illustrator | Belum | Sedang | Belum ada |
+| 26.3 Copy Frame to Clipboard, paste SVG/Illustrator | Sebagian | Rendah | Copy Frame ada di Windows. Menempel SVG/Illustrator belum |
 | 26.5 ACES 2.0 | Ada | - |  |
 | 26.5 Color labels for effects, fungsi Guides baru, simpan hasil Object Matte di disk | Belum | Rendah | Belum ada |
 | 27.0 AI Assistant | Tidak berlaku | - | Perlu layanan AI daring; bukan janji |
@@ -522,28 +522,28 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | Curves | Sebagian | Sedang | Belum ada: Alpha, mode pensil, simpan/muat kurva |
-| Levels | Sebagian | Tinggi | Hanya satu kanal sekaligus; Histogram dan Levels (Individual Controls) belum ada |
-| Hue/Saturation | Sebagian | Tinggi | Belum ada: Channel Control per warna (Reds, Yellows, ...), Colorize Hue/Saturation/Lightness |
+| Levels | Sebagian | Rendah | Kanal terpisah lewat Levels (Individual Controls). Histogram belum |
+| Hue/Saturation | Ada | - |  |
 | Exposure | Sebagian | Rendah | Belum ada: Individual Channels, Bypass Linear Light |
 | Gaussian Blur | Ada | - |  |
 | Fast Box Blur | Ada | - |  |
 | Camera Lens Blur | Sebagian | Sedang | Belum ada: Iris Rotation, Roundness, Aspect Ratio, Diffraction Fringe, Blur Map Layer, Specular Brightness |
 | Directional Blur | Ada | - |  |
 | Radial Blur | Sebagian | Rendah | Belum ada: Antialiasing |
-| Glow | Sebagian | Tinggi | Belum ada: Glow Based On, Composite Original, Glow Operation, Glow Colors A & B, Color Looping, Color Phase, Glow Dimensions |
+| Glow | Ada | - |  |
 | Drop Shadow | Ada | - |  |
 | Fill | Sebagian | Sedang | Belum ada: Fill Mask, All Masks, Invert, Horizontal/Vertical Feather |
 | Stroke | Ada | - |  |
 | Gradient Ramp | Ada | - |  |
 | 4-Color Gradient | Sebagian | Rendah | Belum ada: Jitter, Blending Mode |
-| Fractal Noise | Sebagian | Tinggi | Belum ada: Noise Type, Overflow, Uniform Scaling, Scale Width/Height, Perspective Offset, Sub Scaling/Rotation/Offset, Cycle Evolution, Blending Mode |
+| Fractal Noise | Ada | - |  |
 | Turbulent Noise | Sebagian | Sedang | Kendali lengkap Transform dan Sub Settings |
-| Turbulent Displace | Sebagian | Tinggi | Belum ada: Displacement (9 jenis), Pinning, Cycle Evolution, Resize Layer, Antialiasing |
+| Turbulent Displace | Ada | - |  |
 | Displacement Map | Sebagian | Sedang | Belum ada: Displacement Map Behavior, Edge Behavior Wrap Pixels, Expand Output |
 | Corner Pin | Ada | - |  |
 | Bezier Warp | Sebagian | Rendah | Belum ada: Quality |
 | Warp | Ada | - |  |
-| Warp Stabilizer | Sebagian | Tinggi | Hanya 4 kendali. Result Smooth/No Motion, Perspective, Subspace Warp, Crop, Auto-scale, Synthesize Edges, Detailed Analysis, Rolling Shutter Ripple |
+| Warp Stabilizer | Sebagian | Rendah | Perspective, Subspace Warp, dan Detailed Analysis belum |
 | Linear Color Key | Sebagian | Sedang | Belum ada: View, Preview, pipet tambah/kurang |
 | Extract | Sebagian | Rendah | Belum ada: Histogram |
 | Set Matte | Sebagian | Rendah | Belum ada: If Layer Sizes Differ: Stretch, Composite Matte with Original, Premultiply |
@@ -552,10 +552,10 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Mosaic | Sebagian | Sedang | Belum ada: Sharp Colors |
 | Posterize | Ada | - |  |
 | Scribble | Sebagian | Sedang | Belum ada: Fill Type (7 jenis), Edge Options, Path Overlap, Curviness/Spacing Variation, Fill Paths Sequentially, Wiggle Type |
-| Audio Spectrum | Sebagian | Tinggi | Belum ada: Path, Use Polar Path, Audio Duration/Offset, Softness, Hue Interpolation, Color Symmetry, Side Options, Duration Averaging |
+| Audio Spectrum | Ada | - |  |
 | Audio Waveform | Sebagian | Sedang | Belum ada: Path, Audio Offset, Softness, Random Seed, Waveform Options, Display Options |
 | Lens Flare | Sebagian | Rendah | Belum ada: Lens Type (50-300mm Zoom, 35mm Prime, 105mm Prime) |
-| Shatter | Sebagian | Tinggi | Belum ada: View, Render, Shatter Map, Force 2, Gradient, Textures, Camera Position, Corner Pins, Lighting, Material |
+| Shatter | Sebagian | Rendah | Custom Shatter Map, Corner Pins, dan Material belum |
 | Card Dance | Sebagian | Sedang | Belum ada: Rotation Order, Transformation Order, Camera System Comp Camera/Corner Pins, Lighting, Material |
 | Card Wipe | Sebagian | Sedang | Belum ada: Gradient Layer, Camera System, Lighting, Material, Position/Rotation Jitter |
 | Linear Wipe | Ada | - |  |
@@ -563,8 +563,8 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Echo | Ada | - |  |
 | Timewarp | Sebagian | Rendah | Kendali lebih banyak dari AE lewat Motion Retime, tetapi namanya berbeda |
 | Time Displacement | Sebagian | Rendah | Belum ada: If Layer Sizes Differ |
-| Lumetri Color | Sebagian | Tinggi | Belum ada: Input LUT, Auto, Curves Hue vs Sat/Hue/Luma dan Luma vs Sat, HSL Secondary lengkap dengan pipet dan Show Mask, Vignette Midpoint/Roundness/Feather, HDR |
-| Colorama | Sebagian | Tinggi | Belum ada: Roda warna bebas, Get Phase From layer lain, Phase Map, Modify, Pixel Selection, Masking |
+| Lumetri Color | Sebagian | Sedang | Tombol Auto, pipet HSL, dan HDR belum |
+| Colorama | Sebagian | Rendah | Roda warna diganti gradien bebas; Composite Over Layer belum |
 | Tint | Ada | - |  |
 | Tritone | Ada | - |  |
 | 3D Camera Tracker | Sebagian | Sedang | Belum ada: Shot Type, Show Track Points, Solve Method, Average Error |
@@ -572,13 +572,13 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Timecode | Sebagian | Rendah | Belum ada: Time Units, Drop Frame |
 | Vegas | Ada | - |  |
 | Particle Playground | Sebagian | Sedang | Padanan Particle Studio. Grid, Layer Exploder, Particle Exploder, Wall, Property Mapper tidak ada |
-| CC Particle World | Sebagian | Tinggi | Belum ada: Grid & Guides, Producer X/Y/Z terpisah, Physics Animation (12 jenis), Floor, Gravity Vector, Texture, Extras (Effect Camera, Depth Cue, Light Direction) |
+| CC Particle World | Sebagian | Rendah | Semua jenis fisika, lantai, tekstur, dan kamera efek ada; Light Direction belum |
 | CC Particle Systems II | Ada | - | Padanan Particle Studio |
 | Advanced Lightning | Sebagian | Sedang | Belum ada: Alpha Obstacle, Decay, Decay Main Core, Expert Settings (Complexity, Min Forkdistance, Termination Threshold, Fractal Type) |
 | Radio Waves | Sebagian | Sedang | Belum ada: Wave Type Image Contours dan Mask, Render Quality, Velocity, Reflection, Profile |
 | Write-on | Sebagian | Rendah | Belum ada: Brush Time Properties |
 | Optics Compensation | Sebagian | Sedang | Belum ada: Reverse Lens Distortion, FOV Orientation, Optimal Pixels, Resize |
-| Transform | Sebagian | Tinggi | Belum ada: Uniform Scale, Skew Axis, Use Composition's Shutter Angle, Shutter Angle, Sampling |
+| Transform | Ada | - |  |
 | Cell Pattern | Sebagian | Sedang | Hanya 3 pola dari 12, Overflow, Tiling Options, Cycle Evolution |
 | Grid | Sebagian | Rendah | Belum ada: Size From, Feather, Invert Grid, Blending Mode |
 | Checkerboard | Sebagian | Rendah | Belum ada: Size From, Feather, Blending Mode |
@@ -590,15 +590,15 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Remove Grain | Sebagian | Rendah | Belum ada: Viewing Mode, Passes, Fine Tuning, Unsharp Mask, Sampling |
 | Match Grain | Sebagian | Rendah | Belum ada: Viewing Mode, Channel Intensities, Application, Blend |
 | Add Grain | Sebagian | Sedang | Belum ada: Preset film, Softness, Aspect Ratio, Channel, Color, Application, Animation Speed |
-| Selective Color | Sebagian | Tinggi | Memakai Hue/Saturation/Lightness. AE memakai Cyan, Magenta, Yellow, Black per warna, termasuk Whites, Neutrals, Blacks |
+| Selective Color | Ada | - |  |
 | Photo Filter | Ada | - |  |
-| Black & White | Sebagian | Tinggi | Hanya Reds, Greens, Blues. Yellows, Cyans, Magentas, dan Tint Color belum ada |
+| Black & White | Ada | - |  |
 | Shadow/Highlight | Sebagian | Rendah | Belum ada: Auto Amounts, Temporal Smoothing, kendali terpisah untuk Shadow dan Highlight, Black/White Clip |
 | Color Balance | Sebagian | Sedang | Belum ada: Preserve Luminosity |
 | Channel Mixer | Sebagian | Sedang | Kolom Constant dan Monochrome |
 | Change to Color | Sebagian | Rendah | Toleransi terpisah Hue/Lightness/Saturation, View Correction Matte |
 | Foam | Sebagian | Sedang | Belum ada: View, Bounce Velocity, Popping, Stickiness, Zoom, Universe Size, Flow Map, Reflection |
-| Caustics | Sebagian | Tinggi | Isinya berbeda: pola cahaya air buatan, bukan Bottom, Water Surface, Sky, dan Lighting dari layer lain |
+| Caustics | Sebagian | Rendah | Refraction ke tepi layer belum |
 | Parametric EQ | Sebagian | Rendah | Kendali berbeda: shelf dan mid, bukan tiga Band bebas |
 | Reverb | Ada | - |  |
 | 3D Channel Extract | Ada | - |  |
@@ -725,7 +725,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Difference Matte | Ada | - |  |
 | Inner/Outer Key | Sebagian | Rendah | Belum ada: Additional Foreground/Background, Cleanup Foreground/Background |
 | Key Cleaner | Ada | - |  |
-| Keylight (1.2) | Sebagian | Tinggi | Padanan Green Screen Pro. Foreground/Edge Colour Correction, Inside/Outside Mask, Screen Matte Rollback, Replace Method, Status View belum ada |
+| Keylight (1.2) | Sebagian | Rendah | Koreksi warna, mask dalam/luar, rollback, dan Replace Method ada; kurva koreksi tepi belum |
 | Matte Choker | Ada | - |  |
 | Refine Hard Matte | Sebagian | Rendah | Belum ada: Use Motion Blur, Increase Decontamination Radius, Chatter Reduction |
 | Refine Soft Matte | Sebagian | Rendah | Belum ada: Calculate Edge Details, Additional Edge Radius, View Edge Region |
@@ -821,34 +821,34 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | Select All, Deselect All (Ctrl+A, Ctrl+Shift+A, F2) | Ada | - |  |
 | Rename (Enter), Duplicate, Undo, Redo, Quit | Ada | - |  |
 | Pindah urutan layer (Ctrl+Alt+Panah) | Ada | - |  |
-| Perluas pilihan ke layer berikut (Ctrl+Shift+Panah) | Belum | Sedang | Ctrl+Shift+Kanan/Kiri ada untuk waktu, atas/bawah belum |
+| Perluas pilihan ke layer berikut (Ctrl+Shift+Panah) | Ada | - |  |
 | Purge all memory (Ctrl+Alt+/ angka) | Belum | Rendah | Lewat menu |
 | New/Open/Save/Save As/Increment and Save/Project Settings/Preferences | Ada | - |  |
 | Panel Tools, Paint, Brushes (Ctrl+1, Ctrl+8, Ctrl+9) | Belum | Rendah | Panelnya belum ada |
 | Info, Preview, Audio, Effects & Presets, Character, Paragraph, Effect Controls, Project, Render Queue | Ada | - |  |
-| Pindah ruang kerja (Shift+F10, F11, F12) | Belum | Rendah | Lewat menu |
-| Tutup panel/viewer (Ctrl+W) | Belum | Sedang | Belum ada |
+| Pindah ruang kerja (Shift+F10, F11, F12) | Ada | - |  |
+| Tutup panel/viewer (Ctrl+W) | Ada | - |  |
 | Perbesar panel (`) | Ada | - | Hanya viewer |
 | Pindah Composition/Timeline (\) | Belum | Rendah | Belum ada |
-| Composition Mini-Flowchart (Tab), komposisi terakhir (Shift+Esc) | Belum | Sedang | Belum ada |
+| Composition Mini-Flowchart (Tab), komposisi terakhir (Shift+Esc) | Ada | - |  |
 | Work area B/N, Ctrl+Alt+B, Trim Comp, New Comp from Selection | Ada | - |  |
 | J/K, Home/End, Page Up/Down, Shift, Ctrl+Panah, I/O, D | Ada | - |  |
-| In/Out point berikutnya (Ctrl+Alt+Shift+Kiri/Kanan) | Belum | Rendah | Belum ada |
+| In/Out point berikutnya (Ctrl+Alt+Shift+Kiri/Kanan) | Ada | - |  |
 | Spasi, Shift+Spasi | Ada | - |  |
 | Numpad 0, Shift+Numpad 0, Alt+Numpad 0, Numpad . dan * terpisah | Belum | Tinggi | Papan angka dianggap sama dengan angka biasa |
 | Scrub audio (Ctrl+tarik) | Ada | - |  |
 | Snapshot F5 sampai F8 | Ada | - |  |
-| Fast Previews (Ctrl+Alt+1 sampai 5) | Belum | Rendah | Lewat menu |
+| Fast Previews (Ctrl+Alt+1 sampai 5) | Ada | - |  |
 | Kanal (Alt+1 sampai 4) | Sebagian | Rendah | Alpha Boundary, Alpha Overlay, dan kanal berwarna belum |
 | Zoom . , / Shift+/ dan resolusi Ctrl+J, Ctrl+Shift+J | Ada | - |  |
 | Grid, guide, ruler, title safe, snap | Ada | - |  |
 | Caps Lock menghentikan pembaruan gambar | Belum | Sedang | Belum ada |
 | Proportional Grid (Alt+'), View Options (Ctrl+Alt+U), resolusi Custom (Ctrl+Alt+J) | Belum | Rendah | Belum ada |
 | Impor (Ctrl+I) | Sebagian | Sedang | Ctrl+Alt+I di AE membuka Multiple Files; di sini membuka Subtitles |
-| Ganti sumber layer (Ctrl+Alt+/), atau Alt+tarik footage ke layer | Belum | Tinggi | Belum ada. Cara paling umum mengganti isi layer |
+| Ganti sumber layer (Ctrl+Alt+/), atau Alt+tarik footage ke layer | Ada | - |  |
 | Interpret, Replace, Reload, Add to Comp | Ada | - |  |
 | Set Proxy (Ctrl+Alt+P) | Belum | Rendah | Dipakai untuk Track Mask |
-| Edit Original (Ctrl+E) | Belum | Rendah | Belum ada |
+| Edit Original (Ctrl+E) | Ada | - |  |
 | Remove All Effects, Last Effect | Ada | - |  |
 | Last Animation Preset (Ctrl+Alt+Shift+F) | Belum | Rendah | Belum ada |
 | Alat V H W Y Q G C, Ctrl+T, Ctrl+B, Ctrl+P, Alt+W | Ada | - |  |
@@ -857,11 +857,11 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | New Solid, Null, Adjustment, Text, Light, Camera, Layer Settings | Ada | - |  |
 | Pilih layer menurut nomor (papan angka) | Belum | Sedang | Belum ada |
 | Layer atas/bawah (Ctrl+Atas/Bawah), Lock, Unlock, [ ] Alt+[ Alt+] | Ada | - |  |
-| F4 dan Shift+F4 (kolom Switches/Modes, Parent) | Belum | Sedang | Belum ada |
-| Kualitas (Ctrl+U), Sampling (Alt+B) | Belum | Rendah | Lewat menu |
-| Stretch In/Out ke waktu sekarang (Ctrl+Shift+, dan Ctrl+Alt+,) | Belum | Sedang | Belum ada |
+| F4 dan Shift+F4 (kolom Switches/Modes, Parent) | Ada | - |  |
+| Kualitas (Ctrl+U), Sampling (Alt+B) | Ada | - |  |
+| Stretch In/Out ke waktu sekarang (Ctrl+Shift+, dan Ctrl+Alt+,) | Ada | - |  |
 | Precompose, Split, Time Remap, Time-Reverse, mode campuran | Ada | - |  |
-| Lipat/buka layer terpilih (Ctrl+`) | Belum | Sedang | Belum ada |
+| Lipat/buka layer terpilih (Ctrl+`) | Ada | - |  |
 | A P S R T M F E L U, UU, EE, LL, MM, TT, RR, AA, SS | Ada | - |  |
 | FF dan PP | Belum | Rendah | Belum ada |
 | Alt+Shift+huruf menambah keyframe | Sebagian | Rendah | P, S, R, T saja |
@@ -873,9 +873,9 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 | F10, F11, F12 untuk tampilan 3D | Sebagian | Rendah | Ada; Esc ke tampilan sebelumnya belum |
 | 1, 2, 3 (orbit, pan, dolly) dan 4, 5, 6 (gizmo) | Belum | Sedang | Angka dipakai untuk marker |
 | Keyframe: F9, Shift+F9, Ctrl+Shift+F9, Ctrl+Alt+K/H, Ctrl+Shift+K, Alt+Panah, Shift+F3 | Ada | - |  |
-| Ctrl+klik keyframe (Linear/Auto Bezier), Ctrl+Alt+klik (Hold) | Belum | Sedang | Lewat klik kanan |
-| Teks: rata, kapital, ukuran, leading, tracking, baseline (sekitar 25 pintasan) | Belum | Sedang | Belum ada |
-| Mask: Ctrl+Shift+I, Ctrl+Shift+F, Ctrl+Shift+M, Alt+` | Belum | Rendah | Belum ada |
+| Ctrl+klik keyframe (Linear/Auto Bezier), Ctrl+Alt+klik (Hold) | Ada | - |  |
+| Teks: rata, kapital, ukuran, leading, tracking, baseline (sekitar 25 pintasan) | Ada | - |  |
+| Mask: Ctrl+Shift+I, Ctrl+Shift+F, Ctrl+Shift+M, Alt+` | Sebagian | Rendah | Ctrl+Shift+F dan lainnya lewat menu |
 | Mask: huruf A S I D F N untuk mode | Belum | Rendah | Belum ada |
 | Brush: Ctrl+tarik ukuran dan kekerasan, Alt+klik sumber | Sebagian | Rendah | Ada; Shift menyambung coretan, X/D warna, angka untuk opasitas belum |
 | Shape: panah saat menggambar untuk jumlah titik dan sudut, Spasi memindahkan | Belum | Sedang | Belum ada |
@@ -888,27 +888,27 @@ Disusun ulang 2 Januari 2027 untuk versi 1.5, per item, terhadap daftar perintah
 ## Ekspresi: fungsi
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
-| Global (8 dari 10) | Sebagian | Rendah | Belum ada: thisProject, colorDepth |
+| Global (8 dari 10) | Ada | - |  |
 | Konversi waktu (6 dari 6) | Ada | - |  |
 | Vektor (11 dari 11) | Ada | - |  |
 | Acak (6 dari 6) | Ada | - |  |
 | Interpolasi (5 dari 5) | Ada | - |  |
 | Warna (3 dari 3) | Ada | - |  |
 | Matematika lain (2 dari 2) | Ada | - |  |
-| Komposisi (20 dari 22) | Sebagian | Rendah | Belum ada: layerByComment("x"), shutterPhase |
+| Komposisi (20 dari 22) | Ada | - |  |
 | Layer umum (30 dari 30) | Ada | - |  |
-| Layer audio (0 dari 1) | Belum | Rendah | Belum ada: audioLevels |
-| Layer 3D (4 dari 14) | Sebagian | Sedang | Belum ada: lightTransmission, castsShadows, acceptsShadows, acceptsLights, ambient, diffuse, specularIntensity, specularShininess, metal, materialOption.ambient |
-| Ruang koordinat (8 dari 9) | Sebagian | Rendah | Belum ada: fromCompVec([1,0,0]) |
-| Kamera (7 dari 16) | Sebagian | Rendah | Belum ada: irisShape, irisRotation, irisRoundness, irisAspectRatio, irisDiffractionFringe, highlightGain, highlightThreshold, highlightSaturation, cameraOption.zoom |
-| Lampu (7 dari 8) | Sebagian | Rendah | Belum ada: lightOption.intensity |
+| Layer audio (0 dari 1) | Ada | - |  |
+| Layer 3D (4 dari 14) | Sebagian | Rendah | materialOption dan semua nilainya ada; metal lewat geometryOption |
+| Ruang koordinat (8 dari 9) | Ada | - |  |
+| Kamera (7 dari 16) | Ada | - |  |
+| Lampu (7 dari 8) | Ada | - |  |
 | Efek (4 dari 4) | Ada | - |  |
 | Mask (5 dari 5) | Ada | - |  |
-| Properti (24 dari 26) | Sebagian | Rendah | Belum ada: nextKey(1), previousKey(1) |
+| Properti (24 dari 26) | Ada | - |  |
 | Keyframe (3 dari 3) | Ada | - |  |
-| Proyek (0 dari 3) | Belum | Rendah | Belum ada: thisProject.fullPath, thisProject.bitsPerChannel, thisProject.linearBlending |
-| Marker (4 dari 11) | Sebagian | Rendah | Belum ada: chapter, url, frameTarget, eventCuePoint, cuePointName, parameters, protectedRegion |
+| Proyek (0 dari 3) | Ada | - |  |
+| Marker (4 dari 11) | Sebagian | Rendah | Semua nama dikenali. Chapter, URL, dan cue point selalu kosong karena marker kita tidak menyimpannya |
 | Path (8 dari 8) | Ada | - |  |
 | Data (0 dari 6) | Belum | Sedang | Belum ada: sourceText, sourceData, dataValue([0,0]), dataKeyCount([0]), dataKeyTimes([0]), dataKeyValues([0]) |
-| Teks (11 dari 24) | Sebagian | Sedang | Belum ada: style.isFauxBold, style.isFauxItalic, style.isSmallCaps, style.horizontalScaling, style.verticalScaling, style.isLigature, style.direction, style.leftMargin, style.setFauxBold(true), style.setHorizontalScaling(50), style.setSmallCaps(true), style.setDirection("x"), style.setText("a").setFontSize(20,0,1) |
-| JavaScript (19 dari 25) | Sebagian | Rendah | Belum ada: class, Date, Map, Set, generator, eval |
+| Teks (11 dari 24) | Sebagian | Rendah | Gaya huruf dan gaya sebagian huruf ada. setDirection dan jenis Digit belum |
+| JavaScript (19 dari 25) | Sebagian | Rendah | eval ada. class, Date, Map, Set, dan generator belum |

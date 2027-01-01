@@ -78,6 +78,16 @@ impl App {
     }
 }
 impl eframe::App for App {
+    /// Pustaka jendela mengubah semua Ctrl+C, X, dan V menjadi salin, potong, dan tempel walau Shift atau Alt ditekan,
+    /// sehingga pintasan seperti Ctrl+Shift+C (Pre-compose) tidak pernah sampai. Di sini dikembalikan menjadi tombol.
+    fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
+        let m = raw.modifiers;
+        if !m.command || !(m.shift || m.alt) { return }
+        for e in &mut raw.events {
+            let key = match e { egui::Event::Copy => egui::Key::C, egui::Event::Cut => egui::Key::X, egui::Event::Paste(_) => egui::Key::V, _ => continue };
+            *e = egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: m };
+        }
+    }
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
         self.update_tick(ctx);

@@ -299,7 +299,8 @@ impl App {
                             if !j.prog.pause.load(Relaxed) { used += now - last }
                             ui.data_mut(|d| d.insert_temp(id, (used, now)));
                             let left = if a > 1 { format!("  Est. Remain {}", time(used / a as f64 * (b - a) as f64)) } else { String::new() };
-                            ui.add(egui::ProgressBar::new(a as f32 / b as f32).fill(EMBER).text(format!("{a} / {b}   Elapsed {}{left}", time(used))));
+                            ui.label(RichText::new(format!("{a} / {b}   Elapsed {}{left}", time(used))).font(mono(11.)));
+                            ui.add(egui::ProgressBar::new(a as f32 / b as f32).fill(EMBER).desired_height(6.));
                             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
                         }
                         JobState::Done(s) => { let f = output_file(&j.set); ui.horizontal(|ui| { ui.label(RichText::new(format!("{} Render Time {}", ic::CHECK, time(*s as f64))).color(MINT)); if ui.button(format!("{}  Reveal in Explorer", ic::FOLDER_OPEN)).clicked() { reveal(&f) } }); }
