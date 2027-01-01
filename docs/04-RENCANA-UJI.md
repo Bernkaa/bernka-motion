@@ -53,7 +53,7 @@ Mesin uji: dua inti, tanpa kartu grafis.
 
 | Yang diuji | Hasil |
 |---|---|
-| Video 1080p30 dua menit, pratinjau otomatis | 28 sampai 31 gambar per detik |
+| Video 1080p30 dua menit, pratinjau otomatis | waktunya tepat; 28 sampai 31 gambar per detik di jendela 1000x620, 19 sampai 23 di jendela 1600x950 |
 | Video yang sama dengan memori pratinjau 150 MB | tetap berjalan; versi sebelumnya berhenti saat memori penuh menurut pembacaan kodenya |
 | Video 4K60 | waktunya tetap tepat, 6 sampai 10 gambar per detik yang tampil |
 | Guide Layer di render, pratinjau, dan komposisi bersarang | hanya tampak di pratinjau komposisinya sendiri |
