@@ -92,10 +92,10 @@ pub fn probe(p: &Path) -> Result<Footage, String> {
             return Err("Ukuran video tidak terbaca".into());
         }
         let fps = if fps > 0. { fps.min(240.) } else { 25. };
-        return Ok(Footage { path, kind: FootageKind::Video, w, h, fps, dur: num(&v["duration"]).filter(|d| *d > 0.).unwrap_or(dur).max(1. / fps), has_audio, rate: 1., loops: 1, proxy: None });
+        return Ok(Footage { path, kind: FootageKind::Video, w, h, fps, dur: num(&v["duration"]).filter(|d| *d > 0.).unwrap_or(dur).max(1. / fps), has_audio, rate: 1., loops: 1, proxy: None, interp: Default::default() });
     }
     if has_audio && dur > 0. {
-        return Ok(Footage { path, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1, proxy: None });
+        return Ok(Footage { path, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1, proxy: None, interp: Default::default() });
     }
     Err(format!("Berkas tidak bisa dibaca: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("tidak ada stream")))
 }
@@ -122,10 +122,10 @@ fn parse_info(path: &str, s: &str) -> Result<Footage, String> {
         if (rot.abs() / 90.).round() as i64 % 2 == 1 {
             std::mem::swap(&mut w, &mut h);
         }
-        return Ok(Footage { path: path.into(), kind: FootageKind::Video, w, h, fps, dur: dur.max(1. / fps), has_audio, rate: 1., loops: 1, proxy: None });
+        return Ok(Footage { path: path.into(), kind: FootageKind::Video, w, h, fps, dur: dur.max(1. / fps), has_audio, rate: 1., loops: 1, proxy: None, interp: Default::default() });
     }
     if has_audio && dur > 0. {
-        return Ok(Footage { path: path.into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1, proxy: None });
+        return Ok(Footage { path: path.into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1, proxy: None, interp: Default::default() });
     }
     Err(format!("Berkas tidak bisa dibaca: {}", s.lines().rev().find(|l| !l.trim().is_empty() && !l.contains("At least one output")).unwrap_or("tidak ada stream").trim()))
 }

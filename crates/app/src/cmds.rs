@@ -94,6 +94,7 @@ cmds! {
     NewComp, "Composition", "New Composition...", k(C, Key::N);
     CompSettings, "Composition", "Composition Settings...", k(C, Key::K);
     CropRoi, "Composition", "Crop Comp to Region of Interest", None;
+    CropLayer, "Composition", "Crop Comp to Layer(s)", None;
     TrimComp, "Composition", "Trim Comp to Work Area", k(CS, Key::X);
     WinPreview, "Composition>Preview", "Preview Settings...", k(C, Key::Num3);
     Play, "Composition>Preview", "Play/Stop", k(N, Key::Space);
@@ -108,6 +109,7 @@ cmds! {
     LastComp, "Composition", "Last Viewed Composition", k(S, Key::Escape);
     Queue, "Composition", "Add to Render Queue", k(C, Key::M);
     SaveFrame, "Composition>Save Frame As", "File...", k(CA, Key::S);
+    CopyFrame, "Composition>Save Frame As", "Copy to Clipboard", None;
     Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", None;
     BatchCsv, "Composition>Batch Render", "Render Versions from CSV...", None;
     SampleCsv, "Composition>Batch Render", "Save Sample CSV...", None;
@@ -422,6 +424,18 @@ pub fn name(c: Cmd) -> &'static str {
     ALL.iter().find(|x| x.0 == c).map_or("", |x| x.2)
 }
 
+/// Taruh gambar di papan klip sistem.
+fn copy_image(w: u32, h: u32, px: &[u8]) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let mut v = std::io::Cursor::new(vec![]);
+        let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        image::codecs::bmp::BmpEncoder::new(&mut v).encode(&rgb, w, h, image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
+        clipboard_win::set_clipboard(clipboard_win::formats::Bitmap, v.get_ref().as_slice()).map_err(|e| format!("Papan klip sedang dipakai aplikasi lain: {e}"))
+    }
+    #[cfg(not(windows))]
+    { let _ = (w, h, px); Err("Menyalin gambar ke papan klip baru tersedia di Windows".into()) }
+}
 impl App {
     pub fn menu(&mut self, ui: &mut egui::Ui, m: &str) {
         if m == "Effect" { return self.effect_menu(ui) }
@@ -737,7 +751,7 @@ impl App {
             Palette => self.dialog = Some(Dialog::Palette { q: String::new(), sel: 0 }),
             NewComp => self.dialog = Some(Dialog::Comp(self.comp_form(None))),
             CompSettings => if let (Some(id), Some(c)) = (self.comp, self.cur()) {
-                self.dialog = Some(Dialog::Comp(CompForm { id: Some(id), name: self.proj.item(id).map_or(String::new(), |i| i.name.clone()), c: Comp { layers: vec![], ..c.clone() }, from: None }));
+                self.dialog = Some(Dialog::Comp(CompForm { id: Some(id), name: self.proj.item(id).map_or(String::new(), |i| i.name.clone()), c: Comp { layers: vec![], ..c.clone() }, from: None, anchor: [1, 1] }));
             },
             TrimComp => { self.edit_comp("Trim Comp to Work Area", false, |c| { let (a, z) = c.work; c.layers.iter_mut().for_each(|l| l.shift(-a)); c.markers.iter_mut().for_each(|m| m.t -= a); c.dur = z - a; c.work = (0., c.dur) }); self.tl.fit = true }
             Marker | CompMarker | MarkerSet | MarkersDel | MarkersLock => self.marker_cmd(c),
@@ -746,6 +760,19 @@ impl App {
                 let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).shown(id, t, 1., false);
                 match image::save_buffer(&f, &b.to_rgba8(), b.w as u32, b.h as u32, image::ColorType::Rgba8) { Ok(()) => self.say("Frame disimpan"), Err(e) => self.err(format!("Frame tidak bisa disimpan: {e}")) }
             },
+            CopyFrame => if let Some(id) = self.comp {
+                let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).shown(id, t, 1., true);
+                match copy_image(b.w as u32, b.h as u32, &b.to_rgba8()) { Ok(()) => self.say("Frame disalin. Tempel di aplikasi lain dengan Ctrl+V."), Err(e) => self.err(e) }
+            },
+            CropLayer => {
+                let (ids, p) = (ids.clone(), self.proj.clone());
+                let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
+                let mut r = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+                for i in ids { if let (Some(b), Some(l)) = (self.layer_bounds(i), c.layer(i)) { for q in [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] { let Some(q) = bm_core::eval::layer_to_comp(&p, c, l, t, [q[0], q[1], 0.]) else { continue }; r = [r[0].min(q[0]), r[1].min(q[1]), r[2].max(q[0]), r[3].max(q[1])] } } }
+                if r[0] >= r[2] || r[2] - r[0].max(0.) < 2. { return self.err("Pilih layer yang terlihat di komposisi dulu") }
+                self.edit_comp("Crop Comp to Layer(s)", false, |c| crate::paint::crop(c, r));
+                self.view.fit = true;
+            }
             New3dText => {
                 let mut l = Layer::new("3D Text", LayerKind::Text, dur, size);
                 l.tr_mut("position").value = mid;
@@ -805,22 +832,8 @@ impl App {
             }
             SyncAudio => self.sync_audio(),
             NewNull => { let mut l = Layer::new("Null", LayerKind::Null, dur, size); l.tr_mut("anchor").value = Value::V3([50., 50., 0.]); self.add_layer(l); }
-            NewCamera => {
-                let mut l = Layer::new("Camera", LayerKind::Camera, dur, size);
-                let z = size[0] * 50. / 36.;
-                l.tr_mut("position").value = Value::V3([size[0] / 2., size[1] / 2., -z]);
-                if let Some(g) = l.root.child_mut("camera") {
-                    for (k, v) in [("target", mid), ("zoom", Value::Num(z)), ("focus", Value::Num(z))] { if let Some(p) = g.prop_mut(k) { p.value = v } }
-                }
-                self.add_layer(l);
-                if !self.cur().is_some_and(|c| c.layers.iter().any(|l| l.three_d)) { self.say("Kamera hanya memengaruhi layer yang sakelar 3D-nya menyala") }
-            }
-            NewLight => {
-                let mut l = Layer::new("Light", LayerKind::Light, dur, size);
-                l.tr_mut("position").value = Value::V3([size[0] * 0.65, size[1] * 0.2, -size[0] * 0.4]);
-                if let Some(p) = l.root.child_mut("light").and_then(|g| g.prop_mut("target")) { p.value = mid }
-                self.add_layer(l);
-            }
+            NewCamera => self.dialog = self.cam_form(None).map(Dialog::Tool),
+            NewLight => self.dialog = Layer::new("Light", LayerKind::Light, dur, size).root.child("light").map(|g| Dialog::Tool(crate::menus::Tool::Light { id: None, name: "Light".into(), l: g.clone() })),
             Precompose => self.dialog = Some(Dialog::Precomp { name: format!("Pre-comp {}", self.proj.comps().count()), leave: false, span: false, open: false }),
             BlendOff | BlendMix | BlendMotion => {
                 let (p, m) = (self.proj.clone(), match c { BlendOff => FrameBlend::Off, BlendMix => FrameBlend::Mix, _ => FrameBlend::Motion });

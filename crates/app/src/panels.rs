@@ -5,7 +5,6 @@ use crate::timeline::{has_sound, label, visible_prop};
 use crate::widgets::icon_button;
 use bm_core::registry::{categories, effects};
 use bm_core::*;
-use bm_media::export::Format;
 use eframe::egui::{self, vec2, Align2, Color32, Rect, RichText, Sense, Stroke, Ui};
 use egui_phosphor::regular as ic;
 use std::sync::atomic::Ordering::Relaxed;
@@ -130,6 +129,18 @@ impl App {
             let pt = ui.painter_at(r);
             pt.text(egui::pos2(x, r.center().y), Align2::LEFT_CENTER, i, sans(14.), if miss { ROSE } else { MUTED });
             pt.text(egui::pos2(x + 20., r.center().y), Align2::LEFT_CENTER, if miss { format!("{} (missing)", it.name) } else { it.name.clone() }, sans(13.), TEXT);
+            let dot = LABELS[if it.label > 0 { it.label as usize - 1 } else { self.prefs.more.labels[crate::prefs::More::item_kind(&it.kind)] as usize } % 16];
+            pt.rect_filled(Rect::from_center_size(egui::pos2(r.right() - 9., r.center().y), vec2(9., 9.)), 2., dot);
+            if r.width() > 300. {
+                // Kolom keterangan muncul saat panelnya cukup lebar.
+                let info = match &it.kind { ItemKind::Comp(c) => format!("{}x{}  {} fps  {}", c.w, c.h, (c.fps * 100.).round() / 100., c.length(c.dur)), ItemKind::Footage(f) if f.w > 0 && f.dur > 0. => format!("{}x{}  {} fps  {:.2} s", f.w, f.h, (f.fps * 100.).round() / 100., f.dur), ItemKind::Footage(f) if f.w > 0 => format!("{}x{}", f.w, f.h), ItemKind::Footage(f) => format!("{:.2} s", f.dur), ItemKind::Folder => String::new() };
+                let w = r.width() - 320.;
+                let note = if w > 60. { it.note.lines().next().unwrap_or("") } else { "" };
+                pt.rect_filled(Rect::from_min_max(egui::pos2(r.right() - 190. - if note.is_empty() { 0. } else { w.min(220.) }, r.top()), egui::pos2(r.right() - 18., r.bottom())), 0., if sel { EMBER_DIM } else if resp.hovered() { RAISED } else { PANEL });
+                if !note.is_empty() { pt.text(egui::pos2(r.right() - 186. - w.min(220.), r.center().y), Align2::LEFT_CENTER, note.chars().take((w.min(220.) / 7.) as usize).collect::<String>(), sans(11.5), MUTED); }
+                pt.text(egui::pos2(r.right() - 20., r.center().y), Align2::RIGHT_CENTER, info, mono(10.), MUTED);
+            }
+            let resp = if it.note.is_empty() { resp } else { resp.on_hover_text(&it.note) };
             resp.dnd_set_drag_payload(it.id);
             if resp.dragged() {
                 if let Some(m) = ui.ctx().pointer_latest_pos() {
@@ -162,6 +173,24 @@ impl App {
                     }
                 });
                 ui.data_mut(|d| d.insert_temp(nid, n));
+                let many = if self.items.contains(&it.id) { self.items.clone() } else { vec![it.id] };
+                ui.horizontal(|ui| for (k, c) in LABELS.iter().enumerate() {
+                    let (b, r) = ui.allocate_exact_size(vec2(14., 14.), Sense::click());
+                    ui.painter().rect_filled(b, 2., *c);
+                    if r.clicked() { let m = many.clone(); self.edit("Label", false, |p| for i in m { if let Some(i) = p.item_mut(i) { i.label = k as u8 + 1 } }); ui.close_menu() }
+                });
+                let cid = ui.id().with("cm");
+                let mut s = ui.data(|d| d.get_temp::<String>(cid)).unwrap_or(it.note.clone());
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut s).hint_text("Comment"));
+                    if ui.button("Set").clicked() { let (m, t) = (many.clone(), s.trim().to_string()); self.edit("Comment", false, |p| for i in m { if let Some(i) = p.item_mut(i) { i.note = t.clone() } }); ui.close_menu() }
+                });
+                ui.data_mut(|d| d.insert_temp(cid, s));
+                if let ItemKind::Comp(x) = &it.kind { if let Some((f, on, at)) = x.proxy.clone() {
+                    let mut v = on;
+                    if ui.checkbox(&mut v, "Use Proxy").on_hover_text(&f).changed() { let id = it.id; self.edit("Use Proxy", false, |p| if let Some(c) = p.comp_mut(id) { c.proxy = Some((f, v, at)) }); ui.close_menu() }
+                    if ui.button("Remove Proxy").clicked() { let id = it.id; self.edit("Remove Proxy", false, |p| if let Some(c) = p.comp_mut(id) { c.proxy = None }); ui.close_menu() }
+                } }
                 if it.kind != ItemKind::Folder {
                     if ui.button("Add to Current Comp").clicked() { self.insert_item(it.id); ui.close_menu() }
                     if matches!(it.kind, ItemKind::Footage(_)) && ui.button("Open in Footage Panel").clicked() { self.open_footage(it.id); ui.close_menu() }
@@ -208,7 +237,7 @@ impl App {
     }
     fn group_box(&mut self, ui: &mut Ui, p: &Project, c: &Comp, l: &Layer, g: &Group) {
         let id = egui::Id::new(("fxbox", g.uid));
-        let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+        let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(!self.prefs.more.fold_fx);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 25.), Sense::click());
         let sel = self.group == Some(g.uid);
         ui.painter().rect_filled(r, 3., if sel { EMBER_DIM } else { RAISED });
@@ -677,85 +706,9 @@ impl App {
         if ui.add_enabled(self.enabled(c), egui::Button::new(n).shortcut_text(crate::cmds::shortcut(c, ui.ctx()))).clicked() { self.group = if c == Cmd::Duplicate || c == Cmd::Delete { None } else { self.group }; self.run(c, ui.ctx()); ui.close_menu() }
     }
 
-    // ---------- Render queue ----------
-    pub fn queue_panel(&mut self, ui: &mut Ui) {
-        ui.add_space(4.);
-        let running = self.jobs.iter().any(|j| *j.state.lock().unwrap() == JobState::Running);
-        ui.horizontal(|ui| {
-            let wait = self.jobs.iter().any(|j| *j.state.lock().unwrap() == JobState::Waiting);
-            if ui.add_enabled(wait && !running, egui::Button::new(RichText::new("Render").color(BG)).fill(EMBER)).clicked() { self.start_jobs(ui.ctx()) }
-            if ui.button("Add Current Comp").clicked() { self.queue() }
-            if ui.button("Clear Completed").clicked() { self.jobs.retain(|j| matches!(*j.state.lock().unwrap(), JobState::Waiting | JobState::Running)) }
-            if !bm_ffmpeg(ui) { ui.label(RichText::new("FFmpeg belum ditemukan. GIF, urutan PNG, dan WAV tetap bisa dirender.").color(ROSE)); if ui.button("FFmpeg Settings").clicked() { self.dialog = Some(Dialog::Prefs) } }
-        });
-        ui.separator();
-        let mut del = None;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            if self.jobs.is_empty() { ui.label(RichText::new("Antrean kosong. Tekan Ctrl+M di sebuah komposisi untuk menambahkannya.").color(MUTED)); }
-            for (i, j) in self.jobs.iter_mut().enumerate() {
-                let st = j.state.lock().unwrap().clone();
-                egui::Frame::none().fill(RAISED).rounding(5.).inner_margin(8.).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&j.name).strong());
-                        ui.add_enabled_ui(st == JobState::Waiting, |ui| {
-                            let old = j.set.format;
-                            egui::ComboBox::from_id_salt(("fmt", i)).selected_text(old.label()).width(190.).show_ui(ui, |ui| for (f, n, _) in Format::ALL { ui.selectable_value(&mut j.set.format, *f, *n); });
-                            if j.set.format != old { j.set.out.set_extension(j.set.format.ext()); }
-                            let sc = [(1., "Full"), (0.5, "Half"), (1. / 3., "Third"), (0.25, "Quarter"), (2., "2x")];
-                            egui::ComboBox::from_id_salt(("sc", i)).selected_text(sc.iter().find(|s| (s.0 - j.set.scale).abs() < 0.01).map_or("", |s| s.1)).width(90.).show_ui(ui, |ui| for (s, n) in sc { ui.selectable_value(&mut j.set.scale, s, n); });
-                            if matches!(j.set.format, Format::Mp4H264 | Format::Mp4H265 | Format::Mp4H265x10 | Format::WebmVp9) { ui.add(egui::DragValue::new(&mut j.set.quality).range(0..=51).prefix("CRF ")).on_hover_text("Makin kecil makin bagus dan makin besar berkasnya. 18 hampir tanpa rugi."); }
-                            ui.checkbox(&mut j.work, "Work Area Only");
-                            if j.set.format.alpha() { ui.checkbox(&mut j.set.alpha, "Alpha"); }
-                            if j.set.format.needs_ffmpeg() { ui.checkbox(&mut j.set.audio, "Audio"); }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if st == JobState::Running { if ui.button("Stop").clicked() { j.prog.cancel.store(true, Relaxed) } } else if ui.button(ic::X).on_hover_text("Remove").clicked() { del = Some(i) }
-                        });
-                    });
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(st == JobState::Waiting, egui::Button::new("Output To...")).clicked() {
-                            let n = j.set.out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            if let Some(f) = rfd::FileDialog::new().set_file_name(n).add_filter(j.set.format.label(), &[j.set.format.ext()]).save_file() { j.set.out = f }
-                        }
-                        ui.label(RichText::new(j.set.out.display().to_string()).font(mono(11.)).color(MUTED));
-                        if st == JobState::Waiting && ui.button("Add Output Module").on_hover_text("Simpan juga dalam format lain. Tiap frame tetap dirender sekali").clicked() {
-                            let mut s = j.set.clone();
-                            s.format = if s.format == Format::Gif { Format::PngSeq } else { Format::Gif };
-                            let n = s.out.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                            s.out.set_file_name(format!("{n} {}.{}", j.more.len() + 2, s.format.ext()));
-                            j.more.push(s);
-                        }
-                    });
-                    let mut drop = None;
-                    for (k, s) in j.more.iter_mut().enumerate() {
-                        ui.add_enabled_ui(st == JobState::Waiting, |ui| ui.horizontal(|ui| {
-                            ui.add_space(18.);
-                            let old = s.format;
-                            egui::ComboBox::from_id_salt(("fmt", i, k)).selected_text(old.label()).width(190.).show_ui(ui, |ui| for (f, n, _) in Format::ALL { ui.selectable_value(&mut s.format, *f, *n); });
-                            if s.format != old { s.out.set_extension(s.format.ext()); }
-                            if s.format.alpha() { ui.checkbox(&mut s.alpha, "Alpha"); }
-                            if ui.button("Output To...").clicked() { if let Some(f) = rfd::FileDialog::new().set_file_name(s.out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).add_filter(s.format.label(), &[s.format.ext()]).save_file() { s.out = f } }
-                            ui.label(RichText::new(s.out.display().to_string()).font(mono(11.)).color(MUTED));
-                            if ui.small_button(ic::X).clicked() { drop = Some(k) }
-                        }));
-                    }
-                    if let Some(k) = drop { j.more.remove(k); }
-                    match &st {
-                        JobState::Waiting => {}
-                        JobState::Running => { let (a, b) = (j.prog.done.load(Relaxed), j.prog.total.load(Relaxed).max(1)); ui.add(egui::ProgressBar::new(a as f32 / b as f32).fill(EMBER).text(format!("{a} / {b}"))); ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
-                        JobState::Done(s) => { let f = output_file(&j.set); ui.horizontal(|ui| { ui.label(RichText::new(format!("{} Done ({s:.1} s)", ic::CHECK)).color(MINT)); if ui.button(format!("{}  Reveal in Explorer", ic::FOLDER_OPEN)).clicked() { reveal(&f) } }); }
-                        JobState::Failed(e) => { ui.horizontal_wrapped(|ui| { ui.label(RichText::new(e).color(ROSE)); if ui.button("Retry").clicked() { j.prog = Default::default(); *j.state.lock().unwrap() = JobState::Waiting } }); }
-                    }
-                });
-            }
-        });
-        if let Some(i) = del { self.jobs.remove(i); }
-        let _ = Stroke::NONE;
-    }
 }
 /// Ketersediaan FFmpeg, diperiksa sesekali saja karena menjalankan proses.
-fn bm_ffmpeg(ui: &Ui) -> bool {
+pub fn bm_ffmpeg(ui: &Ui) -> bool {
     let id = egui::Id::new("ffok");
     let now = ui.input(|i| i.time);
     if let Some((t, v)) = ui.data(|d| d.get_temp::<(f64, bool)>(id)) { if now - t < 10. { return v } }

@@ -28,7 +28,7 @@ fn main() {
         if a.get(3).is_some_and(|q| !e.kind.contains(q.as_str())) { continue }
         let s = [320., 180.];
         let mut p = Project::default();
-        let f = p.add("f", ItemKind::Footage(Footage { path: "x".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 30., dur: 4., has_audio: false, rate: 1., loops: 1, proxy: None }), None);
+        let f = p.add("f", ItemKind::Footage(Footage { path: "x".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 30., dur: 4., has_audio: false, rate: 1., loops: 1, proxy: None, interp: Default::default() }), None);
         let mut c = Comp::new(320, 180, 30., 4.);
         let mk = || { let mut l = Layer::new("L", LayerKind::Item(f), 4., s); l.tr_mut("anchor").value = Value::V3([160., 90., 0.]); l };
         let (mut l, mut b) = (mk(), Layer::new("B", LayerKind::Solid, 4., s));

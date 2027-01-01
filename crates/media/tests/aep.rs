@@ -124,7 +124,7 @@ fn sample() -> Vec<u8> {
 }
 fn open(d: &[u8]) -> (Project, u64, Vec<String>) {
     let s = parse(d, None).unwrap();
-    let p = Project { items: s.items.into_iter().map(|(id, name, kind, folder)| std::sync::Arc::new(Item { id, name, folder, kind })).collect(), ..Project::default() };
+    let p = Project { items: s.items.into_iter().map(|(id, name, kind, folder)| std::sync::Arc::new(Item { id, name, folder, kind, label: 0, note: String::new() })).collect(), ..Project::default() };
     (p, s.root, s.notes)
 }
 fn near(a: f64, b: f64) { assert!((a - b).abs() < 1e-6, "{a} != {b}") }

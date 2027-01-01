@@ -334,7 +334,7 @@ mod tests {
     use bm_render::{ContentCache, NoMedia, Renderer};
     fn render(s: &str) -> (Scene, bm_render::Buf) {
         let r = parse(s.as_bytes(), "x", None).unwrap();
-        let p = Project { items: r.items.iter().map(|(i, n, k, f)| std::sync::Arc::new(Item { id: *i, name: n.clone(), folder: *f, kind: k.clone() })).collect(), ..Default::default() };
+        let p = Project { items: r.items.iter().map(|(i, n, k, f)| std::sync::Arc::new(Item { id: *i, name: n.clone(), folder: *f, kind: k.clone(), label: 0, note: String::new() })).collect(), ..Default::default() };
         let b = Renderer::new(&p, &NoMedia, &ContentCache::default()).frame(r.root, 0., 1., true);
         (r, b)
     }

@@ -94,7 +94,7 @@ fn exr_round_trip_keeps_values_above_white() {
     let v = vec![solid([0.8, 0.4, 0.1, 1.], 100., Blend::Add), solid([0.8, 0.4, 0.1, 1.], 100., Blend::Add)];
     // View transform tidak boleh ikut tersimpan.
     let (p, id) = proj(v, k(true, true, 1));
-    let s = |f, o: &str, a| Settings { format: f, out: d.join(o), scale: 1., quality: 18, range: (0., 0.04), alpha: a, audio: false };
+    let s = |f, o: &str, a| Settings { format: f, out: d.join(o), scale: 1., quality: 18, range: (0., 0.04), alpha: a, audio: false, ..Default::default() };
     render(&p, &MediaStore::default(), id, &s(Format::ExrSeq, "a.exr", false), &Progress::default()).unwrap();
     let f = probe(&d.join("a_00000.exr")).unwrap();
     let b = bm_render::Media::frame(&MediaStore::default(), &f, 0.).unwrap();

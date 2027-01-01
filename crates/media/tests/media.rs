@@ -25,7 +25,7 @@ fn proj() -> (Project, u64) {
     (p, id)
 }
 fn set(f: Format, out: std::path::PathBuf) -> Settings {
-    Settings { format: f, out, scale: 1., quality: 12, range: (0., 1.), alpha: true, audio: true }
+    Settings { format: f, out, scale: 1., quality: 12, range: (0., 1.), alpha: true, audio: true, ..Default::default() }
 }
 #[test]
 fn png_sequence_roundtrip() {
@@ -93,7 +93,7 @@ fn cancel_leaves_no_file() {
 #[test]
 fn missing_file_is_reported_not_fatal() {
     let m = MediaStore::default();
-    let f = Footage { path: "/tidak/ada.png".into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None };
+    let f = Footage { path: "/tidak/ada.png".into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None, interp: Default::default() };
     assert!(m.frame(&f, 0.).is_none());
     assert!(m.errors.lock().unwrap().contains_key("/tidak/ada.png"));
     assert!(probe(std::path::Path::new("/tidak/ada.png")).is_err());
@@ -133,7 +133,7 @@ fn proxy_dipakai_di_pratinjau_bukan_di_hasil() {
     // Komposisi yang memuatnya tetap tampil di tempat yang sama.
     let shot = |f: Footage| { let mut p = Project::default(); let i = p.add("v", ItemKind::Footage(f), None); let mut c = Comp::new(320, 180, 25., 1.); let mut l = Layer::new("v", LayerKind::Item(i), 1., [320., 180.]); l.tr_mut("anchor").value = Value::V3([160., 90., 0.]); c.layers.push(l); let id = p.add("c", ItemKind::Comp(c), None); (p, id) };
     let see = |f: Footage| { let (p, id) = shot(f); let cc = Default::default(); bm_render::Renderer::new(&p, &m, &cc).frame(id, 0.52, 1., false) };
-    let (x, y) = (see(Footage { proxy: None, ..f.clone() }), see(f.clone()));
+    let (x, y) = (see(Footage { proxy: None, interp: Default::default(), ..f.clone() }), see(f.clone()));
     let e = x.px.iter().zip(&y.px).map(|(a, b)| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs()).sum::<f32>() / x.px.len() as f32;
     assert!(e > 0.001 && e < 0.12, "{e}");
     // Proxy yang hilang kembali ke aslinya.
@@ -142,4 +142,50 @@ fn proxy_dipakai_di_pratinjau_bukan_di_hasil() {
     // Windows mengunci berkas selama pembacanya masih hidup.
     drop(m);
     let _ = std::fs::remove_dir_all(d);
+}
+/// Render Settings dan Output Module: span, fps, crop, resize, alpha saja, penomoran, lewati yang sudah ada.
+#[test]
+fn render_settings_dan_output_module() {
+    let d = dir("modul");
+    let (p, id) = proj();
+    let (cw, ch) = { let c = p.comp(id).unwrap(); (c.w, c.h) };
+    let go = |s: &Settings| render(&p, &MediaStore::default(), id, s, &Progress::default()).unwrap();
+    let mut s = set(Format::PngSeq, d.join("x_[###].png"));
+    s.range = (0., 0.2);
+    s.om.first = 7;
+    s.om.crop = [10, 20, 0, 0];
+    go(&s);
+    let i = image::open(d.join("x_007.png")).unwrap().to_rgba8();
+    assert_eq!((i.width(), i.height()), (cw - 20, ch - 10));
+    let f = { let mut a = set(Format::PngSeq, d.join("y.png")); a.range = (0., 0.04); go(&a); image::open(d.join("y_00000.png")).unwrap().to_rgba8() };
+    assert_eq!(i.get_pixel(3, 4), f.get_pixel(23, 14));
+    // Berkas yang ada dilewati.
+    std::fs::write(d.join("x_008.png"), b"lama").unwrap();
+    s.rs.skip = true;
+    go(&s);
+    assert_eq!(std::fs::read(d.join("x_008.png")).unwrap(), b"lama");
+    s.rs = RenderSet { fps: 10., ..Default::default() };
+    s.om = OutMod { first: 0, resize: Some([64, 32]), channels: 1, ..Default::default() };
+    s.out = d.join("z.png");
+    s.range = (0., 0.5);
+    go(&s);
+    assert!(d.join("z_00004.png").is_file() && !d.join("z_00005.png").exists());
+    let a = image::open(d.join("z_00000.png")).unwrap().to_rgba8();
+    assert!((a.width(), a.height()) == (64, 32) && a.pixels().all(|p| p[3] == 255 && p[0] == p[1]));
+    for f in [Format::JpgSeq, Format::TiffSeq, Format::TgaSeq] { let mut s = set(f, d.join("s.x")); s.range = (0., 0.04); go(&s); assert_eq!(image::open(d.join(format!("s_00000.{}", f.ext()))).unwrap().width(), cw) }
+    if ffmpeg::available() {
+        for f in [Format::ProRes422Hq, Format::ProRes422Proxy, Format::MovAnim, Format::DnxHr, Format::Avi, Format::Mp3, Format::Aiff] {
+            let o = d.join(format!("v{}.{}", f as u8, f.ext()));
+            let mut s = set(f, o.clone());
+            s.range = (0., 0.4);
+            if f == Format::DnxHr { s.om.resize = Some([1280, 720]) }
+            go(&s);
+            assert!((probe(&o).unwrap().dur - 0.4).abs() < 0.1, "{f:?}");
+        }
+        let mut s = set(Format::DpxSeq, d.join("dd.dpx")); s.range = (0., 0.08); go(&s);
+        assert!(d.join("dd_00001.dpx").is_file());
+        let mut s = set(Format::Mp4H264, d.join("b.mp4")); s.om.kbps = 800; go(&s);
+        assert!(probe(&d.join("b.mp4")).is_ok());
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }

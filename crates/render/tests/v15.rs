@@ -99,7 +99,7 @@ fn clip(kind: FootageKind, f: impl Fn(&mut Layer), t: f64) -> Buf {
 fn clip_proj(kind: FootageKind, f: impl Fn(&mut Layer)) -> (Project, u64) {
     let mut p = Project::default();
     let (w, h) = (320, 180);
-    let foot = |p: &mut Project, n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: kind.clone(), w, h, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1, proxy: None }), None);
+    let foot = |p: &mut Project, n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: kind.clone(), w, h, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1, proxy: None, interp: Default::default() }), None);
     let (a, b) = (foot(&mut p, "a"), foot(&mut p, "b"));
     let mut c = Comp::new(w, h, 25., 4.);
     let mut l = Layer::new("a", LayerKind::Item(a), 4., [w as f64, h as f64]);

@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 pub const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "tga", "hdr", "exr"];
 pub const VIDEO_EXT: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mpg", "mpeg", "ts", "wmv", "flv", "gif"];
-pub const AUDIO_EXT: &[&str] = &["wav", "mp3", "aac", "m4a", "flac", "ogg", "opus", "wma"];
+pub const AUDIO_EXT: &[&str] = &["wav", "mp3", "aac", "m4a", "flac", "ogg", "opus", "wma", "aif", "aiff"];
 
 /// Berkas yang menjadi komposisi berisi banyak layer.
 pub const MODEL_EXT: &[&str] = &["glb", "gltf", "obj", "stl"];
@@ -59,20 +59,20 @@ pub fn probe(path: &Path) -> Result<Footage, String> {
     }
     if IMAGE_EXT.contains(&e.as_str()) {
         let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.into_dimensions().map_err(|e| format!("Gambar tidak bisa dibaca: {e}"))?;
-        return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None });
+        return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None, interp: Default::default() });
     }
     if is_model(path) {
         let z = model(path)?.size();
-        return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None });
+        return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None, interp: Default::default() });
     }
     if e == "psd" || e == "psb" {
         let p = psd::read(path)?;
-        return Ok(Footage { path: ps, kind: FootageKind::Psd { layer: None }, w: p.w as u32, h: p.h as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None });
+        return Ok(Footage { path: ps, kind: FootageKind::Psd { layer: None }, w: p.w as u32, h: p.h as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None, interp: Default::default() });
     }
     if e == "wav" {
         if let Ok(r) = hound::WavReader::open(path) {
             let dur = r.duration() as f64 / r.spec().sample_rate as f64;
-            return Ok(Footage { path: ps, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio: true, rate: 1., loops: 1, proxy: None });
+            return Ok(Footage { path: ps, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio: true, rate: 1., loops: 1, proxy: None, interp: Default::default() });
         }
     }
     if VIDEO_EXT.contains(&e.as_str()) || AUDIO_EXT.contains(&e.as_str()) {
@@ -111,7 +111,8 @@ pub fn sequence(path: &Path, fps: f64) -> Result<Footage, String> {
     Ok(f)
 }
 
-fn load_image(p: &str) -> Result<Buf, String> {
+/// `raw`: warna tidak dikalikan alpha, supaya alpha bisa ditafsirkan ulang.
+fn load_image(p: &str, raw: bool) -> Result<Buf, String> {
     let i = image::ImageReader::open(p).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.decode().map_err(|e| e.to_string())?;
     // Berkas lebih dari 8 bit dibaca utuh. EXR dan HDR berisi cahaya linear, jadi dikodekan dulu.
     let light = matches!(i.color(), image::ColorType::Rgb32F | image::ColorType::Rgba32F);
@@ -123,11 +124,12 @@ fn load_image(p: &str) -> Result<Buf, String> {
         for (o, q) in b.px.iter_mut().zip(i.pixels()) {
             let a = if q[3].is_finite() { q[3].clamp(0., 1.) } else { 0. };
             let k = if pre && a > 0. { 1. / a } else { 1. };
-            *o = [0, 1, 2, 3].map(|c| if c == 3 { a } else { let v = if q[c].is_finite() { (q[c] * k).clamp(-64., 65_504.) } else { 0. }; (if light { bm_render::view::enc(v) } else { v }) * a });
+            *o = [0, 1, 2, 3].map(|c| if c == 3 { a } else { let v = if q[c].is_finite() { (q[c] * k).clamp(-64., 65_504.) } else { 0. }; (if light { bm_render::view::enc(v) } else { v }) * if raw { 1. } else { a } });
         }
         return Ok(b);
     }
     let i = i.into_rgba8();
+    if raw { let mut b = Buf::new(i.width() as usize, i.height() as usize, 1.); for (o, q) in b.px.iter_mut().zip(i.pixels()) { *o = q.0.map(|v| v as f32 / 255.) } return Ok(b) }
     Ok(Buf::from_rgba8(i.width() as usize, i.height() as usize, &i))
 }
 
@@ -238,28 +240,50 @@ pub fn load_aux(p: &str) -> Result<bm_render::Aux, String> {
     }
     Ok(bm_render::Aux { w, h, ch, meta })
 }
-impl Media for MediaStore {
-    fn aux(&self, f: &Footage, t: f64) -> Option<Arc<bm_render::Aux>> {
-        let p = match &f.kind { FootageKind::Image => f.path.clone(), FootageKind::Sequence { files } => files.get(((t * f.fps + 1e-3).floor().max(0.) as usize) % files.len().max(1))?.clone(), _ => return None };
-        if ext(Path::new(&p)) != "exr" { return None }
-        let mut g = self.aux.lock().unwrap();
-        if let Some(a) = g.iter().find(|a| a.0 == p) { return a.1.clone() }
-        // Berkas rusak tidak boleh menghentikan aplikasi.
-        let a = std::panic::catch_unwind(|| load_aux(&p)).ok().and_then(Result::ok).map(Arc::new);
-        if g.len() > 3 { g.remove(0); }
-        g.push((p, a.clone()));
-        a
+/// Terapkan Interpret Footage pada satu frame.
+fn read_as(b: &Buf, q: &bm_core::Interp2, second: bool, raw: bool) -> Buf {
+    let mut o = b.clone();
+    let m = q.matte.map(|v| v as f32);
+    if q.alpha > 0 || q.invert {
+        for p in &mut o.px {
+            let a = p[3];
+            // Warna apa adanya dari berkas.
+            let c = if raw { [p[0], p[1], p[2]] } else if a > 1e-6 { [p[0] / a, p[1] / a, p[2] / a] } else { [0.; 3] };
+            let a = if q.alpha == 2 { 1. } else if q.invert { 1. - a } else { a };
+            *p = if q.alpha == 1 { [0, 1, 2, 3].map(|i| if i == 3 { a } else { (c[i] - m[i] * (1. - a)).max(0.) }) } else { [c[0] * a, c[1] * a, c[2] * a, a] };
+        }
     }
-    fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>> {
-        self.frame_small(f, t, 1.)
+    if q.field > 0 && o.h > 2 {
+        // Satu field mengisi seluruh gambar; baris di antaranya rata-rata tetangganya.
+        let keep = usize::from((q.field == 2) != second);
+        let (w, h) = (o.w, o.h);
+        for y in (0..h).filter(|y| y % 2 != keep) {
+            let (u, d) = (if y == 0 { y + 1 } else { y - 1 }, if y + 1 < h { y + 1 } else { y - 1 });
+            for x in 0..w { let (a, b) = (o.px[u * w + x], o.px[d * w + x]); o.px[y * w + x] = [0, 1, 2, 3].map(|i| (a[i] + b[i]) / 2.) }
+        }
     }
-    fn frame_small(&self, f: &Footage, t: f64, s: f32) -> Option<Arc<Buf>> {
+    if (q.par - 1.).abs() > 1e-4 {
+        let w = ((o.w as f64 * q.par).round() as usize).clamp(1, 32_768);
+        let mut r = Buf::new(w, o.h, o.scale);
+        let k = o.w as f32 / w as f32;
+        for y in 0..o.h { for x in 0..w {
+            let p = ((x as f32 + 0.5) * k - 0.5).clamp(0., o.w as f32 - 1.);
+            let (i, f) = (p as usize, p.fract());
+            let (a, b) = (o.px[y * o.w + i], o.px[y * o.w + (i + 1).min(o.w - 1)]);
+            r.px[y * w + x] = [0, 1, 2, 3].map(|c| a[c] + (b[c] - a[c]) * f);
+        } }
+        return r;
+    }
+    o
+}
+impl MediaStore {
+    fn frame_raw(&self, f: &Footage, t: f64, s: f32) -> Option<Arc<Buf>> {
         if let Some((p, true)) = &f.proxy {
             // Proxy berisi klip yang sama dalam ukuran kecil; bila hilang, kembali ke aslinya.
             if !self.errors.lock().unwrap().contains_key(p) {
                 if let Some((w, h)) = self.proxy_size(p) {
-                    let q = Footage { path: p.clone(), kind: FootageKind::Video, w, h, proxy: None, ..f.clone() };
-                    if let Some(b) = self.frame_small(&q, t, 1.) { let mut b = (*b).clone(); b.scale = w as f32 / f.w as f32; return Some(Arc::new(b)) }
+                    let q = Footage { path: p.clone(), kind: FootageKind::Video, w, h, proxy: None, interp: Default::default(), ..f.clone() };
+                    if let Some(b) = self.frame_raw(&q, t, 1.) { let mut b = (*b).clone(); b.scale = w as f32 / f.w as f32; return Some(Arc::new(b)) }
                 }
             }
         }
@@ -284,7 +308,7 @@ impl Media for MediaStore {
             return None;
         }
         if f.kind != FootageKind::Video {
-            return match if let FootageKind::Psd { layer } = f.kind { self.psd_layer(&k.0, layer) } else { load_image(&k.0) } {
+            return match if let FootageKind::Psd { layer } = f.kind { self.psd_layer(&k.0, layer) } else { load_image(&k.0, false) } {
                 Ok(b) => {
                     let b = Arc::new(b);
                     self.put(k, b.clone());
@@ -315,6 +339,41 @@ impl Media for MediaStore {
                 None
             }
         }
+    }
+}
+impl Media for MediaStore {
+    fn aux(&self, f: &Footage, t: f64) -> Option<Arc<bm_render::Aux>> {
+        let p = match &f.kind { FootageKind::Image => f.path.clone(), FootageKind::Sequence { files } => files.get(((t * f.fps + 1e-3).floor().max(0.) as usize) % files.len().max(1))?.clone(), _ => return None };
+        if ext(Path::new(&p)) != "exr" { return None }
+        let mut g = self.aux.lock().unwrap();
+        if let Some(a) = g.iter().find(|a| a.0 == p) { return a.1.clone() }
+        // Berkas rusak tidak boleh menghentikan aplikasi.
+        let a = std::panic::catch_unwind(|| load_aux(&p)).ok().and_then(Result::ok).map(Arc::new);
+        if g.len() > 3 { g.remove(0); }
+        g.push((p, a.clone()));
+        a
+    }
+    fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>> {
+        self.frame_small(f, t, 1.)
+    }
+    fn frame_small(&self, f: &Footage, t: f64, s: f32) -> Option<Arc<Buf>> {
+        let q = &f.interp;
+        if q.plain() { return self.frame_raw(f, t, s) }
+        // Proxy sudah berupa gambar biasa; hanya bentuk pikselnya yang masih perlu diluruskan.
+        let s = if q.field > 0 { 1. } else { s };
+        let p = f.fps * t + 1e-3;
+        let second = q.field > 0 && f.fps > 0. && p.fract() >= 0.5;
+        let n = if f.fps > 0. { p.floor() as i64 } else { 0 };
+        let raw = matches!(f.kind, FootageKind::Image | FootageKind::Sequence { .. }) && (q.alpha > 0 || q.invert);
+        let k = (format!("{}|{:?}|{:?}|{s}|{second}|{}", f.path, q, f.kind == FootageKind::Video, if let FootageKind::Psd { layer } = f.kind { layer.map_or(-1, |l| l as i64) } else { 0 }), n);
+        if let Some(b) = self.get(&k) { return Some(b) }
+        let b = if raw {
+            let path = if let FootageKind::Sequence { files } = &f.kind { files.get((n.max(0) as usize) % files.len().max(1))?.clone() } else { f.path.clone() };
+            match load_image(&path, true) { Ok(b) => Arc::new(b), Err(e) => { self.fail(&f.path, e); return None } }
+        } else { self.frame_raw(f, t, s)? };
+        let b = Arc::new(read_as(&b, q, second, raw));
+        self.put(k, b.clone());
+        Some(b)
     }
     fn model(&self, f: &Footage) -> Option<Arc<bm_render::mesh::Model>> {
         let mut m = self.models.lock().unwrap();
@@ -393,4 +452,33 @@ pub fn relink(p: &mut bm_core::Project, dir: &Path) -> usize {
         }
     }
     n
+}
+#[cfg(test)]
+mod interpret_tests {
+    use super::*;
+    #[test]
+    fn tafsir_alpha_field_dan_bentuk_piksel() {
+        let d = std::env::temp_dir().join(format!("bm-tafsir-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("a.png");
+        // Warna merah setengah tembus pandang yang sudah dikalikan alpha.
+        image::save_buffer(&p, &[128, 0, 0, 128].repeat(16), 4, 4, image::ColorType::Rgba8).unwrap();
+        let m = MediaStore::default();
+        let f = probe(&p).unwrap();
+        let see = |q: bm_core::Interp2| m.frame(&Footage { interp: q, ..f.clone() }, 0.).unwrap();
+        let n = |b: &Buf| b.px[5];
+        let near = |a: [f32; 4], b: [f32; 4]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01), "{a:?} {b:?}");
+        let q = bm_core::Interp2::default();
+        near(n(&see(q.clone())), [0.25, 0., 0., 0.5]);
+        near(n(&see(bm_core::Interp2 { alpha: 1, ..q.clone() })), [0.5, 0., 0., 0.5]);
+        near(n(&see(bm_core::Interp2 { alpha: 2, ..q.clone() })), [0.5, 0., 0., 1.]);
+        let w = see(bm_core::Interp2 { par: 1.5, ..q.clone() });
+        assert_eq!((w.w, w.h), (6, 4));
+        // Field: baris genap merah, baris ganjil biru.
+        let px: Vec<u8> = (0..16).flat_map(|i| if i / 4 % 2 == 0 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
+        let b = Buf::from_rgba8(4, 4, &px);
+        let u = |field, second| read_as(&b, &bm_core::Interp2 { field, ..q.clone() }, second, false);
+        for (f, s, c) in [(1, false, 0), (1, true, 2), (2, false, 2), (2, true, 0)] { assert!(u(f, s).px.iter().all(|p| p[c] > 0.99 && p[2 - c] < 0.01), "{f} {s}") }
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }

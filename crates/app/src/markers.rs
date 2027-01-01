@@ -161,7 +161,7 @@ impl App {
                 ui.label("Duration");
                 ui.horizontal(|ui| {
                     ui.add(egui::DragValue::new(&mut m.dur).range(0. ..=86400.).speed(1. / c.fps).max_decimals(3).suffix(" dtk"));
-                    ui.weak(c.timecode(m.dur));
+                    ui.weak(c.length(m.dur));
                 });
                 ui.end_row();
                 ui.label("Comment");

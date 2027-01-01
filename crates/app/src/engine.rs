@@ -303,12 +303,22 @@ pub struct AudioOut {
     _stream: Option<cpal::Stream>,
 }
 impl AudioOut {
+    /// Nama perangkat keluaran yang terpasang.
     #[cfg(feature = "audio")]
-    pub fn new() -> Self {
+    pub fn devices() -> Vec<String> {
+        use cpal::traits::{DeviceTrait, HostTrait};
+        cpal::default_host().output_devices().map(|d| d.filter_map(|d| d.name().ok()).collect()).unwrap_or_default()
+    }
+    #[cfg(not(feature = "audio"))]
+    pub fn devices() -> Vec<String> { vec![] }
+    #[cfg(feature = "audio")]
+    pub fn new(name: &str) -> Self {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let sh = Arc::new(AudioShared::default());
         let none = |sh| AudioOut { sh, rate: 48_000, _stream: None };
-        let Some(dev) = cpal::default_host().default_output_device() else { return none(sh) };
+        let host = cpal::default_host();
+        let own = (!name.is_empty()).then(|| host.output_devices().ok()?.find(|d| d.name().is_ok_and(|n| n == name))).flatten();
+        let Some(dev) = own.or_else(|| host.default_output_device()) else { return none(sh) };
         let Ok(cfg) = dev.default_output_config() else { return none(sh) };
         let (rate, ch) = (cfg.sample_rate().0, cfg.channels().max(1) as usize);
         let s = sh.clone();
@@ -341,7 +351,7 @@ impl AudioOut {
         AudioOut { sh, rate, _stream: st }
     }
     #[cfg(not(feature = "audio"))]
-    pub fn new() -> Self {
+    pub fn new(_: &str) -> Self {
         AudioOut { sh: Arc::default(), rate: 48_000 }
     }
 }

@@ -269,8 +269,11 @@ pub fn crop(c: &mut Comp, r: [f64; 4]) {
     let (x0, y0) = (r[0].max(0.).floor(), r[1].max(0.).floor());
     let (w, h) = ((r[2].min(c.w as f64) - x0).max(2.).round(), (r[3].min(c.h as f64) - y0).max(2.).round());
     (c.w, c.h) = (w as u32 / 2 * 2, h as u32 / 2 * 2);
+    shift(c, [-x0, -y0]);
+}
+/// Geser seluruh isi komposisi.
+pub fn shift(c: &mut Comp, d: [f64; 2]) {
     let add = |v: &mut Value, d: [f64; 2]| *v = match &*v { Value::V3(p) => Value::V3([p[0] + d[0], p[1] + d[1], p[2]]), Value::V2(p) => Value::V2([p[0] + d[0], p[1] + d[1]]), x => x.clone() };
-    let d = [-x0, -y0];
     for l in c.layers.iter_mut().filter(|l| l.parent.is_none()) {
         let p = l.tr_mut("position");
         add(&mut p.value, d);
@@ -278,7 +281,7 @@ pub fn crop(c: &mut Comp, r: [f64; 4]) {
         p.keys.iter_mut().for_each(|k| add(&mut k.v, d));
         if let Some(p) = l.root.child_mut("camera").and_then(|g| g.prop_mut("target")) { add(&mut p.value, d); p.keys.iter_mut().for_each(|k| add(&mut k.v, d)) }
     }
-    c.guides.iter_mut().for_each(|g| g.at += if g.vertical { -x0 } else { -y0 });
+    c.guides.iter_mut().for_each(|g| g.at += if g.vertical { d[0] } else { d[1] });
 }
 /// Gelapkan semua kecuali `roi`.
 pub fn dim(pt: &egui::Painter, img: Rect, r: Rect) {

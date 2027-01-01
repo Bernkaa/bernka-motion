@@ -289,11 +289,19 @@ impl App {
         let to = |q: [f64; 2]| pos2(img.left() + (q[0] * z) as f32, img.top() + (q[1] * z) as f32);
         let from = |m: Pos2| [((m.x - img.left()) as f64) / z, ((m.y - img.top()) as f64) / z];
         if self.view.grid {
-            for i in 1..16 {
-                let (x, y) = (i as f64 / 16. * c.w as f64, i as f64 / 9. * c.h as f64);
-                pt.line_segment([to([x, 0.]), to([x, c.h as f64])], Stroke::new(1f32, Color32::from_white_alpha(28)));
-                if i < 9 {
-                    pt.line_segment([to([0., y]), to([c.w as f64, y])], Stroke::new(1f32, Color32::from_white_alpha(28)));
+            let m = &self.prefs.more;
+            let (step, sub, k) = (m.grid_px.max(4.), m.grid_sub.max(1), Color32::from_rgb(m.grid_color[0], m.grid_color[1], m.grid_color[2]));
+            let d = step / sub as f64;
+            // Anak garis disembunyikan saat terlalu rapat di layar.
+            let fine = d * z > 5.;
+            for ax in 0..2 {
+                let end = [c.w as f64, c.h as f64][ax];
+                let other = [c.h as f64, c.w as f64][ax];
+                let mut i = 1;
+                while i as f64 * d < end && i < 4000 {
+                    let (v, big) = (i as f64 * d, i % sub == 0);
+                    if big || fine { let q = |o: f64| if ax == 0 { to([v, o]) } else { to([o, v]) }; pt.line_segment([q(0.), q(other)], Stroke::new(1f32, k.gamma_multiply(if big { 0.45 } else { 0.18 }))); }
+                    i += 1;
                 }
             }
         }
@@ -458,7 +466,7 @@ impl App {
             let base = v[ax] - now[ax];
             let size = [c.w as f64, c.h as f64][ax];
             let mut at: Vec<f64> = if lines { c.guides.iter().filter(|g| g.vertical == (ax == 0)).map(|g| g.at).collect() } else { vec![] };
-            if grid { let n = [16, 9][ax]; at.extend((0..=n).map(|i| i as f64 / n as f64 * size)) }
+            if grid { let d = (self.prefs.more.grid_px.max(4.) / self.prefs.more.grid_sub.max(1) as f64).max(1.); at.extend((0..=(size / d) as usize).map(|i| i as f64 * d)) }
             let best = at.iter().flat_map(|g| [lo, (lo + hi) / 2., hi].map(|e| g - (e + base + dx[ax]))).filter(|d| d.abs() < lim).min_by(|a, b| a.abs().total_cmp(&b.abs()));
             if let Some(d) = best { dx[ax] += d }
         }

@@ -55,15 +55,38 @@ impl App {
                         ui.label("Duration");
                         ui.horizontal(|ui| {
                             ui.add(egui::DragValue::new(&mut f.c.dur).range(0.04..=86400.).speed(0.1).max_decimals(3).suffix(" dtk"));
-                            ui.weak(f.c.timecode(f.c.dur));
+                            ui.weak(f.c.length(f.c.dur));
                         });
                         ui.end_row();
                         ui.label("Background Color");
                         if let Some(n) = crate::widgets::color_edit(ui, [f.c.bg[0], f.c.bg[1], f.c.bg[2], 1.]) { f.c.bg = [n[0], n[1], n[2]] }
                         ui.end_row();
+                        ui.label("Start Timecode");
+                        ui.horizontal(|ui| {
+                            let id = ui.id().with("mulai");
+                            let mut s = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| f.c.timecode(0.));
+                            let r = ui.add(egui::TextEdit::singleline(&mut s).desired_width(100.));
+                            if r.changed() { let free = Comp { start: 0, dur: 1e7, ..Comp::new(4, 4, f.c.fps, 1e7) }; if let Some(t) = crate::menus::parse_time(&s, 0., &free) { f.c.start = free.frame_of(t) } }
+                            if r.lost_focus() { ui.data_mut(|d| d.remove::<String>(id)) } else if r.has_focus() { ui.data_mut(|d| d.insert_temp(id, s)) }
+                            if (f.c.fps - f.c.fps.round()).abs() > 1e-3 && matches!(f.c.fps.round() as u32, 30 | 60) { ui.checkbox(&mut f.c.drop, "Drop Frame"); }
+                        });
+                        ui.end_row();
+                        if let Some(o) = f.id.and_then(|i| self.proj.comp(i)).filter(|o| (o.w, o.h) != (f.c.w, f.c.h)) {
+                            let _ = o;
+                            ui.label("Anchor").on_hover_text("Bagian gambar yang tetap di tempatnya saat ukuran komposisi berubah");
+                            egui::Grid::new("jangkar").spacing([2., 2.]).show(ui, |ui| for y in 0..3u8 { for x in 0..3u8 { let on = f.anchor == [x, y]; if ui.add_sized([18., 18.], egui::SelectableLabel::new(on, if on { "●" } else { "·" })).clicked() { f.anchor = [x, y] } } ui.end_row() });
+                            ui.end_row();
+                        }
+                        ui.label("When Nested").on_hover_text("Berlaku saat komposisi ini dipakai di komposisi lain");
+                        ui.vertical(|ui| {
+                            ui.checkbox(&mut f.c.keep_fps, "Preserve frame rate");
+                            ui.checkbox(&mut f.c.keep_res, "Preserve resolution");
+                        });
+                        ui.end_row();
                         ui.label("Motion Blur");
                         ui.horizontal(|ui| {
                             ui.add(egui::DragValue::new(&mut f.c.shutter).range(0. ..=720.).suffix("° shutter"));
+                            ui.add(egui::DragValue::new(&mut f.c.phase).range(-360. ..=360.).suffix("° phase"));
                             ui.add(egui::DragValue::new(&mut f.c.mb_samples).range(2..=64).suffix(" sampel"));
                         });
                         ui.end_row();
@@ -76,12 +99,15 @@ impl App {
                     let mut c = f.c.clone();
                     c.dur = c.snap(c.dur).max(1. / c.fps);
                     let n = f.name.trim().to_string();
+                    let anchor = f.anchor;
                     if let Some(id) = f.id {
                         self.edit("Composition Settings", false, |p| {
                             if let Some(i) = p.item_mut(id) { i.name = n }
                             if let Some(o) = p.comp_mut(id) {
                                 // Layer yang memenuhi komposisi ikut memanjang.
                                 let od = o.dur;
+                                let shift = [(c.w as f64 - o.w as f64) * anchor[0] as f64 / 2., (c.h as f64 - o.h as f64) * anchor[1] as f64 / 2.];
+                                if shift != [0.; 2] { crate::paint::shift(o, shift) }
                                 let layers = std::mem::take(&mut o.layers);
                                 let work = if (o.work.1 - od).abs() < 1e-6 || o.work.1 > c.dur { (o.work.0.min(c.dur - 1. / c.fps), c.dur) } else { o.work };
                                 *o = Comp { layers, work, ..c.clone() };
@@ -193,69 +219,7 @@ impl App {
                     match self.queue_batch(&table.clone(), &dir.clone(), &name.clone()) { Ok(n) => { self.say(format!("{n} versi masuk antrean. Tekan Render.")); keep = false } Err(e) => self.err(e) }
                 }
             }
-            Dialog::Prefs => {
-                let mut p = self.prefs.clone();
-                let mut clear = false;
-                keep &= window(ctx, "Preferences", 440., |ui| {
-                    egui::Grid::new("pf").num_columns(2).spacing([14., 10.]).show(ui, |ui| {
-                        ui.label("Preview Memory");
-                        ui.add(egui::Slider::new(&mut p.cache_mb, 256..=16384).logarithmic(true).suffix(" MB"));
-                        ui.end_row();
-                        ui.label("Disk Cache");
-                        ui.horizontal(|ui| {
-                            ui.add(egui::Slider::new(&mut p.disk_gb, 0..=200).logarithmic(true).smallest_positive(1.).custom_formatter(|v, _| if v < 1. { "Off".into() } else { format!("{v:.0} GB") }));
-                            if ui.button(format!("Empty ({} MB)", self.engine.disk.bytes() >> 20)).clicked() { self.engine.disk.clear(); clear = true }
-                        });
-                        ui.end_row();
-                        ui.label("Rendering");
-                        ui.vertical(|ui| {
-                            ui.checkbox(&mut p.gpu, "GPU Acceleration").on_hover_text("Dipakai hanya bila hasilnya sama dengan CPU dan lebih cepat di komputer ini. Pemeriksaan berjalan sendiri sekali setiap aplikasi dibuka.");
-                            ui.label(RichText::new(bm_render::gpu::status()).small().color(MUTED));
-                        });
-                        ui.end_row();
-                        ui.label("Auto-Save");
-                        ui.add(egui::DragValue::new(&mut p.autosave_min).range(0..=60).custom_formatter(|v, _| if v == 0. { "Off".into() } else { format!("tiap {v} menit") }));
-                        ui.end_row();
-                        ui.label("Updates");
-                        ui.checkbox(&mut p.auto_update, "Install automatically").on_hover_text("Versi baru diunduh di latar belakang dan dipasang saat aplikasi ditutup.");
-                        ui.end_row();
-                        ui.label("UI Scale");
-                        ui.horizontal(|ui| for (z, n) in [(0.85, "Small"), (1., "Normal"), (1.2, "Large"), (1.4, "Extra Large")] {
-                            if ui.selectable_label((p.zoom - z).abs() < 0.03, n).clicked() { p.zoom = z; ctx.set_zoom_factor(z) }
-                        });
-                        ui.end_row();
-                        if cfg!(windows) {
-                            ui.label("Graphics");
-                            ui.checkbox(&mut p.opengl, "Use OpenGL").on_hover_text("Nyalakan hanya bila tampilan rusak atau berkedip. Berlaku setelah aplikasi dibuka ulang.");
-                            ui.end_row();
-                        }
-                        ui.label("Video Decoding");
-                        ui.checkbox(&mut p.hw, "Hardware Accelerated Decoding").on_hover_text("Video dibuka oleh kartu grafis. Coba nyalakan untuk video 4K; matikan bila gambarnya rusak atau justru lebih lambat.");
-                        ui.end_row();
-                        ui.label("FFmpeg Folder");
-                        ui.horizontal(|ui| {
-                            ui.label(p.ffmpeg.as_ref().map_or("Default".into(), |d| d.display().to_string()));
-                            if ui.button("Browse...").clicked() { if let Some(d) = rfd::FileDialog::new().pick_folder() { p.ffmpeg = Some(d) } }
-                            if p.ffmpeg.is_some() && ui.button("Use Default").clicked() { p.ffmpeg = None }
-                        });
-                        ui.end_row();
-                    });
-                    ui.add_space(4.);
-                    ui.label(RichText::new("FFmpeg membaca video dan membuat MP4, MOV, WebM. Sudah disertakan di installer Windows; pilih folder lain hanya bila ingin versi sendiri.").small().color(MUTED));
-                    ui.add_space(8.);
-                    clear = ui.button(format!("Empty Memory Cache ({} MB)", self.engine.bytes() >> 20)).clicked();
-                });
-                if clear { self.engine.clear(); self.stale() }
-                if serde_json::to_string(&p).ok() != serde_json::to_string(&self.prefs).ok() {
-                    if p.disk_gb != self.prefs.disk_gb { self.engine.disk.set_limit((p.disk_gb as u64) << 30) }
-                    if p.hw != self.prefs.hw { bm_media::ffmpeg::HW.store(p.hw, std::sync::atomic::Ordering::Relaxed); self.engine.media.clear() }
-                    if p.gpu != self.prefs.gpu { bm_render::gpu::set_enabled(p.gpu); self.engine.clear(); self.stale() }
-                    self.engine.limit.store(p.cache_mb << 20, std::sync::atomic::Ordering::Relaxed);
-                    bm_media::ffmpeg::set_dir(p.ffmpeg.clone());
-                    self.prefs = p;
-                    self.prefs.save();
-                }
-            }
+            Dialog::Prefs => keep &= self.prefs_dialog(ctx),
             Dialog::Color => {
                 let mut k = self.proj.color.clone();
                 keep &= window(ctx, "Project Settings", 440., |ui| {

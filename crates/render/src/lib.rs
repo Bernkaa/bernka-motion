@@ -720,7 +720,7 @@ impl<'r> Renderer<'r> {
         if self.motion_blur && c.motion_blur && l.motion_blur {
             let sh = c.shutter / 360. / c.fps;
             let at = |f: f64| {
-                let tt = t + (f - 0.5) * sh;
+                let tt = t + (f - 0.5) * sh + c.phase / 360. / c.fps;
                 let m = layer_matrix(self.proj, c, l, tt);
                 let cam = if l.three_d { camera_view(self.proj, c, tt) } else { sc.cam };
                 (self.homography(m, l, &cam, s as f64), m)
@@ -908,7 +908,8 @@ impl<'r> Renderer<'r> {
     }
     /// Waktu di dalam komposisi bersarang; `None` di luar durasinya.
     fn nested_time(&self, c: &Comp, l: &Layer, x: &Comp, t: f64) -> Option<f64> {
-        let st = self.source_time(c, l, t);
+        let mut st = self.source_time(c, l, t);
+        if x.keep_fps { st = ((st * x.fps + 1e-3).floor() + 1e-6) / x.fps }
         // Tepat di ujung durasi tetap menampilkan frame terakhir.
         (-1e-6..x.dur + 1e-6).contains(&st).then(|| st.min(x.dur - 0.5 / x.fps).max(0.))
     }
@@ -957,7 +958,14 @@ impl<'r> Renderer<'r> {
                         self.media.frame_small(f, st.max(0.), s)?
                     }
                 }
-                ItemKind::Comp(x) => Arc::new(self.comp(x, self.nested_time(c, l, x, t)?, s, depth + 1)),
+                ItemKind::Comp(x) => {
+                    let st = self.nested_time(c, l, x, t)?;
+                    if let Some((p, true, at)) = &x.proxy {
+                        let f = Footage { path: p.clone(), kind: bm_core::FootageKind::Video, w: x.w, h: x.h, fps: x.fps, dur: x.dur, has_audio: false, rate: 1., loops: 1, proxy: Some((p.clone(), true)), interp: Default::default() };
+                        if st >= *at { if let Some(b) = self.media.frame_small(&f, st - at, 1.) { return Some(b) } }
+                    }
+                    Arc::new(self.comp(x, st, if x.keep_res { 1. } else { s }, depth + 1))
+                }
                 ItemKind::Folder => return None,
             },
             LayerKind::Solid => {

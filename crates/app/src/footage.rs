@@ -30,7 +30,7 @@ impl App {
         if f.kind == FootageKind::Model { return self.insert_item(item) }
         let mut p = Project { color: self.proj.color.clone(), ..Project::default() };
         let (fps, dur) = (if f.fps > 0. { f.fps } else { 30. }, if f.dur > 0. { f.dur } else { 5. });
-        let (w, h) = if f.w > 0 { (f.w, f.h) } else { (1280, 720) };
+        let (w, h) = if f.w > 0 { f.size() } else { (1280, 720) };
         let inner = p.add(&it.name, it.kind.clone(), None);
         let mut c = Comp::new(w, h, fps, dur);
         let mut l = Layer::new(&it.name, LayerKind::Item(inner), dur, [w as f64, h as f64]);

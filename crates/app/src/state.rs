@@ -5,6 +5,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{mpsc, Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,10 +87,12 @@ pub struct Prefs {
     pub shape_width: f64,
     /// Gaya teks terakhir, dipakai layer teks berikutnya.
     pub last_text: Option<bm_core::rich::Style>,
+    pub tpl: crate::queue::Templates,
+    pub more: crate::prefs::More,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false, last_text: None, cols: 0, shape_fill: Some([0.95, 0.55, 0.25, 1.]), shape_stroke: None, shape_width: 6. }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false, last_text: None, cols: 0, shape_fill: Some([0.95, 0.55, 0.25, 1.]), shape_stroke: None, shape_width: 6., tpl: Default::default(), more: Default::default() }
     }
 }
 pub fn config_dir() -> PathBuf {
@@ -98,12 +101,13 @@ pub fn config_dir() -> PathBuf {
 }
 /// Folder cache frame: data lokal, bukan yang ikut tersinkron antar komputer.
 pub fn cache_dir() -> PathBuf {
+    if let Some(d) = crate::prefs::CACHE.lock().unwrap().clone() { return d.join("Frame Cache") }
     let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA").map(PathBuf::from) } else { std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))) };
     base.unwrap_or_else(std::env::temp_dir).join("BernkaMotion").join("Frame Cache")
 }
 impl Prefs {
     pub fn load() -> Prefs {
-        std::fs::read_to_string(config_dir().join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(config_dir().join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).map(|p: Prefs| { *crate::prefs::CACHE.lock().unwrap() = p.more.cache_dir.clone(); p }).unwrap_or_default()
     }
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(config_dir());
@@ -128,7 +132,8 @@ pub struct Job {
     pub set: export::Settings,
     /// Output Module tambahan; framenya dirender sekali untuk semuanya.
     pub more: Vec<export::Settings>,
-    pub work: bool,
+    /// Ikut dirender saat tombol Render ditekan.
+    pub on: bool,
     pub state: Arc<Mutex<JobState>>,
     pub prog: Arc<export::Progress>,
 }
@@ -139,6 +144,8 @@ pub struct CompForm {
     pub c: Comp,
     /// Buat dari footage ini.
     pub from: Option<u64>,
+    /// Titik yang diam saat ukuran berubah: 0, 1, 2 = awal, tengah, akhir.
+    pub anchor: [u8; 2],
 }
 pub enum Dialog {
     /// Laporan Measure Performance.
@@ -266,6 +273,9 @@ pub struct App {
     pub test: Option<crate::selftest::SelfTest>,
     pub gesture: u64,
     pub jobs: Vec<Job>,
+    pub qui: crate::queue::QueueUi,
+    /// Menghentikan seluruh antrean, bukan hanya yang sedang berjalan.
+    pub queue_stop: Arc<std::sync::atomic::AtomicBool>,
     pub show_queue: bool,
     pub tx: mpsc::Sender<Msg>,
     pub rx: mpsc::Receiver<Msg>,
@@ -317,7 +327,7 @@ impl App {
         let mut a = App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, look: 1, looks: Default::default(), look_last: 1, span: (0., 0.), play_from: 0., warm: false, only_audio: false, scrub: None, last_touch: 0., waves: Default::default(), snaps: Default::default(), full: false, paste_how: 0, shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
-            audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
+            audio: AudioOut::new(&prefs.more.audio_dev), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], qui: Default::default(), queue_stop: Arc::default(), show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., was: None, focus_text: false, text_sel: None, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), adapted: false, swapped: false, play_tab: false, alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         a.load_mine();
@@ -500,6 +510,7 @@ impl App {
             l.name = format!("{base} {n}");
         }
         let id = l.id;
+        self.prefs.more.fresh(&self.proj, &mut l);
         self.edit_comp("New Layer", false, |c| c.layers.insert(at, l));
         self.select(id, false);
         Some(id)
@@ -519,7 +530,9 @@ impl App {
         }
         let (Some((size, dur)), Some(it)) = (self.proj.item_size(item), self.proj.item(item)) else { return };
         let (cs, cd, name, t) = (self.size(), self.cur().map_or(10., |c| c.dur), it.name.clone(), self.time);
-        let mut l = Layer::new(&name, LayerKind::Item(item), if dur > 0. { dur } else { cd }, cs);
+        let still = self.prefs.more.still_len;
+        let (t, len) = if self.prefs.more.at_start { (0., dur) } else { (t, dur) };
+        let mut l = Layer::new(&name, LayerKind::Item(item), if len > 0. { len } else if still > 0. { still } else { cd }, cs);
         l.tr_mut("anchor").value = Value::V3([size[0] / 2., size[1] / 2., 0.]);
         l.three_d = self.is_model(&l);
         if size[0] == 0. {
@@ -527,7 +540,7 @@ impl App {
         }
         // Marker komposisi bersarang menjadi marker layer.
         if let Some(c) = self.proj.comp(item) { l.markers = c.markers.clone() }
-        if dur > 0. {
+        if dur > 0. || still > 0. {
             l.shift(t);
             l.tout = l.tout.min(cd.max(t));
         }
@@ -548,7 +561,7 @@ impl App {
     }
     pub fn comp_form(&self, from: Option<u64>) -> CompForm {
         let n = self.proj.comps().count() + 1;
-        let mut c = self.cur().map_or_else(|| Comp::new(1920, 1080, 30., 10.), |c| Comp { layers: vec![], markers: vec![], guides: vec![], ..c.clone() });
+        let mut c = self.cur().map_or_else(|| Comp::new(self.prefs.more.comp[0], self.prefs.more.comp[1], self.prefs.more.fps, 10.), |c| Comp { start: 0, proxy: None, layers: vec![], markers: vec![], guides: vec![], ..c.clone() });
         let mut name = format!("Comp {n}");
         if let Some((i, (s, d))) = from.and_then(|i| Some((self.proj.item(i)?, self.proj.item_size(i)?))) {
             name = i.name.rsplit_once('.').map_or(i.name.as_str(), |x| x.0).to_string();
@@ -565,14 +578,14 @@ impl App {
             }
         }
         c.work = (0., c.dur);
-        CompForm { id: None, name, c, from }
+        CompForm { id: None, name, c, from, anchor: [1, 1] }
     }
     pub fn import(&mut self, files: Vec<PathBuf>, seq: bool) {
         if files.is_empty() {
             return;
         }
         let folder = self.items.first().and_then(|i| self.proj.item(*i)).filter(|i| i.kind == ItemKind::Folder).map(|i| i.id);
-        let fps = self.cur().map_or(25., |c| c.fps);
+        let fps = if self.prefs.more.seq_fps > 0. { self.prefs.more.seq_fps } else { self.cur().map_or(25., |c| c.fps) };
         let tx = self.tx.clone();
         self.pending += 1;
         std::thread::spawn(move || {
@@ -596,7 +609,7 @@ impl App {
     /// Gabungkan hasil impor berlapis lalu buka komposisinya.
     fn add_scene(&mut self, name: &str, s: bm_media::svg::Scene, folder: Option<u64>) {
         let (root, n) = (s.root, s.items.iter().find_map(|i| if let ItemKind::Comp(c) = &i.2 { (i.0 == s.root).then_some(c.layers.len()) } else { None }).unwrap_or(0));
-        self.edit("Import", false, |p| p.items.extend(s.items.into_iter().map(|(id, name, kind, f)| Arc::new(Item { id, name, folder: f.or(folder), kind }))));
+        self.edit("Import", false, |p| p.items.extend(s.items.into_iter().map(|(id, name, kind, f)| Arc::new(Item { id, name, folder: f.or(folder), kind, label: 0, note: String::new() }))));
         self.open_comp(root);
         self.items = vec![root];
         self.left = LeftTab::Project;
@@ -899,8 +912,8 @@ impl App {
         for (i, r) in table.rows.iter().enumerate() {
             let p = batch::apply(&self.proj, &table.head, r, &find).map_err(|e| format!("Baris {}: {e}", i + 2))?;
             let n = batch::output_name(table, i, name);
-            let set = export::Settings { format, out: dir.join("hasil").join(format!("{n}.{}", format.ext())), scale: 1., quality: 18, range: work, alpha: false, audio: true };
-            v.push(Job { proj: Some(Arc::new(p)), comp: cid, name: n, set, more: vec![], work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
+            let set = export::Settings { format, out: dir.join("hasil").join(format!("{n}.{}", format.ext())), range: work, ..Default::default() };
+            v.push(Job { proj: Some(Arc::new(p)), comp: cid, name: n, set, more: vec![], on: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
         }
         let n = v.len();
         self.jobs.extend(v);
@@ -912,11 +925,10 @@ impl App {
     pub fn queue(&mut self) {
         let (Some(id), Some(c)) = (self.comp, self.cur()) else { return self.err("Buka komposisi yang ingin dirender") };
         let name = self.proj.item(id).map_or("Comp".into(), |i| i.name.clone());
-        let format = if bm_media::ffmpeg::available() { export::Format::Mp4H264 } else { export::Format::Gif };
         let dir = self.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())).or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)).unwrap_or_default();
-        let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
-        let set = export::Settings { format, out: dir.join(format!("{safe}.{}", format.ext())), scale: 1., quality: 18, range: c.work, alpha: false, audio: true };
-        self.jobs.push(Job { proj: None, comp: id, name, set, more: vec![], work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
+        let mut set = self.job_settings(&self.proj, id, dir);
+        set.range = c.work;
+        self.jobs.push(Job { proj: None, comp: id, name, set, more: vec![], on: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
         self.show_queue = true;
         if let Some(n) = self.unfinished(id) { self.err(format!("Roto Brush di layer \"{n}\" belum di-Propagate ke seluruh klip. Frame sisanya akan memakai seleksi terdekat.")) }
     }
@@ -926,30 +938,36 @@ impl App {
         }
         self.playing = false;
         let proj = self.proj.clone();
-        let list: Vec<_> = self.jobs.iter().filter(|j| *j.state.lock().unwrap() == JobState::Waiting).map(|j| {
+        let list: Vec<_> = self.jobs.iter().filter(|j| j.on && *j.state.lock().unwrap() == JobState::Waiting).map(|j| {
             let mut s: Vec<export::Settings> = std::iter::once(&j.set).chain(&j.more).cloned().collect();
             let proj = j.proj.clone().unwrap_or(proj.clone());
-            let range = proj.comp(j.comp).map_or((0., 0.), |c| if j.work { c.work } else { (0., c.dur) });
-            s.iter_mut().for_each(|s| s.range = range);
+            let range = proj.comp(j.comp).map_or((0., 0.), |c| j.set.rs.range(c));
+            s.iter_mut().for_each(|s| { s.range = range; s.rs = j.set.rs.clone() });
             (j.comp, s, j.state.clone(), j.prog.clone(), proj)
         }).collect();
         if let Some(f) = list.first() {
             *f.2.lock().unwrap() = JobState::Running;
         }
-        let ctx = ctx.clone();
+        let (ctx, tx, stop, sound) = (ctx.clone(), self.tx.clone(), self.queue_stop.clone(), self.prefs.tpl.sound);
+        stop.store(false, Relaxed);
         std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
             for (id, s, st, pr, proj) in list {
+                if stop.load(Relaxed) { if *st.lock().unwrap() == JobState::Running { *st.lock().unwrap() = JobState::Waiting } continue }
                 *st.lock().unwrap() = JobState::Running;
                 let t = std::time::Instant::now();
                 let m = bm_media::MediaStore::default();
                 let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| export::render_all(&proj, &m, id, &s, &pr)));
                 *st.lock().unwrap() = match r {
-                    Ok(Ok(())) => JobState::Done(t.elapsed().as_secs_f32()),
+                    Ok(Ok(())) => {
+                        for s in s.iter().filter(|s| s.om.post > 0).cloned() { let _ = tx.send(Msg::Do(Box::new(move |a| { a.pending += 1; a.post_render(id, &s) }))); }
+                        JobState::Done(t.elapsed().as_secs_f32())
+                    }
                     Ok(Err(e)) => JobState::Failed(e),
                     Err(_) => JobState::Failed("Renderer berhenti mendadak".into()),
                 };
                 ctx.request_repaint();
             }
+            if sound { crate::queue::beep() }
             // Tombol di taskbar berkedip bila pengguna sedang di aplikasi lain.
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
         }).expect("thread ekspor");

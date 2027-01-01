@@ -618,6 +618,7 @@ dependencies = [
  "bm-ofx",
  "bm-render",
  "bm-vision",
+ "clipboard-win",
  "cpal",
  "eframe",
  "egui-phosphor",

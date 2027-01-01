@@ -14,7 +14,10 @@ pub enum Tool {
     Stretch { factor: f64, hold: usize },
     Interp { time: usize, space: usize },
     Velocity { v_in: f64, x_in: f64, v_out: f64, x_out: f64 },
-    Interpret { items: Vec<u64>, fps: f64, native: f64, loops: u32 },
+    Interpret { items: Vec<u64>, fps: f64, native: f64, loops: u32, look: bm_core::Interp2 },
+    /// New Camera dan New Light; `light` berisi jenis, warna, intensitas, sudut, bayangan.
+    Camera { id: Option<u64>, name: String, two: bool, focal: f64, film: f64, dof: bool, aperture: f64, focus: f64 },
+    Light { id: Option<u64>, name: String, l: bm_core::Group },
     Time(String),
     Flow,
     Sketch { speed: f64, tol: f64 },
@@ -67,7 +70,7 @@ pub fn parse_time(s: &str, now: f64, c: &Comp) -> Option<f64> {
         for (i, x) in v.iter().rev().enumerate() { p[3 - i] = *x }
         Some(((p[0] * 60 + p[1]) * 60 + p[2]) * base + p[3])
     };
-    let f = if let Some(r) = s.strip_prefix('+') { c.frame_of(now) + frames(r)? } else if let Some(r) = s.strip_prefix('-') { c.frame_of(now) - frames(r)? } else { frames(s)? };
+    let f = if let Some(r) = s.strip_prefix('+') { c.frame_of(now) + frames(r)? } else if let Some(r) = s.strip_prefix('-') { c.frame_of(now) - frames(r)? } else { frames(s)? - c.start };
     Some(c.time_of(f.clamp(0, c.frames() - 1)))
 }
 /// Nama proyek berikutnya: "film 2.bmotion" sesudah "film.bmotion", "film 10" sesudah "film 9".
@@ -224,7 +227,7 @@ impl App {
             FromSel => self.items.iter().any(|i| self.proj.item_size(*i).is_some()),
             AddToComp => self.comp.is_some() && self.items.iter().any(|i| self.proj.item_size(*i).is_some()),
             Reduce => self.comp.is_some(),
-            Interpret => self.items.iter().any(|i| self.proj.footage(*i).is_some_and(|f| f.dur > 0.)),
+            Interpret => self.items.iter().any(|i| self.proj.footage(*i).is_some_and(|f| f.w > 0 || f.dur > 0.)),
             Replace | ShowFile => foot() || self.layer_footage().is_some(),
             Reload => foot() || self.comp.is_some(),
             Roi | LookAll => self.comp.is_some(),
@@ -404,8 +407,8 @@ impl App {
                 self.say_undo(format!("{} item yang tidak dipakai dibuang dari proyek. Berkasnya di disk tetap ada.", gone.len()));
             }
             Interpret => {
-                let items: Vec<u64> = self.items.iter().copied().filter(|i| self.proj.footage(*i).is_some_and(|f| f.dur > 0.)).collect();
-                if let Some(f) = items.first().and_then(|i| self.proj.footage(*i)) { self.dialog = Some(Dialog::Tool(Tool::Interpret { fps: f.fps, native: f.fps / f.rate.max(1e-9), loops: f.loops, items })) }
+                let items: Vec<u64> = self.items.iter().copied().filter(|i| self.proj.footage(*i).is_some_and(|f| f.w > 0 || f.dur > 0.)).collect();
+                if let Some(f) = items.first().and_then(|i| self.proj.footage(*i)) { self.dialog = Some(Dialog::Tool(Tool::Interpret { fps: f.fps, native: f.fps / f.rate.max(1e-9), loops: f.loops, look: f.interp.clone(), items })) }
             }
             Replace => if let Some(id) = self.target_footage().first().copied() {
                 let all: Vec<&str> = [bm_media::IMAGE_EXT, bm_media::VIDEO_EXT, bm_media::AUDIO_EXT, bm_media::MODEL_EXT].concat();
@@ -435,7 +438,7 @@ impl App {
             GoTime => if let Some(s) = self.cur().map(|c| c.timecode(t)) { self.dialog = Some(Dialog::Tool(Tool::Time(s))) },
             // ---------- Layer ----------
             LayerSet => if let Some(l) = ids.first().and_then(|i| self.layer(*i)) {
-                if matches!(l.kind, LayerKind::Camera | LayerKind::Light) { self.right = RightTab::Props; return }
+                if let Some(d) = self.cam_form(Some(l.id)) { self.dialog = Some(Dialog::Tool(d)); return }
                 let g = (l.kind == LayerKind::Solid).then(|| l.root.child("source")).flatten();
                 let (size, color) = g.map_or(([0.; 2], [1.; 4]), |g| (g.prop("size").map_or([0.; 2], |p| p.value.v2()), g.prop("color").map_or([1.; 4], |p| p.value.color())));
                 self.dialog = Some(Dialog::Tool(Tool::Layer { id: l.id, name: l.name.clone(), size, color, solid: g.is_some() }));
@@ -733,6 +736,21 @@ impl App {
         }
     }
 
+    /// Formulir Camera Settings atau Light Settings; `None` bila layernya bukan keduanya.
+    pub fn cam_form(&self, id: Option<u64>) -> Option<Tool> {
+        let l = id.and_then(|i| self.layer(i));
+        let z = self.size()[0] * 50. / 36.;
+        match l.map(|l| &l.kind) {
+            Some(LayerKind::Light) => Some(Tool::Light { id, name: l?.name.clone(), l: l?.root.child("light")?.clone() }),
+            Some(LayerKind::Camera) | None => {
+                let g = l.and_then(|l| l.root.child("camera"));
+                let n = |k: &str, d: f64| g.and_then(|g| g.prop(k)).map_or(d, |p| p.at(self.time).num());
+                let film = 36.;
+                Some(Tool::Camera { id, name: l.map_or("Camera".into(), |l| l.name.clone()), two: g.and_then(|g| g.prop("two_node")).is_none_or(|p| p.value.num() > 0.5), focal: n("zoom", z) * film / self.size()[0], film, dof: g.and_then(|g| g.prop("dof")).is_some_and(|p| p.value.num() > 0.5), aperture: n("aperture", 25.), focus: n("focus", z) })
+            }
+            _ => None,
+        }
+    }
     // ---------- Dialog ----------
     pub fn tool_dialog(&mut self, ctx: &egui::Context, d: &mut Tool, enter: bool) -> bool {
         let mut ok = enter;
@@ -848,9 +866,119 @@ impl App {
                 if ok { let v = [(*v_in, *x_in), (*v_out, *x_out)]; self.on_keys("Keyframe Velocity", |p, i| velocity(p, i, v)) }
                 keep
             }
-            Tool::Interpret { items, fps, native, loops } => {
-                let keep = window(ctx, "Interpret Footage", 380., |ui| {
+            Tool::Camera { id, name, two, focal, film, dof, aperture, focus } => {
+                let size = self.size();
+                let keep = window(ctx, "Camera Settings", 420., |ui| {
                     grid(ui, &mut |ui| {
+                        ui.label("Type");
+                        ui.horizontal(|ui| { ui.radio_value(two, false, "One-Node Camera").on_hover_text("Diarahkan lewat Orientation dan Rotation"); ui.radio_value(two, true, "Two-Node Camera").on_hover_text("Selalu memandang Point of Interest"); });
+                        ui.end_row();
+                        ui.label("Name"); ui.text_edit_singleline(name); ui.end_row();
+                        ui.label("Preset");
+                        ui.horizontal(|ui| for f in [15., 20., 24., 28., 35., 50., 80., 135., 200.] { if ui.selectable_label((*focal - f).abs() < 0.05, format!("{f:.0}")).clicked() { *focal = f } });
+                        ui.end_row();
+                        ui.label("Focal Length"); ui.add(egui::DragValue::new(focal).range(1. ..=5000.).speed(0.2).suffix(" mm")); ui.end_row();
+                        ui.label("Film Size"); ui.add(egui::DragValue::new(film).range(1. ..=500.).speed(0.1).suffix(" mm")); ui.end_row();
+                        ui.label("Angle of View");
+                        let mut a = 2. * (*film / 2. / *focal).atan().to_degrees();
+                        if ui.add(egui::DragValue::new(&mut a).range(1. ..=170.).speed(0.1).suffix("°")).changed() { *focal = *film / 2. / (a / 2.).to_radians().tan() }
+                        ui.end_row();
+                        ui.label("Zoom");
+                        let mut z = size[0] * *focal / *film;
+                        if ui.add(egui::DragValue::new(&mut z).range(1. ..=100_000.).suffix(" px")).changed() { *focal = z * *film / size[0] }
+                        ui.end_row();
+                        ui.label("Depth of Field"); ui.checkbox(dof, "Enable Depth of Field"); ui.end_row();
+                        if *dof {
+                            ui.label("Focus Distance"); ui.add(egui::DragValue::new(focus).range(1. ..=100_000.).suffix(" px")); ui.end_row();
+                            ui.label("F-Stop");
+                            // Aperture disimpan dalam piksel; f-stop = panjang fokus dibagi lebar bukaan.
+                            let mut f = z / aperture.max(0.01);
+                            if ui.add(egui::DragValue::new(&mut f).range(0.5..=1000.).speed(0.05).max_decimals(2)).changed() { *aperture = z / f }
+                            ui.end_row();
+                        }
+                    });
+                    ok |= ui.add_enabled(!name.trim().is_empty(), primary("OK")).clicked();
+                });
+                if ok {
+                    let z = size[0] * *focal / *film;
+                    let (n, two, dof, aperture, focus) = (name.trim().to_string(), *two, *dof, *aperture, *focus);
+                    let put = move |l: &mut Layer| {
+                        l.name = n.clone();
+                        if let Some(g) = l.root.child_mut("camera") { for (k, v) in [("zoom", Value::Num(z)), ("two_node", Value::Num(two as u8 as f64)), ("dof", Value::Num(dof as u8 as f64)), ("aperture", Value::Num(aperture)), ("focus", Value::Num(focus))] { if let Some(p) = g.prop_mut(k).filter(|p| !p.animated()) { p.value = v } } }
+                    };
+                    if let Some(id) = *id { self.edit_layers("Camera Settings", false, &[id], |l| put(l)) } else {
+                        let mut l = Layer::new("Camera", LayerKind::Camera, self.cur().map_or(10., |c| c.dur), size);
+                        l.tr_mut("position").value = Value::V3([size[0] / 2., size[1] / 2., -z]);
+                        if let Some(p) = l.root.child_mut("camera").and_then(|g| g.prop_mut("target")) { p.value = Value::V3([size[0] / 2., size[1] / 2., 0.]) }
+                        put(&mut l);
+                        if let Some(p) = l.root.child_mut("camera").and_then(|g| g.prop_mut("focus")).filter(|_| !dof) { p.value = Value::Num(z) }
+                        self.add_layer(l);
+                        if !self.cur().is_some_and(|c| c.layers.iter().any(|l| l.three_d)) { self.say("Kamera hanya memengaruhi layer yang sakelar 3D-nya menyala") }
+                    }
+                }
+                keep
+            }
+            Tool::Light { id, name, l } => {
+                let size = self.size();
+                let keep = window(ctx, "Light Settings", 400., |ui| {
+                    grid(ui, &mut |ui| {
+                        ui.label("Name"); ui.text_edit_singleline(name); ui.end_row();
+                        let ty = l.prop("type").map_or(1., |p| p.value.num());
+                        for q in bm_core::group_spec("light").map_or(&[][..], |s| s.props) {
+                            if q.key == "target" || (q.key == "cone" || q.key == "feather") && ty != 2. || ty == 0. && !matches!(q.key, "type" | "intensity" | "color") { continue }
+                            let Some(p) = l.prop_mut(q.key) else { continue };
+                            ui.label(q.label);
+                            match (&mut p.value, &q.kind) {
+                                (Value::Num(v), bm_core::PKind::Check) => { let mut b = *v > 0.5; if ui.checkbox(&mut b, "").changed() { *v = b as u8 as f64 } }
+                                (Value::Color(c), _) => if let Some(n) = crate::widgets::color_edit(ui, *c) { *c = n },
+                                (Value::Num(v), bm_core::PKind::Choice(o)) => { let i = (*v as usize).min(o.len() - 1); egui::ComboBox::from_id_salt(q.key).selected_text(o[i]).show_ui(ui, |ui| for (k, n) in o.iter().enumerate() { ui.selectable_value(v, k as f64, *n); }); }
+                                (Value::Num(v), _) => { ui.add(egui::DragValue::new(v).speed(0.5)); }
+                                _ => {}
+                            }
+                            ui.end_row();
+                        }
+                    });
+                    ok |= ui.add_enabled(!name.trim().is_empty(), primary("OK")).clicked();
+                });
+                if ok {
+                    let (n, g) = (name.trim().to_string(), l.clone());
+                    let put = move |l: &mut Layer| {
+                        l.name = n.clone();
+                        if let Some(o) = l.root.child_mut("light") { for p in &mut o.items { if let bm_core::Node::Prop(p) = p { if !p.animated() { if let Some(q) = g.prop(&p.key) { p.value = q.value.clone() } } } } }
+                    };
+                    if let Some(id) = *id { self.edit_layers("Light Settings", false, &[id], |l| put(l)) } else {
+                        let mut l = Layer::new("Light", LayerKind::Light, self.cur().map_or(10., |c| c.dur), size);
+                        l.tr_mut("position").value = Value::V3([size[0] * 0.65, size[1] * 0.2, -size[0] * 0.4]);
+                        put(&mut l);
+                        if let Some(p) = l.root.child_mut("light").and_then(|g| g.prop_mut("target")) { p.value = Value::V3([size[0] / 2., size[1] / 2., 0.]) }
+                        self.add_layer(l);
+                    }
+                }
+                keep
+            }
+            Tool::Interpret { items, fps, native, loops, look } => {
+                let image = items.first().and_then(|i| self.proj.footage(*i)).is_some_and(|f| f.w > 0 && f.kind != FootageKind::Model);
+                let keep = window(ctx, "Interpret Footage", 460., |ui| {
+                    grid(ui, &mut |ui| {
+                        if image {
+                            ui.label("Alpha");
+                            ui.vertical(|ui| {
+                                ui.radio_value(&mut look.alpha, 2, "Ignore");
+                                ui.radio_value(&mut look.alpha, 0, "Straight - Unmatted");
+                                ui.horizontal(|ui| {
+                                    ui.radio_value(&mut look.alpha, 1, "Premultiplied - Matted With Color:");
+                                    if let Some(c) = crate::widgets::color_edit(ui, [look.matte[0], look.matte[1], look.matte[2], 1.]) { look.matte = [c[0], c[1], c[2]] }
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(&mut look.invert, "Invert Alpha");
+                                    if ui.button("Guess").on_hover_text("Tebak dari warna di tepi yang setengah tembus pandang").clicked() {
+                                        let f = items.first().and_then(|i| self.proj.footage(*i)).map(|f| Footage { interp: Default::default(), ..f.clone() });
+                                        if let Some(b) = f.and_then(|f| bm_render::Media::frame(&self.engine.media, &f, f.dur / 2.)) { (look.alpha, look.matte) = guess_alpha(&b) }
+                                    }
+                                });
+                            });
+                            ui.end_row();
+                        }
                         if *fps > 0. {
                             ui.label("Frame Rate");
                             ui.vertical(|ui| {
@@ -860,17 +988,34 @@ impl App {
                             });
                             ui.end_row();
                         }
-                        ui.label("Loop");
-                        ui.add(egui::DragValue::new(loops).range(1..=9999).suffix(" kali"));
-                        ui.end_row();
+                        if *fps > 0. && image {
+                            ui.label("Separate Fields");
+                            let l = ["Off", "Upper Field First", "Lower Field First"];
+                            egui::ComboBox::from_id_salt("fl").selected_text(l[(look.field as usize).min(2)]).show_ui(ui, |ui| for (i, n) in l.iter().enumerate() { ui.selectable_value(&mut look.field, i as u8, *n); });
+                            ui.end_row();
+                        }
+                        if image {
+                            ui.label("Pixel Aspect Ratio");
+                            ui.horizontal(|ui| {
+                                let l = [("Square Pixels", 1.), ("D1/DV NTSC (0.91)", 10. / 11.), ("D1/DV NTSC Widescreen (1.21)", 40. / 33.), ("D1/DV PAL (1.09)", 12. / 11.), ("D1/DV PAL Widescreen (1.46)", 16. / 11.), ("HDV 1080 / DVCPRO HD 720 (1.33)", 4. / 3.), ("DVCPRO HD 1080 (1.5)", 1.5), ("Anamorphic 2:1 (2)", 2.)];
+                                egui::ComboBox::from_id_salt("par").selected_text(l.iter().find(|p| (p.1 - look.par).abs() < 1e-3).map_or("Custom", |p| p.0)).width(210.).show_ui(ui, |ui| for (n, v) in l { ui.selectable_value(&mut look.par, v, n); });
+                                ui.add(egui::DragValue::new(&mut look.par).range(0.1..=10.).speed(0.01).max_decimals(4));
+                            });
+                            ui.end_row();
+                        }
+                        if *fps > 0. || !image {
+                            ui.label("Loop");
+                            ui.add(egui::DragValue::new(loops).range(1..=9999).suffix(" kali"));
+                            ui.end_row();
+                        }
                     });
-                    ui.label(RichText::new("Mengubah frame rate ikut mengubah kecepatan gambar dan suaranya.").small().color(MUTED));
+                    if *fps > 0. { ui.label(RichText::new("Mengubah frame rate ikut mengubah kecepatan gambar dan suaranya.").small().color(MUTED)); }
                     ui.add_space(8.);
                     ok |= ui.add(primary("OK")).clicked();
                 });
                 if ok {
-                    let (ids, f, k) = (items.clone(), *fps, *loops);
-                    self.edit("Interpret Footage", false, |p| for i in ids { if let Some(mut x) = p.footage(i).cloned() { interpret(&mut x, f, k); if let Some(i) = p.item_mut(i) { i.kind = ItemKind::Footage(x) } } });
+                    let (ids, f, k, q) = (items.clone(), *fps, *loops, look.clone());
+                    self.edit("Interpret Footage", false, |p| for i in ids { if let Some(mut x) = p.footage(i).cloned() { if x.dur > 0. { interpret(&mut x, f, k) } x.interp = q.clone(); if let Some(i) = p.item_mut(i) { i.kind = ItemKind::Footage(x) } } });
                     self.reread();
                 }
                 keep
@@ -1111,6 +1256,17 @@ pub fn velocity_side(p: &mut Prop, a: usize, out: bool, sp: f64, x: f64) {
     }
     if out { p.keys[a].hout = h } else { p.keys[a + 1].hin = h }
 }
+/// Tebak cara alpha dibuat: warna di tepi setengah tembus pandang yang menggelap atau memutih menandakan premultiplied.
+fn guess_alpha(b: &bm_render::Buf) -> (u8, [f64; 3]) {
+    if b.px.iter().all(|p| p[3] > 0.999) { return (2, [0.; 3]) }
+    let e: Vec<&[f32; 4]> = b.px.iter().filter(|p| p[3] > 0.05 && p[3] < 0.95).collect();
+    if e.len() < 8 { return (0, [0.; 3]) }
+    // Nilai warna apa adanya tidak pernah melebihi alpha bila latarnya hitam, dan tidak pernah kurang dari 1 - alpha bila putih.
+    let frac = |f: &dyn Fn(f32, f32) -> bool| e.iter().filter(|p| (0..3).all(|c| f(p[c] / p[3], p[3]))).count() as f32 / e.len() as f32;
+    if frac(&|v, a| v <= a + 0.03) > 0.98 { return (1, [0.; 3]) }
+    if frac(&|v, a| v >= 1. - a - 0.03) > 0.98 { return (1, [1.; 3]) }
+    (0, [0.; 3])
+}
 /// Interpret Footage: paksa frame rate dan jumlah ulangan.
 pub fn interpret(f: &mut Footage, fps: f64, loops: u32) {
     let pass = f.dur * f.rate / f.loops.max(1) as f64;
@@ -1133,7 +1289,7 @@ mod tests {
     }
     #[test]
     fn interpretasi_bisa_dikembalikan() {
-        let o = Footage { path: "v".into(), kind: FootageKind::Video, w: 1, h: 1, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1, proxy: None };
+        let o = Footage { path: "v".into(), kind: FootageKind::Video, w: 1, h: 1, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1, proxy: None, interp: Default::default() };
         let mut f = o.clone();
         interpret(&mut f, 50., 3);
         assert_eq!((f.fps, f.dur, f.rate), (50., 6., 2.));
@@ -1184,7 +1340,7 @@ mod tests {
         std::fs::write(d.join("a/x.png"), "1").unwrap();
         std::fs::write(d.join("b/x.png"), "2").unwrap();
         let mut p = Project::default();
-        for s in ["a/x.png", "b/x.png", "hilang.png"] { p.add(s, ItemKind::Footage(Footage { path: d.join(s).to_string_lossy().into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None }), None); }
+        for s in ["a/x.png", "b/x.png", "hilang.png"] { p.add(s, ItemKind::Footage(Footage { path: d.join(s).to_string_lossy().into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None, interp: Default::default() }), None); }
         let (f, n, miss) = collect(&p, &d.join("hasil"), "uji", &|_, _| true).unwrap();
         assert_eq!((n, miss.len()), (2, 1));
         let q = Project::from_json(&std::fs::read_to_string(f).unwrap()).unwrap();

@@ -8,7 +8,7 @@ fn main() {
         match r {
             Err(e) => println!("GAGAL\t{e}"),
             Ok(s) => {
-                let pr = Project { items: s.items.iter().map(|(i, n, k, f)| std::sync::Arc::new(Item { id: *i, name: n.clone(), folder: *f, kind: k.clone() })).collect(), ..Default::default() };
+                let pr = Project { items: s.items.iter().map(|(i, n, k, f)| std::sync::Arc::new(Item { id: *i, name: n.clone(), folder: *f, kind: k.clone(), label: 0, note: String::new() })).collect(), ..Default::default() };
                 let (w, h, d) = bm_render::Renderer::new(&pr, &bm_media::MediaStore::default(), &Default::default()).frame_rgba8(s.root, 0., 1., !f.ends_with(".psd"), false);
                 let o = format!("{}/{i}.png", a[0]);
                 image::save_buffer(&o, &d, w as u32, h as u32, image::ColorType::Rgba8).unwrap();

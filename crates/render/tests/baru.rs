@@ -171,7 +171,7 @@ impl Media for Jump {
 fn guide_points_lead_jumps_that_flow_cannot_follow() {
     let mk = |guide: bool, warp: f64, cut: f64| {
         let mut p = Project::default();
-        let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 5., has_audio: false, rate: 1., loops: 1, proxy: None }), None);
+        let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 5., has_audio: false, rate: 1., loops: 1, proxy: None, interp: Default::default() }), None);
         let mut l = Layer::new("L", LayerKind::Item(f), 5., S);
         l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
         let mut g = new_group("fx.retimer", S);

@@ -404,6 +404,22 @@ pub struct Comp {
     pub markers: Vec<Marker>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<Guide>,
+    /// Nomor frame pertama pada tampilan waktu (Start Timecode).
+    #[serde(default, skip_serializing_if = "no_i")]
+    pub start: i64,
+    /// Drop-frame timecode untuk 29,97 dan 59,94 fps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop: bool,
+    /// Derajat; 0 = rana terbuka tepat di sekitar waktu frame.
+    #[serde(default, skip_serializing_if = "no_f")]
+    pub phase: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_fps: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_res: bool,
+    /// Berkas pengganti saat komposisi ini dipakai di komposisi lain: (jalur, dipakai, detik awal berkas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<(String, bool, f64)>,
     /// Tampilan selain kamera aktif; hanya untuk pratinjau dan tidak pernah disimpan.
     #[serde(skip)]
     pub eye: Option<EyeView>,
@@ -417,7 +433,7 @@ pub struct EyeView {
 }
 impl Comp {
     pub fn new(w: u32, h: u32, fps: f64, dur: f64) -> Self {
-        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![], guides: vec![], eye: None }
+        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![], guides: vec![], start: 0, drop: false, phase: 0., keep_fps: false, keep_res: false, proxy: None, eye: None }
     }
     pub fn layer(&self, id: u64) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)
@@ -453,8 +469,20 @@ impl Comp {
     }
     pub fn timecode(&self, t: f64) -> String {
         let base = self.fps.round().max(1.) as i64;
-        let f = self.frame_of(t.max(0.));
-        format!("{:02}:{:02}:{:02}:{:02}", f / base / 3600, f / base / 60 % 60, f / base % 60, f % base)
+        self.code(self.frame_of(t.max(0.)) + self.start, base)
+    }
+    /// Panjang waktu, tanpa Start Timecode.
+    pub fn length(&self, t: f64) -> String { self.code(self.frame_of(t.max(0.)), self.fps.round().max(1.) as i64) }
+    fn code(&self, mut f: i64, base: i64) -> String {
+        let s = if f < 0 { f = -f; "-" } else { "" };
+        let drop = self.drop && (base == 30 || base == 60) && (self.fps - base as f64).abs() > 1e-3;
+        if drop {
+            // Dua (atau empat) nomor pertama tiap menit dilompati, kecuali menit kelipatan sepuluh.
+            let (d, m) = (base / 15, base * 60 - base / 15);
+            let (a, b) = (f / (m * 10 + d), f % (m * 10 + d));
+            f += d * 9 * a + if b > d { d * ((b - d) / m) } else { 0 };
+        }
+        format!("{s}{:02}{c}{:02}{c}{:02}{c}{:02}", f / base / 3600, f / base / 60 % 60, f / base % 60, f % base, c = if drop { ';' } else { ':' })
     }
 }
 
@@ -488,6 +516,30 @@ pub struct Footage {
     /// Berkas ringan pengganti selama bekerja: (jalur, sedang dipakai). Render akhir selalu memakai berkas aslinya.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<(String, bool)>,
+    #[serde(default, skip_serializing_if = "Interp2::plain")]
+    pub interp: Interp2,
+}
+/// Interpret Footage: alpha, field, dan bentuk piksel berkas sumber. Bawaannya membaca berkas apa adanya.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Interp2 {
+    /// 0 straight, 1 premultiplied, 2 diabaikan.
+    pub alpha: u8,
+    pub invert: bool,
+    /// Warna latar saat alpha premultiplied dibuat.
+    pub matte: [f64; 3],
+    /// Lebar piksel dibanding tingginya.
+    pub par: f64,
+    /// 0 tidak ada, 1 upper field first, 2 lower field first.
+    pub field: u8,
+}
+impl Default for Interp2 { fn default() -> Self { Interp2 { alpha: 0, invert: false, matte: [0.; 3], par: 1., field: 0 } } }
+impl Interp2 {
+    pub fn plain(&self) -> bool { *self == Self::default() }
+}
+impl Footage {
+    /// Ukuran setelah bentuk piksel diluruskan.
+    pub fn size(&self) -> (u32, u32) { (((self.w as f64 * self.interp.par).round().max(self.w.min(1) as f64)) as u32, self.h) }
 }
 fn one() -> f64 { 1. }
 fn is_one(v: &f64) -> bool { *v == 1. }
@@ -505,7 +557,15 @@ pub struct Item {
     pub name: String,
     pub folder: Option<u64>,
     pub kind: ItemKind,
+    /// Warna label di panel Project; 0 = bawaan menurut jenisnya.
+    #[serde(default, skip_serializing_if = "no_label")]
+    pub label: u8,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
+fn no_label(v: &u8) -> bool { *v == 0 }
+fn no_i(v: &i64) -> bool { *v == 0 }
+fn no_f(v: &f64) -> bool { *v == 0. }
 
 /// 2 = hasil pelacakan dan seleksi. 3 = tangen manual, roving, dimensi terpisah, dan model 3D. 4 = bentuk dan teks 3D.
 /// Versi susunan berkas proyek. Sejak 1.0 susunannya dibekukan: seluruh seri 1.x membuka berkas format 1 sampai 5,
@@ -579,7 +639,7 @@ impl Project {
     }
     pub fn add(&mut self, name: &str, kind: ItemKind, folder: Option<u64>) -> u64 {
         let id = next_id();
-        self.items.push(Arc::new(Item { id, name: name.into(), folder, kind }));
+        self.items.push(Arc::new(Item { id, name: name.into(), folder, kind, label: 0, note: String::new() }));
         id
     }
     pub fn comps(&self) -> impl Iterator<Item = (u64, &str, &Comp)> {
@@ -588,7 +648,7 @@ impl Project {
     pub fn item_size(&self, id: u64) -> Option<([f64; 2], f64)> {
         match &self.item(id)?.kind {
             ItemKind::Comp(c) => Some(([c.w as f64, c.h as f64], c.dur)),
-            ItemKind::Footage(f) => Some(([f.w as f64, f.h as f64], f.dur)),
+            ItemKind::Footage(f) => { let z = f.size(); Some(([z.0 as f64, z.1 as f64], f.dur)) }
             ItemKind::Folder => None,
         }
     }
@@ -680,5 +740,18 @@ impl Project {
             }
         }
         Ok(p)
+    }
+}
+#[cfg(test)]
+mod code_tests {
+    use super::*;
+    #[test]
+    fn timecode_awal_dan_drop_frame() {
+        let mut c = Comp::new(10, 10, 25., 10.);
+        c.start = 90_000;
+        assert_eq!((c.timecode(1.), c.length(1.)), ("01:00:01:00".into(), "00:00:01:00".into()));
+        let c = Comp { drop: true, ..Comp::new(10, 10, 30000. / 1001., 4000.) };
+        let at = |f: i64| c.length(c.time_of(f));
+        assert_eq!([at(1799), at(1800), at(17982), at(107892)], ["00;00;59;29", "00;01;00;02", "00;10;00;00", "01;00;00;00"].map(String::from));
     }
 }

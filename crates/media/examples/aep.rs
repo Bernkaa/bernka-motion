@@ -14,7 +14,7 @@ fn main() {
     }
     println!("Catatan: {:#?}", s.notes);
     if let Some(o) = a.get(2) {
-        let p = Project { items: s.items.into_iter().map(|(id, name, kind, folder)| std::sync::Arc::new(Item { id, name, folder, kind })).collect(), ..Project::default() };
+        let p = Project { items: s.items.into_iter().map(|(id, name, kind, folder)| std::sync::Arc::new(Item { id, name, folder, kind, label: 0, note: String::new() })).collect(), ..Project::default() };
         std::fs::write(o, p.to_json()).unwrap();
     }
 }

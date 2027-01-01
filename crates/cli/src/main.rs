@@ -105,7 +105,7 @@ fn go() -> Result<(), String> {
         e => return Err(format!("Ekstensi keluaran tidak didukung: .{e}")),
     };
     let range = range.unwrap_or(if work { c.work } else { (0., c.dur) });
-    let s = Settings { format, out, scale, quality: q, range, alpha, audio };
+    let s = Settings { format, out, scale, quality: q, range, alpha, audio, ..Default::default() };
     if let Some(f) = csv {
         let t = bm_core::batch::parse_csv(&std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?)?;
         let dir = f.parent().map(|d| d.to_path_buf()).unwrap_or_default();
