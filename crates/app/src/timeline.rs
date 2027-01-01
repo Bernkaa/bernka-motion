@@ -447,9 +447,10 @@ impl App {
             (11, ic::FUNCTION, l.fx_on, "Effects Switch", |l| l.fx_on = !l.fx_on),
             (12, ic::WIND, l.motion_blur, "Motion Blur", |l| l.motion_blur = !l.motion_blur),
             (13, ic::CIRCLE_HALF, l.adjustment, "Adjustment Layer", |l| l.adjustment = !l.adjustment),
+            (15, ic::SUN, l.collapse, "Collapse Transformations", |l| l.collapse = !l.collapse),
             (14, ic::CUBE, l.three_d, "3D Layer", |l| l.three_d = !l.three_d),
         ] {
-            let show = match k { 10 => true, 14 => vis || l.kind == LayerKind::Null, 11 => l.effects().next().is_some(), 13 => vis && l.kind != LayerKind::Text, _ => vis };
+            let show = match k { 10 => true, 15 => matches!(l.kind, LayerKind::Item(i) if p.comp(i).is_some()), 14 => vis || l.kind == LayerKind::Null, 11 => l.effects().next().is_some(), 13 => vis && l.kind != LayerKind::Text, _ => vis };
             if show && mini(ui, cell(x, 18.), id.with(k), i, on, tip) { tog = Some((tip, f)) }
             x += 18.;
         }
@@ -915,7 +916,7 @@ impl Cols {
         let parent = lx - 78.;
         let matte = parent - 66.;
         let mode = matte - 80.;
-        Cols { eye: l + 2., name: l + 76., sw: mode - 94., mode, matte, parent }
+        Cols { eye: l + 2., name: l + 76., sw: mode - 112., mode, matte, parent }
     }
 }
 fn key_shape(p: &egui::Painter, o: Pos2, a: Interp, b: Interp, c: Color32) {

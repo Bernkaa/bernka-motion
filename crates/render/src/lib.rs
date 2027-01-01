@@ -490,6 +490,9 @@ impl<'r> Renderer<'r> {
         if depth > MAX_DEPTH {
             return canvas;
         }
+        if let Some(f) = bm_core::flat::flatten(self.proj, c, t) {
+            return self.comp(&f, t, s, depth);
+        }
         let sc = self.scene(c, t, s, depth);
         for r in self.order(c, t, s, &sc, depth) {
             if r.deep {

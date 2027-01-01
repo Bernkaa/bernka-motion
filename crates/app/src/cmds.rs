@@ -89,6 +89,7 @@ cmds! {
     BlendMix, "Layer>Frame Blending", "Frame Mix", None;
     BlendMotion, "Layer>Frame Blending", "Pixel Motion", None;
     Toggle3d, "Layer", "3D Layer", None;
+    Collapse, "Layer", "Collapse Transformations", None;
     Marker, "Layer>Markers", "Add Marker", None;
     CompMarker, "Layer>Markers", "Add Composition Marker", None;
     Up, "Layer>Arrange", "Bring Layer Forward", k(C, Key::CloseBracket);
@@ -255,6 +256,7 @@ impl App {
             ExportLut => self.sel.len() == 1,
             Cut | Copy => !self.sel.is_empty(),
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
+            Collapse => self.one().is_some_and(|l| matches!(l.kind, LayerKind::Item(i) if self.proj.comp(i).is_some())),
             Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
             BlendOff | BlendMix | BlendMotion => self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| blendable(&self.proj, l)),
             Separate => !self.sel.is_empty(),
@@ -586,6 +588,7 @@ impl App {
                 self.tl.reveal = Some(crate::timeline::Reveal::Keys(&["position"]));
                 self.tl.open.extend(ids);
             }
+            Collapse => self.edit_layers("Collapse Transformations", false, &ids, |l| l.collapse = !l.collapse),
             Toggle3d => if !self.keep_3d(&ids) { self.edit_layers("3D Layer", false, &ids, |l| if l.is_visual() || l.kind == LayerKind::Null { l.three_d = !l.three_d }) },
             Remap => {
                 let p = self.proj.clone();

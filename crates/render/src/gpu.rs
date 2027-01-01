@@ -563,6 +563,9 @@ impl<'r> Renderer<'r> {
         if depth > MAX_DEPTH {
             return Some(cv);
         }
+        if let Some(f) = bm_core::flat::flatten(self.proj, c, t) {
+            return self.gcomp(g, &f, t, s, depth);
+        }
         let sc = self.scene(c, t, s, depth);
         for r in self.order(c, t, s, &sc, depth) {
             // Model, layer berpotongan, dan bayangan dihitung CPU di atas kanvas yang sudah ada.

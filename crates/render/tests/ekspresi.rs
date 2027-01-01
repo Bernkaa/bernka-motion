@@ -52,3 +52,16 @@ fn amount_expression_sees_each_letter() {
     let sum = |b: &bm_render::Buf| b.px.iter().map(|q| q[3]).sum::<f32>();
     assert!((sum(&half) / sum(&all) - 0.5).abs() < 0.02, "{} {}", sum(&half), sum(&all));
 }
+#[test]
+fn long_lines_wrap_at_spaces() {
+    let mut t = text("satu dua tiga");
+    let g = t.root.child_mut("text").unwrap();
+    g.prop_mut("size").unwrap().value = Value::Num(30.);
+    let one = area(&draw(vec![t.clone()]));
+    t.root.child_mut("text").unwrap().prop_mut("wrap").unwrap().value = Value::Num(130.);
+    let two = area(&draw(vec![t]));
+    assert!(two[2] - two[0] <= 130 && one[2] - one[0] > 180, "{one:?} {two:?}");
+    assert!((two[3] - two[1]) > (one[3] - one[1]) + 30, "{one:?} {two:?}");
+    // Di tengah: kedua sisi sama jauh dari titik asal.
+    assert!(((two[0] + two[2]) / 2 - 200).abs() <= 4, "{two:?}");
+}

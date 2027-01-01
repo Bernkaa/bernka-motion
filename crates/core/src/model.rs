@@ -264,6 +264,9 @@ pub struct Layer {
     pub adjustment: bool,
     #[serde(default)]
     pub remap: bool,
+    /// Collapse Transformations: isi komposisi digambar langsung di komposisi ini.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapse: bool,
     /// Frame di antara frame saat video diperlambat, dipercepat, atau beda fps.
     #[serde(default, skip_serializing_if = "FrameBlend::is_off")]
     pub frame_blend: FrameBlend,
@@ -301,7 +304,7 @@ impl Layer {
         }
         let color = match kind { LayerKind::Item(_) => 1, LayerKind::Solid => 2, LayerKind::Shape => 3, LayerKind::Text => 4, LayerKind::Null => 5, LayerKind::Camera => 6, LayerKind::Light => 7, LayerKind::Mesh => 3 };
         let mut l = Layer {
-            id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false,
+            id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false, collapse: false,
             lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, frame_blend: FrameBlend::Off, blend: Blend::Normal,
             matte: None, parent: None, color, markers: vec![], root,
         };

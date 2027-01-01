@@ -262,6 +262,7 @@ pub static GROUPS: &[GSpec] = &[
         pc("leading", "Line Spacing", 120., 0., 500.),
         n("baseline", "Baseline Shift", 0., -500., 500.),
         ch("align", "Paragraph", 1, &["Left", "Center", "Right"]),
+        n("wrap", "Wrap Width (0 = off)", 0., 0., 30000.),
         ch("case", "Case", 0, &["Normal", "ALL CAPS", "lowercase"]),
         ck("box_on", "Background Box", false),
         co("box_color", "Box Color", 0.08, 0.09, 0.11),

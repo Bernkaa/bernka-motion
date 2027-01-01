@@ -7,6 +7,7 @@ pub mod data;
 pub mod eval;
 pub mod expr;
 pub mod extra;
+pub mod flat;
 pub mod gallery;
 pub mod history;
 pub mod model;

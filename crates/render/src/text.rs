@@ -151,7 +151,31 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
     let mut gl: Vec<Glyph> = vec![];
     let mut word = 0;
     let mut nlines = 0;
-    for (li, line) in txt.replace('\r', "\n").split('\n').enumerate() {
+    // Baris panjang dipotong di spasi; spasinya tetap di ujung baris supaya urutan huruf tidak berubah.
+    let wrap = tp.f("wrap");
+    let source = txt.replace('\r', "\n");
+    let mut rows: Vec<&str> = vec![];
+    for line in source.split('\n') {
+        if wrap <= 0. { rows.push(line); continue }
+        let mut b = UnicodeBuffer::new();
+        b.push_str(line);
+        let sh = rustybuzz::shape(&face, &[], b);
+        let (mut from, mut cut, mut x, mut at_cut) = (0, None, 0f32, 0f32);
+        for (i, p) in sh.glyph_infos().iter().zip(sh.glyph_positions()) {
+            let at = i.cluster as usize;
+            let c = line[at..].chars().next().unwrap_or(' ');
+            let w = p.x_advance as f32 * k + track;
+            if x + w - track > wrap && !c.is_whitespace() {
+                // Kata yang lebih panjang daripada kotaknya dipotong di hurufnya.
+                let (e, used) = cut.filter(|e| *e > from).map_or((at, x), |e| (e, at_cut));
+                if e > from { rows.push(&line[from..e]); from = e; x -= used; cut = None }
+            }
+            x += w;
+            if c.is_whitespace() { cut = Some(at + c.len_utf8()); at_cut = x }
+        }
+        rows.push(&line[from..]);
+    }
+    for (li, line) in rows.into_iter().enumerate() {
         nlines = li + 1;
         let mut b = UnicodeBuffer::new();
         b.push_str(line);
@@ -245,7 +269,7 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
         gl[i].adv += ex;
     }
     let mut width = vec![0f32; nlines];
-    for g in &gl {
+    for g in gl.iter().filter(|g| wrap <= 0. || !g.space) {
         width[g.line] = width[g.line].max(g.x + g.adv - track);
     }
     let al = tp.i("align");

@@ -239,3 +239,41 @@ fn damaged_files_never_crash() {
     }
     for s in ["", "RIFX", "<AfterEffectsProject/>", "<AfterEffectsProject><Fold/></AfterEffectsProject>", "{}"] { assert!(parse(s.as_bytes(), None).is_err()) }
 }
+fn pard(kind: u32, label: &str, def: &[f64], max: f64) -> Vec<u8> {
+    let mut b = B::new(148).u32(12, kind);
+    b.0[16..16 + label.len()].copy_from_slice(label.as_bytes());
+    let fx = |v: f64| (v * 65536.) as i32 as u32;
+    b = match kind { 10 => b.f64(56, def[0]).f32(108, max as f32), 2 | 3 => b.u32(56, fx(def[0])).u32(128, fx(max)), 6 => b.u32(56, fx(def[0])).u32(60, fx(def[1])), 5 => { for i in 0..4 { b = b.u8(56 + i, def[i] as u8) } b } _ => b.u32(56, def[0] as u32) };
+    ch("pard", b.0)
+}
+#[test]
+fn effects_by_name_styles_and_collapse() {
+    let par = |m: &str, k: u32, l: &str, d: &[f64], max: f64| [name(m), pard(k, l, d, max)].concat();
+    let wave = [name("ADBE Wave Warp"), list("sspc", &[ch("fnam", utf("Wave Warp")), list("parT", &[
+        par("ADBE Wave Warp-0000", 0, "", &[0.], 0.),
+        par("ADBE Wave Warp-0001", 7, "Wave Type", &[1.], 0.), ch("pdnm", utf("Sine|Square|Triangle|Sawtooth|Circle|Semicircle|Uncircle|Noise|Smooth Noise")),
+        par("ADBE Wave Warp-0002", 2, "Wave Height", &[10.], 1000.),
+        par("ADBE Wave Warp-0003", 2, "Wave Width", &[40.], 1000.),
+        par("ADBE Wave Warp-0004", 3, "Direction", &[90.], 0.),
+        par("ADBE Wave Warp-0005", 7, "Pinning", &[1.], 0.), ch("pdnm", utf("None|All Edges")),
+    ]), list("tdgp", &[flag(1), still("ADBE Wave Warp-0001", &[8.]), still("ADBE Wave Warp-0002", &[25.]), still("ADBE Wave Warp-0005", &[2.])])])].concat();
+    let style = group("ADBE Layer Styles", &[
+        group("dropShadow/enabled", &[still("dropShadow/distance", &[20.]), still("dropShadow/useGlobalAngle", &[0.]), still("dropShadow/localLightingAngle", &[90.])]),
+        group("bevelEmboss/enabled", &[]),
+    ]);
+    let d = file(&[
+        solid(2, 200, 100, "Merah"),
+        comp(10, "Dalam", &[layer(L { id: 20, src: 2, ..L0 }, "", &[])]),
+        comp(11, "Utama", &[layer(L { id: 30, src: 10, b: [0, 0, 0x87], ..L0 }, "", &[]), layer(L { id: 31, src: 2, ..L0 }, "", &[group("ADBE Effect Parade", &[wave]), style])]),
+    ]);
+    let (p, root, notes) = open(&d);
+    let c = p.comp(root).unwrap();
+    assert!(c.layers[0].collapse && !c.layers[1].collapse);
+    let fx: Vec<_> = c.layers[1].effects().collect();
+    assert_eq!(fx.iter().map(|g| g.kind.as_str()).collect::<Vec<_>>(), ["fx.wave", "fx.shadow"]);
+    let v = |g: &Group, k: &str| g.prop(k).unwrap().value.num();
+    assert_eq!((v(fx[0], "type"), v(fx[0], "height"), v(fx[0], "width"), v(fx[0], "dir")), (4., 25., 40., 90.));
+    // Cahaya dari atas menjatuhkan bayangan ke bawah (180 derajat kompas).
+    assert_eq!((v(fx[1], "dist"), v(fx[1], "dir"), v(fx[1], "opacity")), (20., 180., 75.));
+    assert!(notes.iter().any(|n| n.contains("Pinning")) && notes.iter().any(|n| n.contains("Bevel")), "{notes:?}");
+}

@@ -499,7 +499,130 @@ const EFFECTS: &[Item3] = &[
     ("ADBE Echo", "fx.echo", &[("1", "time", C::N(1., -1. / 30.)), ("2", "count", C::N(1., 1.)), ("3", "start", C::N(1., 1.)), ("4", "decay", C::N(1., 1.)), ("5", "op", C::Pop(&[0, 3, 3, 4, 1, 2, 2], 0))]),
     ("ADBE Posterize Time", "fx.postime", &[("1", "fps", C::N(1., 24.))]),
 ];
-fn effect(e: &Ent, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &HashMap<String, Vec<String>>, n: &mut Notes) -> Option<Group> {
+/// Definisi satu parameter efek.
+#[derive(Default)]
+struct Par {
+    id: String,
+    kind: u32,
+    label: String,
+    pard: Ch,
+    items: Vec<String>,
+}
+impl Par {
+    fn fixed(&self, i: usize) -> f64 { self.pard.i32(i) as f64 / 65536. }
+    fn max(&self) -> f64 { if self.kind == 10 { self.pard.f32(108) } else { self.fixed(128) } }
+    /// Nilai bawaan dalam bentuk yang sama dengan nilai tersimpan.
+    fn start(&self) -> Vec<f64> {
+        match self.kind {
+            1 | 4 | 7 => vec![self.pard.u32(56) as f64],
+            2 | 3 => vec![self.fixed(56)],
+            5 => (0..4).map(|i| self.pard.u8(56 + i) as f64).collect(),
+            6 => vec![self.fixed(56), self.fixed(60)],
+            10 => vec![self.pard.f64(56)],
+            _ => vec![],
+        }
+    }
+}
+/// Efek bawaan di luar tabel dicocokkan menurut nama efek dan nama kendalinya, karena namanya di sini sama.
+fn by_name(e: &Ent, vals: &Ch, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &HashMap<String, Vec<Par>>, n: &mut Notes) -> Option<Group> {
+    use bm_core::registry::{effects, group_spec, PKind};
+    if !["ADBE ", "CC ", "CS "].iter().any(|p| e.name.starts_with(p)) { return None }
+    let own = e.c.kid("fnam").map(|f| f.label()).unwrap_or_default();
+    let kind = if own == "Color Balance (HLS)" { "fx.hue" } else { effects().find(|s| s.label == own)?.kind };
+    let (pars, spec) = (defs.get(&e.name)?, group_spec(kind)?);
+    let flat = |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
+    let fits = |k: u32, p: &PKind| match k {
+        0 => matches!(p, PKind::Layer),
+        1..=3 | 10 => matches!(p, PKind::Num(..) | PKind::Percent(..) | PKind::Angle),
+        4 => matches!(p, PKind::Check),
+        5 => matches!(p, PKind::Color),
+        6 => matches!(p, PKind::Point | PKind::Pair(..)),
+        7 => matches!(p, PKind::Choice(_)),
+        _ => false,
+    };
+    // Nama yang sama persis lebih dulu, lalu nama yang termuat di nama lain.
+    let mut pair: Vec<Option<usize>> = vec![None; pars.len()];
+    for loose in [false, true] {
+        for (i, p) in pars.iter().enumerate().skip(1) {
+            let a = flat(&p.label);
+            if pair[i].is_some() || a.is_empty() { continue }
+            let free = |j: &usize| !pair.contains(&Some(*j));
+            let hit: Vec<usize> = spec.props.iter().enumerate().filter(|(_, s)| fits(p.kind, &s.kind)).filter(|(_, s)| { let b = flat(s.label); if loose { a.len() > 3 && b.len() > 3 && (a.contains(&b) || b.contains(&a)) } else { a == b } }).map(|x| x.0).filter(free).collect();
+            if let (Some(j), true) = (hit.first(), hit.len() == 1 || !loose) { pair[i] = Some(*j) }
+        }
+    }
+    let mut g = new_group(kind, size);
+    let mut lost = vec![];
+    for (i, p) in pars.iter().enumerate().skip(1) {
+        let rec = get(vals, &p.id);
+        let Some(s) = pair[i].map(|j| &spec.props[j]) else {
+            if rec.is_some_and(|c| flags(c) & 3 == 1) && matches!(p.kind, 1..=7 | 10) && !p.label.is_empty() { lost.push(p.label.clone()) }
+            continue;
+        };
+        let Some(q) = g.prop_mut(s.key) else { continue };
+        if p.kind == 0 {
+            if let Some(id) = rec.and_then(|c| c.kid("tdpi")).and_then(|c| ids.get(&c.u32(0))) { q.value = Value::Num(*id as f64) }
+            continue;
+        }
+        let k = match s.kind { PKind::Percent(..) if p.max() > 0. && p.max() <= 1.01 => 100., PKind::Percent(..) if (p.max() - 255.).abs() < 0.5 => 100. / 255., _ => 1. };
+        let conv: Box<dyn Fn(&[f64]) -> Value> = match &s.kind {
+            PKind::Color => Box::new(argb),
+            PKind::Point => Box::new(move |v| Value::V2([at(v, 0) * size[0], at(v, 1) * size[1]])),
+            PKind::Pair(..) => Box::new(move |v| Value::V2([(at(v, 0) - 0.5) * size[0], (at(v, 1) - 0.5) * size[1]])),
+            PKind::Check => Box::new(|v| Value::Num((at(v, 0) > 0.5) as u8 as f64)),
+            PKind::Choice(o) => { let (o, d) = (*o, q.value.num()); Box::new(move |v| { let w = p.items.get((at(v, 0).round() as usize).wrapping_sub(1)).map(|s| flat(s)); Value::Num(o.iter().position(|o| Some(flat(o)) == w).map_or(d, |i| i as f64)) }) }
+            _ => Box::new(move |v| Value::Num(at(v, 0) * k)),
+        };
+        q.value = conv(&p.start());
+        if let Some(r) = rec { put(q, r, &*conv, (p.kind == 6).then_some(size), n) }
+    }
+    if kind == "fx.transform" {
+        // Skala di After Effects berupa dua kendali terpisah.
+        let one = |w: &str| pars.iter().find(|p| flat(&p.label) == w).map(|p| get(vals, &p.id).and_then(|c| c.kid("cdat")).map_or(at(&p.start(), 0), |d| d.f64(0)));
+        let h = one("scaleheight").or_else(|| one("scale")).unwrap_or(100.);
+        let w = if one("uniformscale").unwrap_or(1.) > 0.5 { h } else { one("scalewidth").unwrap_or(h) };
+        if let Some(q) = g.prop_mut("scale") { q.value = Value::V2([w, h]) }
+        lost.retain(|l| !l.contains("Scale"));
+    }
+    n.add(if lost.is_empty() { format!("efek \"{own}\" dicocokkan menurut nama kendalinya") } else { format!("efek \"{own}\" ikut tanpa kendali {}", lost.join(", ")) });
+    Some(g)
+}
+/// Layer Style yang punya padanan menjadi efek di ujung daftar.
+fn styles(l: &mut Layer, c: &Ch, n: &mut Notes) {
+    const ROWS: &[(&str, &str, &[Row])] = &[
+        ("solidFill", "fx.fill", &[("solidFill/color", "color", C::Col([1., 0., 0.])), ("solidFill/opacity", "opacity", C::N(1., 100.))]),
+        ("frameFX", "fx.outline", &[("frameFX/color", "color", C::Col([1., 0., 0.])), ("frameFX/size", "width", C::N(1., 3.)), ("frameFX/opacity", "opacity", C::N(1., 100.)), ("frameFX/style", "pos", C::Pop(&[0, 1, 0], 0))]),
+        ("dropShadow", "fx.shadow", &[("dropShadow/color", "color", C::Col(B3)), ("dropShadow/opacity", "opacity", C::N(1., 75.)), ("dropShadow/localLightingAngle", "dir", C::N(1., 120.)), ("dropShadow/distance", "dist", C::N(1., 5.)), ("dropShadow/blur", "soft", C::N(1., 5.))]),
+    ];
+    const NAMES: &[(&str, &str)] = &[("innerShadow", "Inner Shadow"), ("outerGlow", "Outer Glow"), ("innerGlow", "Inner Glow"), ("bevelEmboss", "Bevel and Emboss"), ("chromeFX", "Satin"), ("gradientFill", "Gradient Overlay"), ("patternFill", "Pattern Overlay")];
+    let all = props(c);
+    let used = |k: &str| all.iter().find(|e| e.name == format!("{k}/enabled") && flags(e.c) & 3 != 2).map(|e| e.c);
+    for (k, label) in NAMES { if used(k).is_some() { n.add(format!("Layer Style {label} dilewati")) } }
+    for (k, kind, rows) in ROWS {
+        let Some(s) = used(k) else { continue };
+        let mut g = new_group(kind, Z);
+        g.enabled = flags(s) & 1 == 1;
+        fill(&mut g, s, rows, Z, n);
+        if get(s, &format!("{k}/mode2")).is_some_and(|m| flags(m) & 2 == 0) { n.add("mode blend pada Layer Style memakai Normal") }
+        if *k == "dropShadow" {
+            let shared = get(s, "dropShadow/useGlobalAngle").and_then(|c| c.kid("cdat")).is_none_or(|d| d.f64(0) > 0.5);
+            if let Some(p) = g.prop_mut("dir") {
+                if shared {
+                    p.keys.clear();
+                    p.expr = None;
+                    p.value = Value::Num(get(c, "ADBE Blend Options Group").and_then(|b| get(b, "ADBE Global Angle2")).and_then(|c| c.kid("cdat")).map_or(120., |d| d.f64(0)));
+                }
+                // Sudut cahaya di Photoshop berlawanan dengan arah jatuhnya bayangan.
+                let turn = |v: &Value| Value::Num((270. - v.num()).rem_euclid(360.));
+                p.value = turn(&p.value);
+                for q in &mut p.keys { q.v = Value::Num(270. - q.v.num()) }
+            }
+        }
+        n.add("Layer Style menjadi efek biasa, periksa tampilannya");
+        if let Some(e) = l.root.child_mut("effects") { e.items.push(Node::Group(g)) }
+    }
+}
+fn effect(e: &Ent, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &HashMap<String, Vec<Par>>, n: &mut Notes) -> Option<Group> {
     let vals = e.c.kid("tdgp")?;
     let label = user_name(vals).unwrap_or_else(|| e.c.kid("fnam").map(|f| f.label()).unwrap_or_default());
     let par = |i: usize| format!("{}-{i:04}", e.name);
@@ -511,6 +634,11 @@ fn effect(e: &Ent, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &HashMap<Strin
         return Some(g);
     }
     let Some((_, kind, rows)) = EFFECTS.iter().find(|x| x.0 == e.name) else {
+        if let Some(mut g) = by_name(e, vals, size, ids, defs, n) {
+            g.enabled = flags(vals) & 1 == 1;
+            if !label.is_empty() { g.name = label }
+            return Some(g);
+        }
         n.add(format!("efek \"{}\" belum punya padanan", if label.is_empty() { &e.name } else { &label }));
         return None;
     };
@@ -519,7 +647,7 @@ fn effect(e: &Ent, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &HashMap<Strin
     let order = defs.get(&e.name);
     let find = |k: &str| {
         let i: usize = k.parse().unwrap_or(0);
-        get(vals, order.and_then(|o| o.get(i)).unwrap_or(&par(i)))
+        get(vals, order.and_then(|o| o.get(i)).map_or(&par(i), |p| &p.id))
     };
     fill_from(&mut g, &find, rows, size, n);
     if let Some(d) = vals.find("aRbp") {
@@ -639,11 +767,12 @@ fn cos(d: &[u8]) -> Option<Cos> {
     if d.get(i..i + 2) == Some(b"<<") { return val(d, &mut i, 0) }
     dict(d, &mut i, 0, false)
 }
-fn text(l: &mut Layer, src: &Ch, n: &mut Notes) {
-    let Some(doc) = src.find("btdk").and_then(|b| cos(&b.data)) else { return n.add("isi teks tidak terbaca") };
-    let Some(g) = l.root.child_mut("text") else { return };
+/// Hasilnya letak awal teks di dalam kotak paragraf, bila ada.
+fn text(l: &mut Layer, src: &Ch, n: &mut Notes) -> Option<[f64; 2]> {
+    let Some(doc) = src.find("btdk").and_then(|b| cos(&b.data)) else { n.add("isi teks tidak terbaca"); return None };
+    let g = l.root.child_mut("text")?;
     let mut set = |k: &str, v: Value| if let Some(p) = g.prop_mut(k) { p.value = v };
-    let Some(run) = doc.at("1/1/0/0") else { return n.add("isi teks tidak terbaca") };
+    let Some(run) = doc.at("1/1/0/0") else { n.add("isi teks tidak terbaca"); return None };
     if let Some(Cos::Str(s)) = run.at("0") { set("text", Value::Text(s.trim_end_matches(['\r', '\u{3}']).replace("\r\n", "\n").replace(['\r', '\u{3}'], "\n"))) }
     let runs = run.list("6/0");
     if runs.len() > 1 { n.add("gaya campuran dalam satu teks memakai gaya huruf pertama") }
@@ -667,7 +796,19 @@ fn text(l: &mut Layer, src: &Ch, n: &mut Notes) {
         set("leading", Value::Num(match (s.yes("4"), s.num("5")) { (Some(false), Some(v)) if v > 0.01 => v / size.max(0.1) * 100., _ => 120. }));
         set("case", Value::Num((s.num("12") == Some(2.)) as u8 as f64));
     }
-    if doc.at("0/8/0/0/0/1/0").is_some() { n.add("teks berkotak tidak membungkus baris otomatis") }
+    // Kotak paragraf: 16 titik mengelilingi persegi panjangnya.
+    let num = |c: &Cos| if let Cos::Num(v) = c { *v } else { 0. };
+    let q: Vec<f64> = doc.list("0/8/0/0/0/1/0").iter().map(num).collect();
+    if q.len() >= 8 {
+        let side = |o: usize| q.iter().skip(o).step_by(2).fold((f64::MAX, f64::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
+        let ((x0, x1), (y0, _)) = (side(0), side(1));
+        let t = l.root.child_mut("text").unwrap();
+        let (al, size) = (t.prop("align").map_or(0., |p| p.value.num()), t.prop("size").map_or(36., |p| p.value.num()));
+        if let Some(p) = t.prop_mut("wrap") { p.value = Value::Num((x1 - x0).max(1.)) }
+        n.add("letak baris pertama teks berkotak diperkirakan");
+        return Some([match al as i32 { 0 => x0, 2 => x1, _ => (x0 + x1) / 2. }, y0 + size * 0.8]);
+    }
+    None
 }
 /// Persen animator teks bisa tersimpan sebagai pecahan; batas tertinggi kendalinya yang menentukan.
 fn hundred(c: &Ch) -> f64 {
@@ -692,6 +833,15 @@ fn animators(l: &mut Layer, src: &Ch, n: &mut Notes) {
                 }
                 if let (Some(v), Some(p)) = (pop("ADBE Text Randomize Order"), g.prop_mut("random")) { p.value = Value::Num(v) }
             }
+        }
+        if let Some(s) = sel.iter().find(|s| s.name == "ADBE Text Expressible Selector") {
+            if let (Some(c), Some(p)) = (get(s.c, "ADBE Text Expressible Amount"), g.prop_mut("amount")) {
+                let x = c.label();
+                p.expr = Some(if x.trim().is_empty() { "selectorValue * textIndex / textTotal".into() } else { x.replace("\r\n", "\n").replace('\r', "\n") });
+                p.expr_on = true;
+                n.add("ekspresi ikut, periksa hasilnya");
+            }
+            if let Some(v) = get(s.c, "ADBE Text Range Type2").filter(|c| flags(c) & 2 == 0).and_then(|c| c.kid("cdat")).map(|d| d.f64(0)) { if let Some(p) = g.prop_mut("based") { p.value = Value::Num([0., 1., 2., 3.][(v as usize).saturating_sub(1).min(3)]) } }
         }
         for q in get(e.c, "ADBE Text Animator Properties").map_or(vec![], props) {
             let set = |g: &mut Group, k: &str, conv: Conv, n: &mut Notes| if let Some(p) = g.prop_mut(k) { put(p, q.c, conv, None, n) };
@@ -730,7 +880,7 @@ struct Items<'a> {
     list: Vec<(u32, &'a Ch, Option<u32>)>,
     src: HashMap<u32, (String, Src)>,
     /// Nama parameter tiap efek menurut urutannya.
-    defs: HashMap<String, Vec<String>>,
+    defs: HashMap<String, Vec<Par>>,
 }
 fn collect<'a>(l: &'a Ch, up: Option<u32>, out: &mut Vec<(u32, &'a Ch, Option<u32>)>) {
     for it in l.all("Item") {
@@ -740,13 +890,21 @@ fn collect<'a>(l: &'a Ch, up: Option<u32>, out: &mut Vec<(u32, &'a Ch, Option<u3
     }
 }
 /// Definisi parameter hanya ditulis lengkap pada satu contoh tiap efek, jadi dikumpulkan dari seluruh proyek.
-fn learn(c: &Ch, defs: &mut HashMap<String, Vec<String>>) {
+fn learn(c: &Ch, defs: &mut HashMap<String, Vec<Par>>) {
     let mut name = String::new();
     for k in &c.kids {
         match k.id.as_str() {
             "tdmn" => name = ascii(&k.data),
             "sspc" => if let Some(p) = k.kid("parT") {
-                let v: Vec<String> = p.all("tdmn").map(|t| ascii(&t.data)).collect();
+                let mut v: Vec<Par> = vec![];
+                for q in &p.kids {
+                    match (q.id.as_str(), v.last_mut()) {
+                        ("tdmn", _) => v.push(Par { id: ascii(&q.data), ..Par::default() }),
+                        ("pard", Some(l)) => { l.kind = q.u32(12); l.label = ascii(q.data.get(16..48.min(q.data.len())).unwrap_or(&[])); l.pard = Ch { id: String::new(), data: q.data.clone(), kids: vec![] } }
+                        ("pdnm", Some(l)) => { let s = q.label(); if l.kind == 7 { l.items = s.split('|').map(str::to_string).collect() } else if l.label.is_empty() { l.label = s } }
+                        _ => {}
+                    }
+                }
                 if v.len() > 1 { defs.entry(name.clone()).or_insert(v); }
             },
             _ => {}
@@ -885,7 +1043,7 @@ fn layer(y: &Ch, comp: [f64; 2], dur: f64, its: &Items, ids: &HashMap<u32, u64>,
     (l.visible, l.audio, l.fx_on, l.motion_blur) = (b39 & 1 != 0, b39 & 2 != 0, b39 & 4 != 0, b39 & 8 != 0);
     (l.lock, l.shy, l.solo, l.adjustment, l.three_d) = (b39 & 32 != 0, b39 & 64 != 0, b38 & 8 != 0, b38 & 2 != 0, b38 & 4 != 0);
     if b37 & 2 != 0 { n.add("guide layer menjadi layer biasa yang disembunyikan"); l.visible = false }
-    if b39 & 0x80 != 0 && matches!(src, Some((_, Src::Item { .. }))) { n.add("Collapse Transformations diabaikan") }
+    if b39 & 0x80 != 0 && matches!(src, Some((_, Src::Item { .. }))) { l.collapse = matches!(l.kind, LayerKind::Item(_)) }
     l.blend = blend(h.u8(99), n);
     l.parent = ids.get(&h.u32(132)).copied().filter(|_| h.u32(132) != 0);
     l.markers = markers(root);
@@ -933,7 +1091,14 @@ fn layer(y: &Ch, comp: [f64; 2], dur: f64, its: &Items, ids: &HashMap<u32, u64>,
     if let (Some(c), Some(p)) = (get(root, "ADBE Audio Group").and_then(|g| get(g, "ADBE Audio Levels")).filter(|c| flags(c) & 2 == 0), l.root.child_mut("audio").and_then(|g| g.prop_mut("level"))) { put(p, c, &|v| Value::Num(at(v, 0)), None, n) }
     if let Some(c) = get(root, "ADBE Root Vectors Group") { if let Some(g) = l.root.child_mut("contents") { g.items = shapes(c, 0, n) } }
     if let Some(c) = get(root, "ADBE Text Properties") {
-        if let Some(d) = get(c, "ADBE Text Document") { text(&mut l, d, n) }
+        if let Some(d) = get(c, "ADBE Text Document") {
+            if let Some(o) = text(&mut l, d, n) {
+                let p = l.tr_mut("anchor");
+                let m = |v: &Value| { let v = v.v3(); Value::V3([v[0] - o[0], v[1] - o[1], v[2]]) };
+                p.value = m(&p.value);
+                for k in &mut p.keys { k.v = m(&k.v) }
+            }
+        }
         animators(&mut l, c, n);
     }
     // Teks dan shape tidak punya ukuran sumber; mask-nya sudah dalam piksel.
@@ -946,7 +1111,7 @@ fn layer(y: &Ch, comp: [f64; 2], dur: f64, its: &Items, ids: &HashMap<u32, u64>,
         let v: Vec<Node> = props(c).iter().filter(|e| e.name != "ADBE Group End").filter_map(|e| effect(e, size.unwrap_or(comp), ids, &its.defs, n)).map(Node::Group).collect();
         if let Some(g) = l.root.child_mut("effects") { g.items = v }
     }
-    if let Some(c) = get(root, "ADBE Layer Styles") { if props(c).iter().any(|e| e.name.ends_with("/enabled") && flags(e.c) & 3 == 1) { n.add("Layer Style dilewati") } }
+    if let Some(c) = get(root, "ADBE Layer Styles") { styles(&mut l, c, n) }
     Some(l)
 }
 

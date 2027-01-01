@@ -68,7 +68,7 @@ impl App {
             })));
         });
     }
-    fn one(&self) -> Option<&Layer> {
+    pub fn one(&self) -> Option<&Layer> {
         match self.sel[..] { [i] => self.layer(i), _ => None }
     }
     /// Efek jenis `kind` pada layer: yang sedang terpilih lebih dulu, lalu yang pertama.
