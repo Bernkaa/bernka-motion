@@ -603,6 +603,7 @@ impl App {
         });
     }
     pub fn add_effect(&mut self, kind: &str, ctx: &egui::Context) {
+        self.last_fx = Some(kind.into());
         if self.after_add(kind, ctx) { return }
         let (p, ids) = (self.proj.clone(), self.sel.clone());
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };

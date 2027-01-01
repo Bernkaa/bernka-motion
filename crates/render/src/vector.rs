@@ -25,6 +25,35 @@ pub fn to_skia(paths: &[BPath]) -> Option<Path> {
     }
     b.finish()
 }
+/// Kebalikan `to_skia`, setelah transform `t`.
+pub fn from_skia(path: &Path, t: Transform) -> Vec<BPath> {
+    use tiny_skia::PathSegment as S;
+    let Some(path) = path.clone().transform(t) else { return vec![] };
+    let p = |q: tiny_skia::Point| [q.x as f64, q.y as f64];
+    let d = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+    let mut out: Vec<BPath> = vec![];
+    for s in path.segments() {
+        let (c1, c2, e) = match s {
+            S::MoveTo(q) => { let q = p(q); out.push(BPath { pts: vec![BPt::corner(q[0], q[1])], closed: false }); continue }
+            S::Close => {
+                if let Some(b) = out.last_mut() {
+                    b.closed = true;
+                    // Titik penutup yang menumpuk pada titik awal digabung.
+                    if b.pts.len() > 2 { let (a, z) = (b.pts[0].p, b.pts[b.pts.len() - 1]); if (a[0] - z.p[0]).hypot(a[1] - z.p[1]) < 1e-3 { b.pts[0].i = z.i; b.pts.pop(); } }
+                }
+                continue;
+            }
+            S::LineTo(e) => (None, None, p(e)),
+            S::QuadTo(c, e) => { let a = out.last().and_then(|b| b.pts.last()).map_or([0.; 2], |q| q.p); let (c, e) = (p(c), p(e)); let m = |a: [f64; 2]| [a[0] + (c[0] - a[0]) * 2. / 3., a[1] + (c[1] - a[1]) * 2. / 3.]; (Some(m(a)), Some(m(e)), e) }
+            S::CubicTo(a, b, e) => (Some(p(a)), Some(p(b)), p(e)),
+        };
+        let Some(b) = out.last_mut() else { continue };
+        if let (Some(c), Some(q)) = (c1, b.pts.last_mut()) { q.o = d(c, q.p) }
+        b.pts.push(BPt { p: e, i: c2.map_or([0.; 2], |c| d(c, e)), o: [0.; 2] });
+    }
+    out.retain(|b| b.pts.len() > 1);
+    out
+}
 pub fn xform(p: &BPath, t: Transform) -> BPath {
     let f = |q: [f64; 2], off: bool| {
         let (x, y) = (q[0], q[1]);

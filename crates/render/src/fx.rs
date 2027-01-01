@@ -1024,6 +1024,21 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             });
             b
         }
+        "fx.innershadow" | "fx.innerglow" => {
+            // Kebalikan alpha yang dikaburkan, hanya di dalam bentuknya.
+            let (c, o, so) = (p.c("color"), p.f("opacity") / 100., p.f("soft") * s);
+            let (off, choke) = if p.group.kind == "fx.innershadow" { let (x, y) = compass(p.f("dir")); let d = p.f("dist") * s; ([x * d, y * d], 0.) } else { ([0.; 2], p.f("choke") / 100.) };
+            let b = b.pad(pad_for(so * 1.5 + 2.));
+            let g = if so > 0.05 { gauss(&b, so / 2., so / 2., false) } else { b.clone() };
+            let mut b = b;
+            b.map(|x, y, q| {
+                let k = (1. - g.sample(x as f32 + 0.5 - off[0], y as f32 + 0.5 - off[1])[3]).clamp(0., 1.);
+                let k = (k / (1. - choke * 0.95)).min(1.) * o;
+                let h = premul(c, k * q[3]);
+                [q[0] * (1. - k) + h[0], q[1] * (1. - k) + h[1], q[2] * (1. - k) + h[2], q[3]]
+            });
+            b
+        }
         "fx.outline" => {
             let (c, w, o, ins) = (p.c("color"), p.f("width") * s, p.f("opacity") / 100., p.i("pos") == 1);
             if w < 0.05 { return b }

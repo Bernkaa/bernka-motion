@@ -1073,7 +1073,10 @@ impl<'r> Renderer<'r> {
                     let e = (s + B).min(z);
                     let (u, v) = (at(s), at(e));
                     for k in s..e {
-                        let x = (u + (v - u) * (k - s) as f64 / (e - s) as f64) * au.rate as f64;
+                        let mut x = u + (v - u) * (k - s) as f64 / (e - s) as f64;
+                        // Interpret Footage: ulangan dan kecepatan berlaku juga untuk suaranya.
+                        if f.loops > 1 && x >= 0. && x < f.dur { x %= f.dur / f.loops as f64 }
+                        let x = x * f.rate * au.rate as f64;
                         if x < 0. {
                             continue;
                         }

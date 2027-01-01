@@ -139,6 +139,9 @@ pub enum Dialog {
     Caption { cues: Vec<bm_core::caption::Cue>, opt: bm_core::caption::Options },
     Reformat { pick: [bool; 4] },
     BeatCut { every: usize },
+    Tool(crate::menus::Tool),
+    /// Marker Settings; `i` kosong = marker baru.
+    Marker { layer: Option<u64>, i: Option<usize>, m: bm_core::Marker },
     Planar { motion: usize },
     PlanarUse { layer: u64, fx: u64, mask: u64, info: String },
     CamTrack { auto: bool, fov: f64 },
@@ -192,6 +195,10 @@ pub struct App {
     pub foot_mark: Arc<std::sync::atomic::AtomicU64>,
     /// Gambar berbeda yang tampil dalam satu detik terakhir saat memutar.
     pub shown: std::collections::VecDeque<std::time::Instant>,
+    /// Efek yang terakhir dipasang, untuk Effect > Last Effect.
+    pub last_fx: Option<String>,
+    /// Perintah terakhir dan waktunya, untuk UU dan EE.
+    pub last_cmd: Option<(crate::cmds::Cmd, f64)>,
     pub sel: Vec<u64>,
     pub keys: Vec<KeySel>,
     pub prop: Option<(u64, u64)>,
@@ -251,7 +258,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let proj = Arc::new(Project::default());
         let mut a = App {
-            saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, foot_mark: Arc::default(), shown: Default::default(), sel: vec![], keys: vec![], prop: None, group: None,
+            saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, foot_mark: Arc::default(), shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., focus_text: false, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
@@ -463,7 +470,7 @@ impl App {
     }
     pub fn comp_form(&self, from: Option<u64>) -> CompForm {
         let n = self.proj.comps().count() + 1;
-        let mut c = self.cur().map_or_else(|| Comp::new(1920, 1080, 30., 10.), |c| Comp { layers: vec![], markers: vec![], ..c.clone() });
+        let mut c = self.cur().map_or_else(|| Comp::new(1920, 1080, 30., 10.), |c| Comp { layers: vec![], markers: vec![], guides: vec![], ..c.clone() });
         let mut name = format!("Comp {n}");
         if let Some((i, (s, d))) = from.and_then(|i| Some((self.proj.item(i)?, self.proj.item_size(i)?))) {
             name = i.name.rsplit_once('.').map_or(i.name.as_str(), |x| x.0).to_string();

@@ -778,6 +778,8 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.longshadow", "Long Shadow", STY, &[an("angle", "Direction", 135.), n("length", "Length", 160., 0., 2000.), co("color", "Color", 0.1, 0.08, 0.1), pc("opacity", "Opacity", 60., 0., 100.), pc("fade", "Fade", 60., 0., 100.)]),
     g("fx.vhs", "Tape Look", STY, &[pc("amount", "Amount", 60., 0., 100.), n("bleed", "Color Bleed", 8., 0., 60.), pc("noise", "Noise", 18., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.)]),
     g("fx.shadow", "Drop Shadow", PER, &[co("color", "Shadow Color", 0., 0., 0.), pc("opacity", "Opacity", 50., 0., 100.), an("dir", "Direction", 135.), n("dist", "Distance", 12., 0., 4000.), n("soft", "Softness", 12., 0., 1000.), ck("only", "Shadow Only", false)]),
+    g("fx.innershadow", "Inner Shadow", STY, &[co("color", "Shadow Color", 0., 0., 0.), pc("opacity", "Opacity", 75., 0., 100.), an("dir", "Direction", 135.), n("dist", "Distance", 8., 0., 4000.), n("soft", "Softness", 12., 0., 1000.)]),
+    g("fx.innerglow", "Inner Glow", STY, &[co("color", "Color", 1., 0.95, 0.7), pc("opacity", "Opacity", 75., 0., 100.), n("soft", "Size", 24., 0., 1000.), pc("choke", "Choke", 0., 0., 100.)]),
     g("fx.outline", "Outline", STY, &[co("color", "Color", 1., 1., 1.), n("width", "Size", 6., 0., 200.), pc("opacity", "Opacity", 100., 0., 100.), ch("pos", "Position", 0, &["Outside", "Inside"])]),
     g("fx.bevel", "Bevel Alpha", PER, &[n("size", "Edge Thickness", 4., 0., 100.), an("angle", "Light Angle", -45.), n("intensity", "Light Intensity", 0.6, 0., 4.)]),
     g("fx.mosaic", "Mosaic", STY, &[n("h", "Horizontal Blocks", 40., 1., 4000.), n("v", "Vertical Blocks", 24., 1., 4000.)]),

@@ -158,6 +158,11 @@ impl App {
                 // Langkah berikutnya bisa membuka dialog baru.
                 if self.dialog.is_some() { return }
             }
+            Dialog::Tool(t) => {
+                keep &= self.tool_dialog(ctx, t, enter);
+                if self.dialog.is_some() { return }
+            }
+            Dialog::Marker { layer, i, m } => keep &= self.marker_dialog(ctx, *layer, *i, m, enter),
             Dialog::BeatCut { every } => {
                 let mut ok = false;
                 keep &= window(ctx, "Sequence Layers to Beat", 340., |ui| {

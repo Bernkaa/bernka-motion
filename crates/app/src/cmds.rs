@@ -17,6 +17,8 @@ const A: M = M::ALT;
 const N: M = M::NONE;
 const CS: M = M { alt: false, ctrl: false, shift: true, mac_cmd: false, command: true };
 const CA: M = M { alt: true, ctrl: false, shift: false, mac_cmd: false, command: true };
+const CAS: M = M { alt: true, ctrl: false, shift: true, mac_cmd: false, command: true };
+const AS: M = M { alt: true, ctrl: false, shift: true, mac_cmd: false, command: false };
 const fn k(m: M, k: Key) -> Option<Sc> {
     Some(Sc::new(m, k))
 }
@@ -24,13 +26,27 @@ cmds! {
     New, "File>New", "New Project", None;
     NewFolder, "File>New", "New Folder", None;
     Open, "File", "Open Project...", k(C, Key::O);
+    CloseProj, "File", "Close Project", None;
     Save, "File", "Save", k(C, Key::S);
-    SaveAs, "File", "Save As...", k(CS, Key::S);
+    SaveAs, "File>Save As", "Save As...", k(CS, Key::S);
+    SaveCopy, "File>Save As", "Save a Copy...", None;
+    IncSave, "File", "Increment and Save", k(CAS, Key::S);
+    Revert, "File", "Revert", None;
     Import, "File>Import", "File...", k(C, Key::I);
     ImportSeq, "File>Import", "Image Sequence...", k(CS, Key::I);
     ImportAep, "File>Import", "After Effects Project...", None;
     Subtitle, "File>Import", "Subtitles as Captions...", k(CA, Key::I);
+    FromSel, "File", "New Comp from Selection", k(A, Key::Backslash);
+    AddToComp, "File", "Add Footage to Comp", k(C, Key::Slash);
+    Collect, "File>Dependencies", "Collect Files...", None;
+    Merge, "File>Dependencies", "Consolidate All Footage", None;
+    Unused, "File>Dependencies", "Remove Unused Footage", None;
+    Reduce, "File>Dependencies", "Reduce Project", None;
     Relink, "File>Dependencies", "Find Missing Footage...", None;
+    Interpret, "File>Interpret Footage", "Main...", k(CA, Key::G);
+    Replace, "File>Replace Footage", "File...", k(C, Key::H);
+    Reload, "File", "Reload Footage", k(CA, Key::L);
+    ShowFile, "File", "Reveal in Explorer", None;
     Versions, "File", "Previous Versions...", None;
     ColorSet, "File", "Project Settings (Color)...", None;
     SaveTemplate, "File>Templates", "Save Composition as Template...", None;
@@ -42,26 +58,37 @@ cmds! {
     Copy, "Edit", "Copy", None;
     Paste, "Edit", "Paste", None;
     Delete, "Edit", "Clear", k(N, Key::Delete);
+    CopyLinks, "Edit", "Copy with Property Links", k(CA, Key::C);
+    CopyExpr, "Edit", "Copy Expression Only", None;
     Duplicate, "Edit", "Duplicate", k(C, Key::D);
     Split, "Edit", "Split Layer", k(CS, Key::D);
+    Lift, "Edit", "Lift Work Area", None;
+    Extract, "Edit", "Extract Work Area", None;
     SelectAll, "Edit", "Select All", k(C, Key::A);
     Deselect, "Edit", "Deselect All", k(CS, Key::A);
-    Purge, "Edit", "Purge All Memory Cache", None;
+    LabelGroup, "Edit>Label", "Select Label Group", None;
+    PurgeAll, "Edit>Purge", "All Memory & Disk Cache", None;
+    Purge, "Edit>Purge", "All Memory", None;
+    PurgeUndo, "Edit>Purge", "Undo", None;
     Palette, "Edit", "Quick Search...", k(CS, Key::P);
     Prefs, "Edit", "Preferences...", k(C, Key::Comma);
     NewComp, "Composition", "New Composition...", k(C, Key::N);
     CompSettings, "Composition", "Composition Settings...", k(C, Key::K);
     TrimComp, "Composition", "Trim Comp to Work Area", None;
+    Play, "Composition>Preview", "Play/Stop", k(N, Key::Space);
+    Loop, "Composition>Preview", "Loop", None;
+    EveryFrame, "Composition>Preview", "Play Every Frame", None;
+    Flow, "Composition", "Composition Flowchart", k(CS, Key::F11);
     Queue, "Composition", "Add to Render Queue", k(C, Key::M);
     SaveFrame, "Composition>Save Frame As", "File...", None;
-    Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", k(CA, Key::K);
+    Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", None;
     BatchCsv, "Composition>Batch Render", "Render Versions from CSV...", None;
     SampleCsv, "Composition>Batch Render", "Save Sample CSV...", None;
     NewText, "Layer>New", "Text", k(CS, Key::T);
     NewSolid, "Layer>New", "Solid", k(C, Key::Y);
-    NewLight, "Layer>New", "Light", k(CS, Key::L);
-    NewCamera, "Layer>New", "Camera", k(CS, Key::K);
-    NewNull, "Layer>New", "Null Object", k(CS, Key::Y);
+    NewLight, "Layer>New", "Light", k(CAS, Key::L);
+    NewCamera, "Layer>New", "Camera", k(CAS, Key::C);
+    NewNull, "Layer>New", "Null Object", k(CAS, Key::Y);
     NewShape, "Layer>New", "Shape Layer", None;
     NewAdjust, "Layer>New", "Adjustment Layer", k(CA, Key::Y);
     NewScene, "Layer>New 3D Shape", "3D Scene...", None;
@@ -73,13 +100,39 @@ cmds! {
     NewTorus, "Layer>New 3D Shape", "Torus", None;
     NewCapsule, "Layer>New 3D Shape", "Capsule", None;
     NewPlane, "Layer>New 3D Shape", "Plane", None;
+    LayerSet, "Layer", "Layer Settings...", k(CS, Key::Y);
+    NewMask, "Layer>Mask", "New Mask", k(CS, Key::N);
+    MaskReset, "Layer>Mask", "Reset Mask", None;
+    MaskInv, "Layer>Mask", "Inverted", None;
+    MaskDel, "Layer>Mask", "Remove Mask", None;
+    MaskNone, "Layer>Mask", "Remove All Masks", None;
+    SwLock, "Layer>Switches", "Lock", k(C, Key::L);
+    SwUnlock, "Layer>Switches", "Unlock All Layers", k(CS, Key::L);
+    SwShy, "Layer>Switches", "Shy", None;
+    SwVideo, "Layer>Switches", "Video", None;
+    SwHide, "Layer>Switches", "Hide Other Video", k(CS, Key::V);
+    SwShow, "Layer>Switches", "Show All Video", None;
+    SwAudio, "Layer>Switches", "Audio", None;
+    SwSolo, "Layer>Switches", "Solo", None;
+    SwFx, "Layer>Switches", "Effect", None;
+    SwBlur, "Layer>Switches", "Motion Blur", None;
+    SwAdj, "Layer>Switches", "Adjustment Layer", None;
+    ResetTr, "Layer>Transform", "Reset", None;
     CenterAnchor, "Layer>Transform", "Center Anchor Point in Layer Content", k(CA, Key::Home);
     CenterLayer, "Layer>Transform", "Center in View", k(C, Key::Home);
     FitComp, "Layer>Transform", "Fit to Comp", k(CA, Key::F);
+    FitW, "Layer>Transform", "Fit to Comp Width", k(CAS, Key::H);
+    FitH, "Layer>Transform", "Fit to Comp Height", k(CAS, Key::G);
     FlipH, "Layer>Transform", "Flip Horizontal", None;
     FlipV, "Layer>Transform", "Flip Vertical", None;
+    OrientOff, "Layer>Auto-Orient", "Off", None;
+    OrientPath, "Layer>Auto-Orient", "Orient Along Path", None;
+    OrientCam, "Layer>Auto-Orient", "Orient Towards Camera", None;
     Remap, "Layer>Time", "Enable Time Remapping", k(CA, Key::T);
     Reverse, "Layer>Time", "Time-Reverse Layer", k(CA, Key::R);
+    Stretch, "Layer>Time", "Time Stretch...", None;
+    Freeze, "Layer>Time", "Freeze Frame", None;
+    FreezeEnd, "Layer>Time", "Freeze On Last Frame", None;
     TrimIn, "Layer>Time", "Trim In Point to Current Time", k(A, Key::OpenBracket);
     TrimOut, "Layer>Time", "Trim Out Point to Current Time", k(A, Key::CloseBracket);
     MoveIn, "Layer>Time", "Move In Point to Current Time", k(N, Key::OpenBracket);
@@ -89,12 +142,27 @@ cmds! {
     BlendMix, "Layer>Frame Blending", "Frame Mix", None;
     BlendMotion, "Layer>Frame Blending", "Pixel Motion", None;
     Toggle3d, "Layer", "3D Layer", None;
+    GuideLayer, "Layer", "Guide Layer", None;
     Collapse, "Layer", "Collapse Transformations", None;
-    Marker, "Layer>Markers", "Add Marker", None;
+    NextBlend, "Layer", "Next Blending Mode", k(S, Key::Equals);
+    PrevBlend, "Layer", "Previous Blending Mode", k(S, Key::Minus);
+    Marker, "Layer>Markers", "Add Marker", k(C, Key::Num8);
     CompMarker, "Layer>Markers", "Add Composition Marker", None;
+    MarkerSet, "Layer>Markers", "Marker Settings...", k(CA, Key::Num8);
+    MarkersDel, "Layer>Markers", "Delete All Markers", None;
+    MarkersLock, "Layer>Markers", "Lock Markers", None;
+    TextShapes, "Layer>Create", "Create Shapes from Text", None;
+    TextMasks, "Layer>Create", "Create Masks from Text", None;
+    OrbitNull, "Layer>Camera", "Create Orbit Null", None;
+    FocusLayer, "Layer>Camera", "Set Focus Distance to Layer", None;
+    ShowSource, "Layer", "Reveal Layer Source in Project", None;
+    Front, "Layer>Arrange", "Bring Layer to Front", k(CS, Key::CloseBracket);
     Up, "Layer>Arrange", "Bring Layer Forward", k(C, Key::CloseBracket);
     Down, "Layer>Arrange", "Send Layer Backward", k(C, Key::OpenBracket);
+    Back, "Layer>Arrange", "Send Layer to Back", k(CS, Key::OpenBracket);
     Precompose, "Layer", "Pre-compose...", k(CS, Key::C);
+    FxLast, "Effect", "Last Effect", k(CAS, Key::E);
+    FxNone, "Effect", "Remove All", k(CS, Key::E);
     ManageFx, "Effect", "Manage Plugins...", None;
     MakeFx, "Effect", "Create Plugin from Layer...", None;
     ExportLut, "Effect", "Export Look as LUT...", None;
@@ -105,6 +173,10 @@ cmds! {
     KeyScale, "Animation>Add Keyframe", "Scale", k(A, Key::S);
     KeyRot, "Animation>Add Keyframe", "Rotation", k(A, Key::R);
     KeyOpacity, "Animation>Add Keyframe", "Opacity", k(A, Key::T);
+    KeyInterp, "Animation", "Keyframe Interpolation...", k(CA, Key::K);
+    KeyVel, "Animation", "Keyframe Velocity...", k(CS, Key::K);
+    TextClear, "Animation", "Remove All Text Animators", None;
+    AddExpr, "Animation", "Add Expression", k(AS, Key::Equals);
     Hold, "Animation", "Toggle Hold Keyframe", k(CA, Key::H);
     LinearKeys, "Animation", "Linear Keyframe", None;
     Separate, "Animation", "Separate Dimensions", None;
@@ -112,12 +184,16 @@ cmds! {
     EasyEase, "Animation>Keyframe Assistant", "Easy Ease", k(N, Key::F9);
     EaseIn, "Animation>Keyframe Assistant", "Easy Ease In", k(S, Key::F9);
     EaseOut, "Animation>Keyframe Assistant", "Easy Ease Out", k(CS, Key::F9);
+    KeysRev, "Animation>Keyframe Assistant", "Time-Reverse Keyframes", None;
+    KeysExp, "Animation>Keyframe Assistant", "Exponential Scale", None;
     Sequence, "Animation>Keyframe Assistant", "Sequence Layers", None;
     KeysLeft, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Earlier", k(A, Key::ArrowLeft);
     KeysRight, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Later", k(A, Key::ArrowRight);
     Beats, "Animation>Beat", "Mark Music Beats", k(CA, Key::B);
     BeatCut, "Animation>Beat", "Sequence Layers to Beat...", None;
     ShowU, "Animation", "Reveal Properties with Keyframes", k(N, Key::U);
+    ShowUU, "Animation", "Reveal Modified Properties (UU)", None;
+    ShowEE, "Animation", "Reveal Properties with Expressions (EE)", None;
     ShowA, "Animation>Reveal Property", "Anchor Point", k(N, Key::A);
     ShowP, "Animation>Reveal Property", "Position", k(N, Key::P);
     ShowS, "Animation>Reveal Property", "Scale", k(N, Key::S);
@@ -130,12 +206,27 @@ cmds! {
     TrackMotion, "Animation", "Track Motion", None;
     Subject, "Animation", "Select Subject", None;
     RotoSpread, "Animation", "Propagate Roto Brush", None;
+    ZoomIn, "View", "Zoom In", k(N, Key::Period);
+    ZoomOut, "View", "Zoom Out", k(N, Key::Comma);
+    ResAuto, "View>Resolution", "Auto", None;
+    ResFull, "View>Resolution", "Full", k(C, Key::J);
+    ResHalf, "View>Resolution", "Half", k(CS, Key::J);
+    ResThird, "View>Resolution", "Third", None;
+    ResQuarter, "View>Resolution", "Quarter", k(CAS, Key::J);
+    VRulers, "View", "Show Rulers", k(C, Key::R);
+    VGuides, "View", "Show Guides", k(C, Key::Semicolon);
+    VSnapGuides, "View", "Snap to Guides", k(CS, Key::Semicolon);
+    VLockGuides, "View", "Lock Guides", k(CAS, Key::Semicolon);
+    VClearGuides, "View", "Clear Guides", None;
+    VGrid, "View", "Show Grid", k(C, Key::Quote);
+    VSnapGrid, "View", "Snap to Grid", k(CS, Key::Quote);
+    VSafe, "View", "Title/Action Safe", None;
+    VControls, "View", "Show Layer Controls", k(CS, Key::H);
+    VChecker, "View", "Transparency Grid", None;
     ZoomFit, "View", "Fit in Window", k(S, Key::Slash);
     TlFit, "View", "Zoom Timeline to Entire Duration", None;
     Graph, "View", "Graph Editor", k(S, Key::F3);
-    Play, "View>Preview", "Play/Stop", k(N, Key::Space);
-    Loop, "View>Preview", "Loop", None;
-    EveryFrame, "View>Preview", "Play Every Frame", None;
+    GoTime, "View>Go to", "Go to Time...", k(AS, Key::J);
     Home, "View>Go to", "Beginning", k(N, Key::Home);
     End, "View>Go to", "End", k(N, Key::End);
     PrevFrame, "View>Go to", "Previous Frame", k(N, Key::PageUp);
@@ -154,6 +245,13 @@ cmds! {
     WinLib, "Window", "Effects & Presets", k(C, Key::Num5);
     WinTime, "Window", "Timeline", None;
     WinQueue, "Window", "Render Queue", None;
+    WinInfo, "Window", "Info", k(C, Key::Num2);
+    WinAlign, "Window", "Align", None;
+    WinAudio, "Window", "Audio", k(C, Key::Num4);
+    WinChar, "Window", "Character", k(C, Key::Num6);
+    WinPara, "Window", "Paragraph", k(C, Key::Num7);
+    WinTrack, "Window", "Tracker", None;
+    WinReset, "Window>Workspace", "Reset Workspace to Saved Layout", None;
     Keys, "Help", "Keyboard Shortcuts...", k(N, Key::F1);
     Guide, "Help", "Show Getting Started", None;
     Measure, "Help", "Measure Performance...", None;
@@ -180,12 +278,12 @@ cmds! {
 /// Urutan bilah menu. "Effect" diisi dari daftar efek.
 pub const MENUS: &[&str] = &["File", "Edit", "Composition", "Layer", "Effect", "Animation", "View", "Window", "Help"];
 /// Pemisah digambar sebelum perintah ini.
-const SEP: &[Cmd] = &[Cmd::Open, Cmd::Import, Cmd::Relink, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::SelectAll, Cmd::Purge, Cmd::Palette, Cmd::TrimComp, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
+const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::TrimComp, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
 
 pub fn shortcut(c: Cmd, ctx: &egui::Context) -> String {
     ALL.iter().find(|x| x.0 == c).and_then(|x| x.3).map(|s| {
         let t = ctx.format_shortcut(&s);
-        [("Comma", ","), ("Slash", "/"), ("OpenBracket", "["), ("CloseBracket", "]"), ("PageUp", "Page Up"), ("PageDown", "Page Down")].iter().fold(t, |t, (a, b)| t.replace(a, b))
+        [("Comma", ","), ("Backslash", "\\"), ("Equals", "="), ("Minus", "-"), ("Semicolon", ";"), ("Quote", "'"), ("Period", "."), ("Slash", "/"), ("OpenBracket", "["), ("CloseBracket", "]"), ("PageUp", "Page Up"), ("PageDown", "Page Down")].iter().fold(t, |t, (a, b)| t.replace(a, b))
     }).unwrap_or_default()
 }
 
@@ -213,9 +311,11 @@ impl App {
                             if i > 0 && SEP.contains(&x.0) { ui.separator(); }
                             self.menu_item(ui, x.0);
                         }
+                        self.extra_sub(ui, path);
                     });
                 }
             }
+            self.extra_menu(ui, *c);
             if *c == Cmd::Open && !self.prefs.recent.is_empty() {
                 ui.menu_button("Open Recent", |ui| for p in self.prefs.recent.clone() {
                     if ui.button(p.display().to_string()).clicked() { self.guard(After::Open(Some(p)), ui.ctx()); ui.close_menu(); }
@@ -224,7 +324,7 @@ impl App {
         }
     }
     fn menu_item(&mut self, ui: &mut egui::Ui, c: Cmd) {
-        let label = match c { Cmd::Undo => self.hist.undo_label().map_or("Undo".into(), |l| format!("Undo {l}")), Cmd::Redo => self.hist.redo_label().map_or("Redo".into(), |l| format!("Redo {l}")), _ => name(c).to_string() };
+        let label = match c { _ if self.checked(c) => format!("{}  {}", egui_phosphor::regular::CHECK, name(c)), Cmd::FxLast => crate::menus::last_fx(self).map_or(name(c).into(), |f| f.1), Cmd::Undo => self.hist.undo_label().map_or("Undo".into(), |l| format!("Undo {l}")), Cmd::Redo => self.hist.redo_label().map_or("Redo".into(), |l| format!("Redo {l}")), _ => name(c).to_string() };
         let keys = match c { Cmd::Cut => "Ctrl+X".into(), Cmd::Copy => "Ctrl+C".into(), Cmd::Paste => "Ctrl+V".into(), _ => shortcut(c, ui.ctx()) };
         if ui.add_enabled(self.enabled(c), egui::Button::new(label).shortcut_text(keys)).clicked() {
             ui.close_menu();
@@ -233,13 +333,15 @@ impl App {
     }
     pub fn effect_menu(&mut self, ui: &mut egui::Ui) {
         self.menu_item(ui, Cmd::WinFx);
+        self.menu_item(ui, Cmd::FxLast);
+        self.menu_item(ui, Cmd::FxNone);
         ui.separator();
         let ok = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
         self.menu_item(ui, Cmd::ManageFx);
         self.menu_item(ui, Cmd::MakeFx);
         ui.separator();
         for cat in bm_core::registry::categories() {
-            ui.menu_button(cat, |ui| egui::ScrollArea::vertical().max_height(ui.ctx().screen_rect().height() - 80.).show(ui, |ui| {
+            ui.menu_button(cat, |ui| egui::ScrollArea::vertical().max_height(ui.ctx().screen_rect().height() - 80.).min_scrolled_height(ui.ctx().screen_rect().height() - 80.).show(ui, |ui| {
                 ui.set_min_width(200.);
                 let mut v: Vec<_> = bm_core::registry::effects().filter(|e| e.cat == cat && !bm_core::packs::hidden(&self.prefs.off_packs, e.kind)).collect();
                 v.sort_by_key(|e| e.label);
@@ -249,6 +351,7 @@ impl App {
     }
     pub fn enabled(&self, c: Cmd) -> bool {
         use Cmd::*;
+        if let Some(v) = self.extra_enabled(c) { return v }
         match c {
             Undo => self.hist.undo_label().is_some(),
             Redo => self.hist.redo_label().is_some(),
@@ -258,10 +361,11 @@ impl App {
             Cut | Copy => !self.sel.is_empty(),
             Delete => !self.sel.is_empty() || !self.items.is_empty(),
             Collapse => self.one().is_some_and(|l| matches!(l.kind, LayerKind::Item(i) if self.proj.comp(i).is_some())),
-            Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | Marker | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
+            Precompose | BeatCut | Split | Toggle3d | Remap | Reverse | CenterAnchor | CenterLayer | FitComp | FlipH | FlipV | TrimIn | TrimOut | MoveIn | MoveOut | Up | Down | Sequence | GoIn | GoOut | AudioKeys | KeyPos | KeyScale | KeyRot | KeyOpacity => !self.sel.is_empty(),
             BlendOff | BlendMix | BlendMotion => self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| blendable(&self.proj, l)),
             Separate => !self.sel.is_empty(),
             EasyEase | EaseIn | EaseOut | Hold | LinearKeys | KeysLeft | KeysRight => !self.keys.is_empty(),
+            Play | PrevFrame | NextFrame | Back10 | Fwd10 | Home | End => self.comp.is_some() || self.foot.is_some() || !self.items.is_empty(),
             _ => self.comp.is_some(),
         }
     }
@@ -289,6 +393,7 @@ impl App {
         if typing {
             return;
         }
+        self.marker_keys(ctx);
         if ctx.input(|i| i.key_pressed(Key::Backspace)) {
             self.run(Cmd::Delete, ctx);
         }
@@ -493,8 +598,7 @@ impl App {
                 self.dialog = Some(Dialog::Comp(CompForm { id: Some(id), name: self.proj.item(id).map_or(String::new(), |i| i.name.clone()), c: Comp { layers: vec![], ..c.clone() }, from: None }));
             },
             TrimComp => { self.edit_comp("Trim Comp to Work Area", false, |c| { let (a, z) = c.work; c.layers.iter_mut().for_each(|l| l.shift(-a)); c.markers.iter_mut().for_each(|m| m.t -= a); c.dur = z - a; c.work = (0., c.dur) }); self.tl.fit = true }
-            CompMarker => self.edit_comp("Marker", false, |c| c.markers.push(bm_core::Marker::at(t, ""))),
-            Marker => self.edit_layers("Add Marker", false, &ids, |l| { let t = l.local(t); l.markers.push(bm_core::Marker::at(t, "")) }),
+            Marker | CompMarker | MarkerSet | MarkersDel | MarkersLock => self.marker_cmd(c),
             Queue => self.queue(),
             SaveFrame => if let (Some(id), Some(f)) = (self.comp, rfd::FileDialog::new().set_file_name("frame.png").add_filter("PNG", &["png"]).save_file()) {
                 let b = bm_render::Renderer::new(&self.proj, &self.engine.media, &self.engine.content).shown(id, t, 1., false);
@@ -654,6 +758,7 @@ impl App {
             Play => self.toggle_play(),
             Loop => self.looping = !self.looping,
             EveryFrame => { self.every_frame = !self.every_frame; self.say(if self.every_frame { "Semua frame diputar, walau lebih lambat dari waktu sebenarnya" } else { "Pemutaran mengikuti waktu; frame yang terlambat dilewati" }) }
+            PrevFrame | NextFrame | Back10 | Fwd10 | Home | End if self.foot.is_some() => self.foot_step(match c { PrevFrame => -1, NextFrame => 1, Back10 => -10, Fwd10 => 10, Home => i64::MIN / 4, _ => i64::MAX / 4 }),
             PrevFrame => self.seek(t - fd),
             NextFrame => self.seek(t + fd),
             Back10 => self.seek(t - 10. * fd),
@@ -683,6 +788,8 @@ impl App {
             ShowT => self.reveal(&["opacity"]),
             ShowA => self.reveal(&["anchor"]),
             ShowM => self.reveal(&["mask"]),
+            // Tekan dua kali cepat: UU properti yang diubah, EE yang punya ekspresi.
+            ShowU | ShowE if self.twice(c, ctx) => self.extra(if c == ShowU { ShowUU } else { ShowEE }, ctx),
             ShowU => self.show(crate::timeline::Reveal::Animated),
             ShowE => {
                 self.tl.reveal = None;
@@ -733,6 +840,7 @@ impl App {
             Guide => { self.prefs.seen_welcome = false; self.prefs.save(); self.sel.clear(); self.right = RightTab::Props }
             LogDir => { let _ = std::fs::create_dir_all(config_dir()); reveal(&crate::crash::log_path()) }
             About => self.dialog = Some(Dialog::About),
+            _ => self.extra(c, ctx),
         }
     }
     pub fn load_subtitle(&mut self, f: &std::path::Path) {
@@ -750,7 +858,7 @@ impl App {
         self.show(crate::timeline::Reveal::Keys(k));
     }
     /// Tekan sekali membuka, tekan lagi menutup.
-    fn show(&mut self, r: crate::timeline::Reveal) {
+    pub fn show(&mut self, r: crate::timeline::Reveal) {
         let ids = if self.sel.is_empty() { self.cur().map_or(vec![], |c| c.layers.iter().map(|l| l.id).collect()) } else { self.sel.clone() };
         if self.tl.reveal.as_ref() == Some(&r) && ids.iter().all(|i| self.tl.open.contains(i)) {
             ids.iter().for_each(|i| { self.tl.open.remove(i); });

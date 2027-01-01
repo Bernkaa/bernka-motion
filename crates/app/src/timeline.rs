@@ -23,6 +23,8 @@ pub struct Timeline {
     pub shy: bool,
     pub search: String,
     pub snap: bool,
+    /// Lock Markers.
+    pub lock_marks: bool,
     rename: Option<(u64, String, bool)>,
     drag: Option<TDrag>,
     marquee: Option<Pos2>,
@@ -31,13 +33,17 @@ pub struct Timeline {
 }
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { pps: 60., off: 0., fit: true, left: 560., open: HashSet::new(), reveal: None, graph: false, speed: false, shy: false, search: String::new(), snap: true, rename: None, drag: None, marquee: None, gdrag: None, reorder: None }
+        Timeline { pps: 60., off: 0., fit: true, left: 560., open: HashSet::new(), reveal: None, graph: false, speed: false, shy: false, search: String::new(), snap: true, lock_marks: false, rename: None, drag: None, marquee: None, gdrag: None, reorder: None }
     }
 }
 #[derive(Clone, PartialEq)]
 pub enum Reveal {
     Keys(&'static [&'static str]),
     Animated,
+    /// UU: nilai yang berbeda dari bawaan, termasuk yang beranimasi.
+    Modified,
+    /// EE: properti yang punya ekspresi.
+    Exprs,
 }
 #[derive(Clone)]
 enum TDrag {
@@ -53,7 +59,7 @@ enum Row<'a> {
 impl App {
     fn rows<'a>(&self, c: &'a Comp) -> Vec<Row<'a>> {
         let mut v = vec![];
-        let q = self.tl.search.to_lowercase();
+        let (q, comp) = (self.tl.search.to_lowercase(), [c.w as f64, c.h as f64]);
         for (i, l) in c.layers.iter().enumerate() {
             if self.tl.shy && l.shy {
                 continue;
@@ -62,7 +68,7 @@ impl App {
             let open = self.tl.open.contains(&l.id);
             if let Some(r) = self.tl.reveal.as_ref().filter(|_| open && q.is_empty()) {
                 l.root.visit(&mut |g, p| {
-                    let ok = match r { Reveal::Keys(k) => g.kind == "transform" && k.iter().any(|k| p.key == *k || bm_core::anim::SPLIT.contains(&p.key.as_str()) && *k == "position") || (g.kind == "mask" && k.contains(&g.kind.as_str())), Reveal::Animated => p.animated() || p.expr.is_some() };
+                    let ok = match r { Reveal::Keys(k) => g.kind == "transform" && k.iter().any(|k| p.key == *k || bm_core::anim::SPLIT.contains(&p.key.as_str()) && *k == "position") || (g.kind == "mask" && k.contains(&g.kind.as_str())), Reveal::Animated => p.animated() || p.expr.is_some(), Reveal::Exprs => p.expr.is_some(), Reveal::Modified => p.animated() || p.expr.is_some() || changed(g, p, comp) };
                     if ok && visible_prop(l, g, p) {
                         sub.push(Row::Prop(l, g, p, 1));
                     }
@@ -124,7 +130,7 @@ impl App {
             self.tl.off = 0.;
             self.tl.fit = false;
         }
-        let head = Rect::from_min_size(full.min, vec2(full.width(), 46.));
+        let head = Rect::from_min_size(full.min, vec2(full.width(), 58.));
         self.tl_header(ui, c, head, lx);
         // Pembatas kolom.
         let sep = ui.interact(Rect::from_min_max(pos2(lx - 3., full.top()), pos2(lx + 3., full.bottom())), ui.id().with("sep"), Sense::drag());
@@ -300,7 +306,7 @@ impl App {
             self.tl.speed = !self.tl.speed;
         }
         // Judul kolom.
-        let y = r.top() + 36.;
+        let y = r.top() + 44.;
         let pt = ui.painter();
         let col = Cols::new(r.left(), lx);
         for (x, s) in [(col.name + 24., "Layer Name"), (col.sw, "Switches"), (col.mode, "Mode"), (col.matte, "Track Matte"), (col.parent, "Parent & Link")] {
@@ -328,7 +334,7 @@ impl App {
             k += 1;
         }
         // Work area.
-        let wy = ru.top() + 24.;
+        let wy = ru.top() + 47.;
         pt.rect_filled(Rect::from_min_max(pos2(x_of(c.work.0), wy), pos2(x_of(c.work.1), wy + 7.)), 2., HOVER);
         for (i, t) in [c.work.0, c.work.1].into_iter().enumerate() {
             let h = Rect::from_center_size(pos2(x_of(t), wy + 3.5), vec2(8., 11.));
@@ -343,14 +349,17 @@ impl App {
         // Frame siap di cache.
         if let Some(key) = self.frame_key() {
             for f in self.engine.on_disk(key) {
-                pt.rect_filled(Rect::from_min_max(pos2(x_of(c.time_of(f)), ru.bottom() - 9.), pos2(x_of(c.time_of(f + 1)) + 0.5, ru.bottom() - 6.)), 0., SKY);
+                pt.rect_filled(Rect::from_min_max(pos2(x_of(c.time_of(f)), ru.top() + 41.), pos2(x_of(c.time_of(f + 1)) + 0.5, ru.top() + 44.)), 0., SKY);
             }
             for f in self.engine.cached(key) {
-                pt.rect_filled(Rect::from_min_max(pos2(x_of(c.time_of(f)), ru.bottom() - 9.), pos2(x_of(c.time_of(f + 1)) + 0.5, ru.bottom() - 6.)), 0., MINT);
+                pt.rect_filled(Rect::from_min_max(pos2(x_of(c.time_of(f)), ru.top() + 41.), pos2(x_of(c.time_of(f + 1)) + 0.5, ru.top() + 44.)), 0., MINT);
             }
         }
-        for (i, m) in c.markers.iter().enumerate() {
-            self.marker(ui, &pt, pos2(x_of(m.t), ru.bottom() - 4.), &m.text, None, i);
+        let mut ms: Vec<(usize, &bm_core::Marker)> = c.markers.iter().enumerate().collect();
+        ms.sort_by(|a, b| a.1.t.total_cmp(&b.1.t));
+        for (k, (i, m)) in ms.iter().enumerate() {
+            let next = ms.get(k + 1).map_or(ru.right(), |n| x_of(n.1.t) - 8.);
+            self.marker(ui, &pt, pos2(x_of(m.t), ru.top() + 31.5), m, None, *i, next, &t_of, &x_of);
         }
         let x = x_of(self.time);
         pt.add(egui::Shape::convex_polygon(vec![pos2(x - 6., ru.top() + 13.), pos2(x + 6., ru.top() + 13.), pos2(x + 6., ru.top() + 19.), pos2(x, ru.top() + 25.), pos2(x - 6., ru.top() + 19.)], EMBER, Stroke::NONE));
@@ -362,33 +371,6 @@ impl App {
             }
         }
     }
-    fn marker(&mut self, ui: &mut Ui, pt: &egui::Painter, o: Pos2, text: &str, layer: Option<u64>, i: usize) {
-        pt.add(egui::Shape::convex_polygon(vec![o + vec2(-4., -5.), o + vec2(4., -5.), o + vec2(4., 1.), o + vec2(0., 5.), o + vec2(-4., 1.)], TEXT, Stroke::NONE));
-        if !text.is_empty() {
-            pt.text(o + vec2(8., -1.), Align2::LEFT_CENTER, text, sans(10.), TEXT);
-        }
-        let r = ui.interact(Rect::from_center_size(o, vec2(12., 13.)), ui.id().with(("mk", layer, i)), Sense::click());
-        r.context_menu(|ui| {
-            let id = ui.id().with("txt");
-            let mut s = ui.data(|d| d.get_temp::<String>(id)).unwrap_or(text.into());
-            ui.label("Marker Comment");
-            ui.text_edit_singleline(&mut s);
-            let done = ui.button("Save").clicked();
-            let del = ui.button("Delete Marker").clicked();
-            if done || del {
-                let s2 = s.clone();
-                self.edit_comp("Edit Marker", false, |c| {
-                    let m = match layer { Some(l) => match c.layer_mut(l) { Some(l) => &mut l.markers, None => return }, None => &mut c.markers };
-                    if del { m.remove(i); } else { m[i].text = s2 }
-                });
-                ui.data_mut(|d| d.remove::<String>(id));
-                ui.close_menu();
-            } else {
-                ui.data_mut(|d| d.insert_temp(id, s));
-            }
-        });
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn layer_row(&mut self, ui: &mut Ui, p: &Project, c: &Comp, n: usize, l: &Layer, r: Rect, lx: f32, x_of: &dyn Fn(f64) -> f32, t_of: &dyn Fn(f32) -> f64, graph: bool) {
         let id = ui.id().with(("ly", l.id));
@@ -507,11 +489,19 @@ impl App {
                 pt.rect_stroke(Rect::from_min_max(pos2(x_of(a), bar.top()), pos2(x_of(z), bar.bottom())), 3., Stroke::new(1f32, k.gamma_multiply(0.45)));
             }
         }
-        for (i, m) in l.markers.iter().enumerate() { self.marker(ui, &pt, pos2(x_of(l.to_comp(m.t)), bar.top() + 6.), &m.text, Some(l.id), i) }
-        if l.lock { return }
+        let marks = |a: &mut App, ui: &mut Ui| {
+            let mut ms: Vec<(usize, &bm_core::Marker)> = l.markers.iter().enumerate().collect();
+            ms.sort_by(|a, b| l.to_comp(a.1.t).total_cmp(&l.to_comp(b.1.t)));
+            for (k, (i, m)) in ms.iter().enumerate() {
+                let next = ms.get(k + 1).map_or(tr.right(), |n| x_of(l.to_comp(n.1.t)) - 7.);
+                a.marker(ui, &pt, pos2(x_of(l.to_comp(m.t)), bar.center().y), m, Some(l.id), *i, next, t_of, x_of);
+            }
+        };
+        if l.lock { return marks(self, ui) }
         let hb = Rect::from_min_max(pos2(bar.left(), r.top()), pos2(bar.right(), r.bottom())).intersect(tr);
         if hb.width() <= 0. { return }
         let resp = ui.interact(hb, id.with("bar"), Sense::click_and_drag());
+        marks(self, ui);
         let part = |x: f32| if bar.width() > 24. && x - bar.left() < 7. { 1 } else if bar.width() > 24. && bar.right() - x < 7. { 2 } else { 0 };
         if let Some(h) = resp.hover_pos() { if part(h.x) > 0 { ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal) } }
         self.pick(ui, &resp, c, l.id);
@@ -550,7 +540,7 @@ impl App {
         if resp.clicked() { ui.memory_mut(|m| m.toggle_popup(pid)) }
         egui::popup::popup_below_widget(ui, pid, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
             ui.set_min_width(150.);
-            egui::ScrollArea::vertical().max_height(360.).show(ui, f);
+            egui::ScrollArea::vertical().max_height(360.).min_scrolled_height(360.).show(ui, f);
         });
     }
     /// Layer yang terkena sakelar: seluruh pilihan bila baris itu ikut terpilih.
@@ -760,8 +750,7 @@ impl App {
         ui.separator();
         if ui.button("Copy with Property Links").clicked() {
             if let Some((g, _)) = l.root.find_prop(q.uid) {
-                let path = match g.kind.as_str() { k if k.starts_with("fx.") => format!("effect(\"{}\")(\"{}\")", g.name, label(g, q)), "mask" => format!("mask(\"{}\").{}", g.name, q.key), k if k.starts_with("shape.") => format!("content(\"{}\").{}", g.name, q.key), _ => format!("{}.{}", g.kind, q.key) };
-                ui.ctx().copy_text(format!("thisComp.layer(\"{}\").{path}", l.name));
+                ui.ctx().copy_text(link(l, g, q));
                 self.say("Tautan properti disalin. Tempel di ekspresi properti lain.");
             }
             ui.close_menu();
@@ -946,6 +935,15 @@ pub fn removable(k: &str) -> bool {
     k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || (k.starts_with("shape.") && k != "shape.transform")
 }
 /// Sembunyikan properti yang tidak berpengaruh pada layer 2D.
+/// Ekspresi yang menunjuk ke properti ini.
+pub fn link(l: &Layer, g: &Group, q: &Prop) -> String {
+    let path = match g.kind.as_str() { k if k.starts_with("fx.") => format!("effect(\"{}\")(\"{}\")", g.name, label(g, q)), "mask" => format!("mask(\"{}\").{}", g.name, q.key), k if k.starts_with("shape.") => format!("content(\"{}\").{}", g.name, q.key), _ => format!("{}.{}", g.kind, q.key) };
+    format!("thisComp.layer(\"{}\").{path}", l.name)
+}
+/// Nilainya sudah bukan bawaan.
+fn changed(g: &Group, p: &Prop, size: [f64; 2]) -> bool {
+    new_group(&g.kind, size).prop(&p.key).is_some_and(|d| if g.kind == "transform" && p.key == "position" { let (a, b) = (p.value.v3(), size); (a[0] - b[0] / 2.).abs() > 0.05 || (a[1] - b[1] / 2.).abs() > 0.05 || a[2] != 0. } else { d.value != p.value })
+}
 pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
     match g.kind.as_str() {
         "transform" => match p.key.as_str() {

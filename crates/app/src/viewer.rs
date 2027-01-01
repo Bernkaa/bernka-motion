@@ -18,6 +18,17 @@ pub struct View {
     pub overlay: bool,
     pub channel: usize,
     pub checker: bool,
+    /// Show Rulers, Show Guides, Snap to Guides, Lock Guides, Snap to Grid, dan panel Info.
+    pub rulers: bool,
+    pub lines: bool,
+    pub snap_lines: bool,
+    pub lock_lines: bool,
+    pub snap_grid: bool,
+    pub info: bool,
+    /// Tempat gambar komposisi di layar.
+    pub img: Rect,
+    /// Garis bantu yang sedang ditarik: (indeks lama, tegak, letak).
+    line: Option<(Option<usize>, bool, f64)>,
     tex: Option<egui::TextureHandle>,
     shown: Option<(crate::engine::FrameKey, usize, Option<[u8; 3]>)>,
     drag: Option<Drag>,
@@ -27,7 +38,7 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, tex: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, img: Rect::ZERO, line: None, tex: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
     }
 }
 impl View {
@@ -188,6 +199,7 @@ impl App {
             }
         }
         let img = Rect::from_center_size(stage.center() + self.view.pan, cs * self.view.zoom);
+        self.view.img = img;
         let pt = ui.painter_at(area);
         let bg = c.bg.map(|v| (v * 255.) as u8);
         pt.rect_filled(img, 0., Color32::from_rgb(bg[0], bg[1], bg[2]));
@@ -258,6 +270,7 @@ impl App {
         }
         if !self.playing { self.vfx_overlay(&pt, &p, c, &to) }
         self.tools(ui, &resp, &p, c, &to, &from);
+        self.guide_lines(ui, &pt, c, area, &to, &from);
         self.vfx_bar(ui.ctx(), area);
         if let Some(e) = self.engine.error.lock().unwrap().clone() {
             pt.text(area.left_top() + vec2(12., 10.), Align2::LEFT_TOP, e, sans(12.), ROSE);
@@ -374,6 +387,84 @@ impl App {
         });
     }
 
+    /// Geseran `dx` direkatkan supaya tepi atau tengah layer jatuh di garis bantu atau grid. Ctrl mematikannya.
+    fn snap_move(&mut self, p: &Project, c: &Comp, pos: &[(u64, [f64; 3])], mut dx: [f64; 2]) -> [f64; 2] {
+        let (lines, grid) = (self.view.lines && self.view.snap_lines && !c.guides.is_empty(), self.view.snap_grid && self.view.grid);
+        let Some((id, v)) = pos.first().filter(|_| lines || grid) else { return dx };
+        let Some(l) = c.layer(*id).filter(|l| l.parent.is_none() && !l.is_3d()) else { return dx };
+        let Some(b) = self.layer_bounds(*id) else { return dx };
+        let (pl, now) = (Plane::new(p, c, l, self.time), l.tr("position").at(l.local(self.time)).v3());
+        let q: Vec<[f64; 2]> = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].iter().filter_map(|k| pl.fwd(*k)).collect();
+        let lim = 8. / self.view.zoom as f64;
+        for ax in 0..2 {
+            let (lo, hi) = q.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[ax]), a.1.max(q[ax])));
+            let base = v[ax] - now[ax];
+            let size = [c.w as f64, c.h as f64][ax];
+            let mut at: Vec<f64> = if lines { c.guides.iter().filter(|g| g.vertical == (ax == 0)).map(|g| g.at).collect() } else { vec![] };
+            if grid { let n = [16, 9][ax]; at.extend((0..=n).map(|i| i as f64 / n as f64 * size)) }
+            let best = at.iter().flat_map(|g| [lo, (lo + hi) / 2., hi].map(|e| g - (e + base + dx[ax]))).filter(|d| d.abs() < lim).min_by(|a, b| a.abs().total_cmp(&b.abs()));
+            if let Some(d) = best { dx[ax] += d }
+        }
+        dx
+    }
+    /// Penggaris di tepi viewer dan garis bantu yang bisa ditarik keluar darinya.
+    fn guide_lines(&mut self, ui: &mut Ui, pt: &egui::Painter, c: &Comp, area: Rect, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2]) {
+        const W: f32 = 18.;
+        let (top, left) = (Rect::from_min_max(area.min, pos2(area.right(), area.top() + W)), Rect::from_min_max(pos2(area.left(), area.top() + W), pos2(area.left() + W, area.bottom())));
+        let pos = ui.input(|i| i.pointer.hover_pos());
+        let mut drop = false;
+        if self.view.lines {
+            for (i, g) in c.guides.iter().enumerate() {
+                let moving = self.view.line.is_some_and(|l| l.0 == Some(i));
+                let p = to([g.at, g.at]);
+                if !moving { if g.vertical { pt.vline(p.x, area.y_range(), Stroke::new(1f32, SKY)) } else { pt.hline(area.x_range(), p.y, Stroke::new(1f32, SKY)) }; }
+                if self.view.lock_lines || self.tool != Tool::Select { continue }
+                let r = if g.vertical { Rect::from_center_size(pos2(p.x, area.center().y), vec2(6., area.height())) } else { Rect::from_center_size(pos2(area.center().x, p.y), vec2(area.width(), 6.)) };
+                let r = ui.interact(r.intersect(area), ui.id().with(("guide", i)), Sense::drag());
+                if r.hovered() || r.dragged() { ui.ctx().set_cursor_icon(if g.vertical { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical }) }
+                if r.drag_started() { self.view.line = Some((Some(i), g.vertical, g.at)) }
+                drop |= r.drag_stopped();
+            }
+        }
+        if self.view.rulers {
+            for (r, v) in [(top, false), (left, true)] {
+                pt.rect_filled(r, 0., PANEL);
+                let z = self.view.zoom;
+                let step = [1., 2., 5., 10., 20., 50., 100., 200., 500., 1000., 2000., 5000.].into_iter().find(|s| s * z > 50.).unwrap_or(10000.);
+                let (a, b) = if v { (from(r.left_top())[1], from(r.left_bottom())[1]) } else { (from(r.left_top())[0], from(r.right_top())[0]) };
+                let mut k = (a / step as f64).floor() as i64;
+                while (k as f64) * step as f64 <= b {
+                    let n = k as f64 * step as f64;
+                    for j in 0..5 {
+                        let q = to([n + j as f64 * step as f64 / 5.; 2]);
+                        let h = if j == 0 { W } else { 5. };
+                        if v { pt.hline(r.right() - h..=r.right(), q.y, Stroke::new(1f32, LINE)) } else { pt.vline(q.x, r.bottom() - h..=r.bottom(), Stroke::new(1f32, LINE)) };
+                    }
+                    let q = to([n; 2]);
+                    if v { let t = pt.layout_no_wrap(format!("{n:.0}"), mono(9.), MUTED); pt.add(egui::epaint::TextShape::new(pos2(r.left() + 2., q.y - 2.), t, MUTED).with_angle(-std::f32::consts::FRAC_PI_2)); } else { pt.text(pos2(q.x + 3., r.top() + 1.), Align2::LEFT_TOP, format!("{n:.0}"), mono(9.), MUTED); }
+                    k += 1;
+                }
+                if let Some(m) = pos.filter(|m| area.contains(*m)) { if v { pt.hline(r.x_range(), m.y, Stroke::new(1f32, EMBER)) } else { pt.vline(m.x, r.y_range(), Stroke::new(1f32, EMBER)) }; }
+                // Penggaris atas menghasilkan garis mendatar, penggaris kiri garis tegak.
+                let d = ui.interact(r, ui.id().with(("rul", v)), Sense::drag());
+                if d.drag_started() { self.view.line = Some((None, v, 0.)); self.view.lines = true }
+                drop |= d.drag_stopped();
+            }
+        }
+        let Some((i, v, mut at)) = self.view.line else { return };
+        if let Some(m) = pos { at = from(m)[if v { 0 } else { 1 }].round() }
+        self.view.line = Some((i, v, at));
+        let q = to([at; 2]);
+        if v { pt.vline(q.x, area.y_range(), Stroke::new(1f32, EMBER)) } else { pt.hline(area.x_range(), q.y, Stroke::new(1f32, EMBER)) };
+        if let Some(m) = pos { pt.text(m + vec2(10., -8.), Align2::LEFT_BOTTOM, format!("{at:.0} px"), mono(11.), TEXT); }
+        if drop || !ui.input(|i| i.pointer.any_down()) {
+            self.view.line = None;
+            // Dilepas di atas penggaris atau di luar viewer: garisnya dibuang.
+            let gone = pos.is_none_or(|m| !area.contains(m) || self.view.rulers && (if v { left.contains(m) } else { top.contains(m) }));
+            if i.is_none() && gone { return }
+            self.edit_comp(if gone { "Delete Guide" } else { "Guide" }, false, |c| match i { Some(i) if i < c.guides.len() => if gone { c.guides.remove(i); } else { c.guides[i].at = at }, _ => if !gone { c.guides.push(bm_core::Guide { vertical: v, at }) } });
+        }
+    }
     fn overlay(&mut self, pt: &egui::Painter, p: &Project, c: &Comp, to: &dyn Fn([f64; 2]) -> Pos2) {
         let t = self.time;
         for id in self.sel.clone() {
@@ -718,6 +809,7 @@ impl App {
                 if !moved && (m - o).length() < 3. { return }
                 self.view.drag = Some(Drag::Move { start, pos: pos.clone(), moved: true });
                 if shift { if dx[0].abs() > dx[1].abs() { dx[1] = 0. } else { dx[0] = 0. } }
+                if !self.ctrl { dx = self.snap_move(p, c, &pos, dx) }
                 let new: Vec<(u64, [f64; 3])> = pos.iter().filter_map(|(id, v)| {
                     let l = c.layer(*id)?;
                     let k = PathSpace::new(p, c, l, t).shift(*v, dx);

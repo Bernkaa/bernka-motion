@@ -112,6 +112,16 @@ pub fn draws(tp: &Params, animators: Option<&bm_core::Group>) -> Option<Vec<Draw
     a.extend(soft.into_iter().flat_map(|s| s.0));
     Some(a)
 }
+/// Garis luar tiap bagian teks tanpa kotak, kursor, dan garis tepinya, sebagai kurva Bezier yang bisa diedit.
+pub fn outlines(tp: &Params, animators: Option<&bm_core::Group>) -> Vec<Vec<bm_core::BPath>> {
+    let mut g = tp.group.clone();
+    for (k, v) in [("stroke_width", 0.), ("box_on", 0.), ("cursor", 0.), ("fill_on", 1.)] {
+        if let Some(p) = g.prop_mut(k) { p.keys.clear(); p.expr = None; p.value = bm_core::Value::Num(v) }
+    }
+    let Some((mut v, soft)) = layout(&Params { group: &g, ..*tp }, animators) else { return vec![] };
+    v.extend(soft.into_iter().flat_map(|s| s.0));
+    v.iter().map(|d| crate::vector::from_skia(&d.path, d.t)).filter(|v| !v.is_empty()).collect()
+}
 /// Render layer teks pada skala tertentu.
 pub fn render(tp: &Params, animators: Option<&bm_core::Group>, scale: f32) -> Option<Buf> {
     let (plain, soft) = layout(tp, animators)?;

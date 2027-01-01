@@ -1525,12 +1525,12 @@ impl<'a> Vm<'a> {
             _ => bad("Nilai ini"),
         }
     }
-    fn marks(&self, c: u64, l: u64) -> R<Vec<(f64, String)>> {
+    fn marks(&self, c: u64, l: u64) -> R<Vec<(f64, String, f64)>> {
         Ok(if l == 0 {
-            self.comp(c)?.markers.iter().map(|m| (m.t, m.text.clone())).collect()
+            self.comp(c)?.markers.iter().map(|m| (m.t, m.text.clone(), m.dur)).collect()
         } else {
             let y = self.layer(c, l)?;
-            y.markers.iter().map(|m| (y.to_comp(m.t), m.text.clone())).collect()
+            y.markers.iter().map(|m| (y.to_comp(m.t), m.text.clone(), m.dur * (y.stretch / 100.).abs())).collect()
         })
     }
     fn velocity(&self, c: u64, l: u64, p: u64, t: f64) -> R<V> {
@@ -1844,7 +1844,7 @@ impl<'a> Vm<'a> {
                 let m = self.marks(*c, *l)?;
                 let i = if let ("key", V::S(s)) = (f, self.arg(a, 0)?) { 1 + m.iter().position(|m| m.1 == *s).ok_or("Marker tidak ada")? } else if f == "key" { self.n(a, 0, 1.)? as usize } else { let t = self.n(a, 0, self.t.get())?; 1 + (0..m.len()).min_by(|x, y| (m[*x].0 - t).abs().total_cmp(&(m[*y].0 - t).abs())).unwrap_or(0) };
                 let k = m.get(i.wrapping_sub(1)).ok_or("Marker tidak ada")?;
-                Ok(V::O(Rc::new(RefCell::new([("time".to_string(), V::N(k.0)), ("comment".into(), st(&k.1)), ("name".into(), st(&k.1)), ("duration".into(), V::N(0.)), ("index".into(), V::N(i as f64))].into_iter().collect()))))
+                Ok(V::O(Rc::new(RefCell::new([("time".to_string(), V::N(k.0)), ("comment".into(), st(&k.1)), ("name".into(), st(&k.1)), ("duration".into(), V::N(k.2)), ("index".into(), V::N(i as f64))].into_iter().collect()))))
             }
             V::N(n) => match f {
                 "toFixed" => Ok(st(format!("{:.*}", self.n(a, 0, 0.)?.clamp(0., 20.) as usize, n))),

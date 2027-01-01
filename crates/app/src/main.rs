@@ -13,6 +13,8 @@ mod state;
 mod theme;
 mod thumbs;
 mod footage;
+mod markers;
+mod menus;
 mod timeline;
 mod update;
 mod vfx;
@@ -158,7 +160,7 @@ impl eframe::App for App {
                 for m in cmds::MENUS {
                     ui.menu_button(*m, |ui| {
                         ui.set_min_width(260.);
-                        egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() - 60.).show(ui, |ui| self.menu(ui, m));
+                        egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() - 60.).min_scrolled_height(ctx.screen_rect().height() - 60.).show(ui, |ui| self.menu(ui, m));
                     });
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.update_badge(ui));
@@ -178,6 +180,7 @@ impl eframe::App for App {
         egui::SidePanel::left("left").frame(fr(8.)).resizable(true).default_width((sc.x * 0.19).clamp(215., 300.)).width_range(200. ..=520.).show(ctx, |ui| self.left_panel(ui));
         egui::SidePanel::right("right").frame(fr(8.)).resizable(true).default_width((sc.x * 0.2).clamp(240., 310.)).width_range(230. ..=520.).show(ctx, |ui| self.right_panel(ui));
         egui::CentralPanel::default().frame(fr(0.)).show(ctx, |ui| self.viewer(ui));
+        self.info_panel(ctx);
         self.designer(ctx);
         self.dialogs(ctx);
         if self.foot.is_none() { self.request_frame() }
