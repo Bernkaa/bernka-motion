@@ -246,13 +246,16 @@ pub static GROUPS: &[GSpec] = &[
         n("diffusion", "Shadow Diffusion", 0., 0., 2000.),
     ]),
     g("mask", "Mask", "", &[
-        ch("mode", "Mode", 0, &["Add", "Subtract", "Intersect", "Difference", "None"]),
+        ch("mode", "Mode", 0, &["Add", "Subtract", "Intersect", "Difference", "None", "Lighten", "Darken"]),
         ck("invert", "Inverted", false),
         path("path", "Mask Path"),
         n("feather", "Mask Feather", 0., 0., 2000.),
         pc("opacity", "Mask Opacity", 100., 0., 100.),
         n("expansion", "Mask Expansion", 0., -2000., 2000.),
         path("edge", "Variable Feather"),
+        n("feather_y", "Vertical Feather (-1 = same)", -1., -1., 2000.),
+        ck("lock", "Locked", false),
+        ch("color", "Mask Color", 0, &["Default", "Red", "Yellow", "Aqua", "Pink", "Lavender", "Orange", "Blue", "White"]),
     ]),
     // --- Teks ---
     g("text", "Text", "", &[
@@ -268,6 +271,7 @@ pub static GROUPS: &[GSpec] = &[
         n("baseline", "Baseline Shift", 0., -500., 500.),
         ch("align", "Paragraph", 1, &["Left", "Center", "Right", "Justify Last Left", "Justify Last Centered", "Justify Last Right", "Justify All"]),
         n("wrap", "Wrap (0 = off)", 0., 0., 30000.),
+        n("box_h", "Text Box Height (0 = auto)", 0., 0., 30000.),
         ch("case", "Case", 0, &["Normal", "ALL CAPS", "lowercase", "Small Caps"]),
         ck("box_on", "Background Box", false),
         co("box_color", "Box Color", 0.08, 0.09, 0.11),

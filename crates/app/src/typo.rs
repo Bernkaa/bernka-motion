@@ -17,7 +17,7 @@ pub struct Wins {
     pub align: bool,
 }
 /// Nilai gaya yang berlaku: milik layer, ditimpa gaya rentang.
-fn now(g: &Group, lt: f64, s: &Style) -> Style {
+pub fn now(g: &Group, lt: f64, s: &Style) -> Style {
     let p = |k: &str| g.prop(k).map(|p| p.at(lt));
     let n = |k: &str| p(k).map(|v| v.num());
     let c = |k: &str| p(k).map(|v| v.color());
@@ -27,7 +27,7 @@ fn now(g: &Group, lt: f64, s: &Style) -> Style {
     o
 }
 /// Isi gaya sebagai pasangan (properti layer, nilai).
-fn pairs(s: &Style) -> Vec<(&'static str, Value)> {
+pub fn pairs(s: &Style) -> Vec<(&'static str, Value)> {
     let n = |v: Option<f64>| v.map(Value::Num);
     let b = |v: Option<bool>| v.map(|v| Value::Num(v as u8 as f64));
     [("font", s.font.clone().map(Value::Text)), ("size", n(s.size)), ("fill", s.fill.map(Value::Color)), ("fill_on", b(s.fill_on)), ("stroke", s.stroke.map(Value::Color)), ("stroke_width", n(s.stroke_width)), ("tracking", n(s.tracking)), ("baseline", n(s.baseline)), ("hscale", n(s.hscale)), ("vscale", n(s.vscale)), ("bold", b(s.bold)), ("italic", b(s.italic)), ("script", s.script.map(|v| Value::Num(v as f64))), ("wght", n(s.wght))].into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
@@ -49,9 +49,11 @@ impl App {
         let n = l.root.child("text")?.prop("text")?.at(l.local(self.time)).text().chars().count();
         self.text_sel.filter(|s| s.0 == l.id).map(|s| (s.1.min(n), s.2.min(n))).filter(|s| s.1 > s.0)
     }
-    fn style_set(&mut self, s: Style) {
+    pub fn style_set(&mut self, s: Style) {
         let Some(l) = self.text_layer() else { return };
-        let (at, ids) = (self.text_range(l).map(|r| (l.id, r)), self.sel.clone());
+        // Seluruh teks tersorot sama dengan mengatur layernya.
+        let all = l.root.child("text").and_then(|g| g.prop("text")).map_or(0, |p| p.at(l.local(self.time)).text().chars().count());
+        let (at, ids) = (self.text_range(l).filter(|r| *r != (0, all)).map(|r| (l.id, r)), self.sel.clone());
         self.edit_layers("Character", true, &ids, |l| {
             let lt = l.local(0.);
             let _ = lt;
@@ -65,7 +67,7 @@ impl App {
             self.edit_layers("Character", true, &ids, |l| { let lt = l.local(t); if let Some(g) = l.root.child_mut("text") { for (k, v) in pairs(&s) { if let Some(p) = g.prop_mut(k) { p.set(lt, v) } } } });
         }
     }
-    fn prop_set(&mut self, k: &'static str, v: Value) {
+    pub fn prop_set(&mut self, k: &'static str, v: Value) {
         let (ids, t) = (self.sel.clone(), self.time);
         self.edit_layers("Paragraph", true, &ids, |l| { let lt = l.local(t); if let Some(p) = l.root.child_mut("text").and_then(|g| g.prop_mut(k)) { p.set(lt, v.clone()) } });
     }

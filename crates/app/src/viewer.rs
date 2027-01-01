@@ -50,11 +50,13 @@ pub struct View {
     drag: Option<Drag>,
     /// Path yang sedang digambar: (layer, prop).
     pub pen: Option<(u64, u64)>,
+    pub verts: crate::pathed::Verts,
+    pub text: Option<crate::textedit::TextEd>,
     pub area: Rect,
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, fast: 1, wins: Default::default(), raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, fast: 1, wins: Default::default(), raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, text: None, verts: Default::default(), area: Rect::ZERO }
     }
 }
 impl View {
@@ -92,6 +94,9 @@ enum Drag {
     Surface { layer: u64, fx: u64, i: usize },
     Box3 { start: [f64; 2] },
     Object { start: [f64; 2], add: bool },
+    Verts(crate::pathed::PDrag),
+    Text,
+    TextBox(crate::textedit::BoxDrag),
     Paint,
     Sketch,
     Axis { id: u64, dir: DVec3, o: DVec3, p0: [f64; 3], start: [f64; 2] },
@@ -304,10 +309,12 @@ impl App {
         if self.view.overlay && !self.playing {
             self.overlay(&pt, &p, c, &to);
             self.wires(&pt, &p, c, self.view.eye, &to);
+            self.verts_overlay(&pt, &p, c, &to);
             self.feather_draw(&pt, &p, c, &to);
             self.gizmo_draw(&pt, &p, c, resp.hover_pos(), &to);
         }
         if !self.playing { self.vfx_overlay(&pt, &p, c, &to) }
+        if !self.playing { self.text_overlay(ui.ctx(), &pt, &p, c, &to) }
         self.tools(ui, &resp, &p, c, &to, &from);
         self.guide_lines(ui, &pt, c, area, &to, &from);
         self.pane_label(&pt, area);
@@ -582,7 +589,7 @@ impl App {
                 let f = |q: [f64; 2]| pl.fwd(xf(q)).map(to);
                 let line: Vec<Pos2> = path.flatten(16).into_iter().filter_map(f).collect();
                 if line.len() > 1 {
-                    pt.add(crate::widgets::polyline(line, path.closed, Stroke::new(1.5f32, MINT)));
+                    pt.add(crate::widgets::polyline(line, path.closed, Stroke::new(1.5f32, crate::pathed::mask_color(l, prop))));
                 }
                 if active || self.view.pen == Some((id, prop)) {
                     for q in &path.pts {
@@ -631,13 +638,13 @@ impl App {
     }
     /// Path mask dan shape yang bisa disunting di viewer.
     #[allow(clippy::type_complexity)]
-    fn paths_of<'a>(&self, l: &'a Layer) -> Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)> {
+    pub fn paths_of<'a>(&self, l: &'a Layer) -> Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)> {
         let lt = l.local(self.time);
         let mut v: Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)> = vec![];
         for g in l.masks().filter(|g| g.enabled) {
             if let Some(p) = g.prop("path") {
                 if let Value::Path(b) = p.at(lt) {
-                    v.push((p.uid, b, self.group == Some(g.uid) || self.prop == Some((l.id, p.uid)), Box::new(|q| q)));
+                    v.push((p.uid, b, !crate::pathed::locked(g) && (self.group == Some(g.uid) || self.prop == Some((l.id, p.uid))), Box::new(|q| q)));
                 }
             }
         }
@@ -706,9 +713,10 @@ impl App {
         }
         if r.dragged() {
             if let (Some(d), Some(m), Some(o)) = (self.view.drag.clone(), now, press) {
-                self.drag(ui, d, p, c, m, o, from, shift, alt, r.drag_delta());
+                self.drag(ui, d, p, c, m, o, to, from, shift, alt, r.drag_delta());
             }
         }
+        if let (Some(Drag::Verts(crate::pathed::PDrag::Box { start, .. })), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect(Rect::from_two_pos(*start, m), 0., MINT.gamma_multiply(0.1), Stroke::new(1f32, MINT)); }
         if let (Some(Drag::Draw { start }), Some(m)) = (&self.view.drag, now) {
             let (a, b) = (to(*start), m);
             let b = if shift { let d = (b - a).abs().max_elem(); a + vec2(d * (b.x - a.x).signum(), d * (b.y - a.y).signum()) } else { b };
@@ -749,10 +757,12 @@ impl App {
                 self.click(p, c, m, to, from, shift);
             }
         }
-        if r.double_clicked() && self.tool == Tool::Select {
+        let twice = r.double_clicked() && self.tool == Tool::Select && now.is_some_and(|m| self.verts_double(p, c, m, from(m), to));
+        if self.view.text.is_some() && r.hovered() { if r.triple_clicked() { self.text_word(true) } else if r.double_clicked() { self.text_word(false); return } }
+        if r.double_clicked() && !twice && self.view.text.is_none() && self.tool == Tool::Select {
             if let Some(l) = self.sel.first().and_then(|i| c.layer(*i)) {
                 match l.kind {
-                    LayerKind::Text => { self.right = RightTab::Props; self.focus_text = true }
+                    LayerKind::Text => { let (id, n) = (l.id, l.root.child("text").and_then(|g| g.prop("text")).map_or(0, |p| p.at(l.local(t)).text().chars().count())); self.text_start(id, 0, n) }
                     LayerKind::Item(i) if p.comp(i).is_some() => { let st = l.local(t); self.open_comp(i); self.set_time(st) }
                     _ => {}
                 }
@@ -763,6 +773,9 @@ impl App {
     fn begin(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool) -> Option<Drag> {
         let (t, q) = (self.time, from(m));
         if self.paint.sketch.is_some() { self.sketch_begin(); return Some(Drag::Sketch) }
+        if let Some(d) = self.text_box_hit(p, c, m, to) { return Some(Drag::TextBox(d)) }
+        if self.text_press(p, c, q, shift) { return Some(Drag::Text) }
+        if self.tool == Tool::Text { return Some(Drag::Draw { start: q }) }
         match self.tool {
             Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify => { self.paint_begin(m, q); return Some(Drag::Paint) }
             Tool::Feather => return self.feather_begin(p, c, m, q, to).map(|(layer, mask, i)| Drag::Feather { layer, mask, i }),
@@ -813,6 +826,7 @@ impl App {
             }
             return Some(Drag::Axis { id, dir, o, p0: l.tr("position").at(lt).v3(), start: q });
         }
+        if let Some(d) = self.verts_begin(p, c, m, q, to, shift) { return Some(Drag::Verts(d)) }
         if self.tool == Tool::Select { if let Some(id) = self.icon_at(p, c, m, to) {
             if !self.sel.contains(&id) { self.select(id, shift) }
             return Some(Drag::Move { start: q, pos: vec![(id, c.layer(id)?.tr("position").at(c.layer(id)?.local(t)).v3())], moved: false });
@@ -879,7 +893,7 @@ impl App {
         None
     }
     #[allow(clippy::too_many_arguments)]
-    fn drag(&mut self, ui: &Ui, d: Drag, p: &Project, c: &Comp, m: Pos2, o: Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool, alt: bool, delta: Vec2) {
+    fn drag(&mut self, ui: &Ui, d: Drag, p: &Project, c: &Comp, m: Pos2, o: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool, alt: bool, delta: Vec2) {
         let (t, q) = (self.time, from(m));
         match d {
             Drag::Pan => {
@@ -949,6 +963,9 @@ impl App {
                 let Some((x, o)) = c.layer(layer).and_then(|l| Some((Plane::new(p, c, l, t).inv(q)?, fx_origin(p, c, l)))) else { return };
                 self.set_prop(layer, prop, Value::V2([x[0] + o[0], x[1] + o[1]]));
             }
+            Drag::Text => self.text_drag(p, c, q),
+            Drag::TextBox(d) => self.text_box_drag(d, p, c, q),
+            Drag::Verts(d) => self.verts_drag(d, p, c, m, q, to, shift),
             Drag::Vertex { layer, prop, i, part } => {
                 let Some(l) = c.layer(layer) else { return };
                 let Some(x) = Plane::new(p, c, l, t).inv(q) else { return };
@@ -1041,6 +1058,7 @@ impl App {
         if shift { let d = w.abs().max(h.abs()); w = d * w.signum(); h = d * h.signum() }
         if w.abs() < 3. || h.abs() < 3. { return }
         let (x, y, w, h) = (a[0].min(a[0] + w), a[1].min(a[1] + h), w.abs(), h.abs());
+        if self.tool == Tool::Text { return self.text_new([x, y], Some([w, h])) }
         let p = self.proj.clone();
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
         if let Some(l) = self.mask_target().and_then(|i| c.layer(i)) {
@@ -1155,7 +1173,10 @@ impl App {
     }
     fn click(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool) {
         let (t, q) = (self.time, from(m));
+        if self.view.text.is_some() || self.tool == Tool::Text { if self.text_press(p, c, q, shift) { return } if self.view.text.is_some() { self.text_end(); if self.tool != Tool::Text { return } } }
         if self.path_hit(p, c, m, to).is_some() { return }
+        if self.tool == Tool::Select && self.verts_click(p, c, m, q, to, shift) { return }
+        if self.tool == Tool::Pen && self.view.pen.is_none() && self.pen_click(p, c, m, q, to) { return }
         match self.tool {
             Tool::Select if self.icon_at(p, c, m, to).is_some() => if let Some(h) = self.icon_at(p, c, m, to) { self.select(h, shift) },
             Tool::Select | Tool::Rotate | Tool::Anchor if self.gizmo_hit(p, c, m, to).is_some() => {}
@@ -1164,14 +1185,7 @@ impl App {
                 None if !shift => { self.sel.clear(); self.keys.clear(); self.group = None; self.prop = None }
                 _ => {}
             },
-            Tool::Text => {
-                let mut l = Layer::new("Text", LayerKind::Text, c.dur, self.size());
-                l.tr_mut("position").value = Value::V3([q[0], q[1], 0.]);
-                self.add_layer(l);
-                self.tool = Tool::Select;
-                self.right = RightTab::Props;
-                self.focus_text = true;
-            }
+            Tool::Text => self.text_new(q, None),
             Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify => { self.paint_begin(m, q); self.paint_end() }
             Tool::Feather => { self.feather_begin(p, c, m, q, to); }
             Tool::Track => self.track(q),

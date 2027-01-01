@@ -1049,15 +1049,16 @@ impl<'r> Renderer<'r> {
                 }
             }
             if let Value::Path(f) = p.get("edge") { if !f.pts.is_empty() { edge_feather(&mut m, &bm_core::edge::Edge::new(&mask, &f)) } }
-            if fe > 0.1 {
-                m = buf::gauss(&m, fe / 2., fe / 2., true);
+            let fy = p.f("feather_y"); let fy = if fy < 0. { fe } else { fy * s };
+            if fe > 0.1 || fy > 0.1 {
+                m = buf::gauss(&m, fe / 2., fy / 2., true);
             }
             let val = |i: usize| (if inv { 1. - m.px[i][3] } else { m.px[i][3] }) * op;
             // Mask pertama bertipe Subtract mulai dari layer penuh.
-            let a = acc.get_or_insert_with(|| vec![if mode == 0 { 0. } else { 1. }; b.w * b.h]);
+            let a = acc.get_or_insert_with(|| vec![if mode == 0 || mode == 5 { 0. } else { 1. }; b.w * b.h]);
             a.par_iter_mut().enumerate().for_each(|(i, a)| {
                 let v = val(i);
-                *a = match mode { 0 => *a + v - *a * v, 1 => *a * (1. - v), 2 => *a * v, _ => (*a - v).abs() };
+                *a = match mode { 0 => *a + v - *a * v, 1 => *a * (1. - v), 2 => *a * v, 5 => a.max(v), 6 => a.min(v), _ => (*a - v).abs() };
             });
         }
         acc

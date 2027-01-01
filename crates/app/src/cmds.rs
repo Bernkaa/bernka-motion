@@ -124,6 +124,16 @@ cmds! {
     MaskInv, "Layer>Mask", "Inverted", None;
     MaskDel, "Layer>Mask", "Remove Mask", None;
     MaskNone, "Layer>Mask", "Remove All Masks", None;
+    MaskLock, "Layer>Mask", "Locked", None;
+    LockMasks, "Layer>Mask", "Lock Other Masks", None;
+    UnlockMasks, "Layer>Mask", "Unlock All Masks", None;
+    RotoBez, "Layer>Mask and Shape Path", "RotoBezier", None;
+    PathClosed, "Layer>Mask and Shape Path", "Closed", None;
+    FirstVertex, "Layer>Mask and Shape Path", "Set First Vertex", None;
+    ReversePath, "Layer>Mask and Shape Path", "Reverse Path Direction", None;
+    ConvertVert, "Layer>Mask and Shape Path", "Convert Vertex (Corner/Smooth)", None;
+    FreePath, "Layer>Mask and Shape Path", "Free Transform Points", None;
+    ToBezier, "Layer>Mask and Shape Path", "Convert To Bezier Path", None;
     SwLock, "Layer>Switches", "Lock", k(C, Key::L);
     SwUnlock, "Layer>Switches", "Unlock All Layers", k(CS, Key::L);
     SwShy, "Layer>Switches", "Shy", None;
@@ -472,6 +482,7 @@ impl App {
         if self.dialog.is_some() {
             return;
         }
+        if self.view.text.is_some() && !typing { return self.text_keys(ctx) }
         // Modifier diambil dari event tombol, bukan keadaan akhir frame, supaya ketukan cepat tetap terbaca.
         let mut hit = vec![];
         ctx.input_mut(|i| i.events.retain(|e| {
@@ -499,6 +510,7 @@ impl App {
         }
         if ctx.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape)) {
             self.view.pen = None;
+            self.view.verts.free = false;
         }
         if let (Some(c), Some(d)) = (self.cur(), ctx.input_mut(|i| if i.consume_key(M::COMMAND, Key::ArrowUp) { Some(-1i64) } else if i.consume_key(M::COMMAND, Key::ArrowDown) { Some(1) } else { None })) {
             let i = self.sel.last().and_then(|s| c.index_of(*s)).map_or(0, |i| (i as i64 + d).clamp(0, c.layers.len() as i64 - 1) as usize);
@@ -513,7 +525,7 @@ impl App {
             let f = |a, b| (i.num_presses(b) as f64 - i.num_presses(a) as f64) * k;
             [f(Key::ArrowLeft, Key::ArrowRight), f(Key::ArrowUp, Key::ArrowDown)]
         });
-        if mv != [0.; 2] {
+        if mv != [0.; 2] && !self.verts_nudge(mv) {
             let (ids, t) = (self.sel.clone(), self.time);
             self.edit_layers("Nudge Layer", true, &ids, |l| {
                 let lt = l.local(t);
@@ -676,7 +688,8 @@ impl App {
             }
             Split => self.edit_comp("Split Layer", false, |c| for i in ids { ops::split(c, i, t); }),
             Delete => {
-                if !self.keys.is_empty() {
+                if self.verts_delete() {
+                } else if !self.keys.is_empty() {
                     self.on_keys("Delete Keyframes", |p, ix| {
                         if ix.len() == p.keys.len() { p.value = p.keys[0].v.clone() }
                         for i in ix.iter().rev() { p.keys.remove(*i); }
@@ -718,7 +731,7 @@ impl App {
                 self.right = RightTab::Props;
                 self.focus_text = true;
             }
-            NewText => { let mut l = Layer::new("Text", LayerKind::Text, dur, size); l.tr_mut("position").value = mid; self.add_layer(l); self.right = RightTab::Props; self.focus_text = true }
+            NewText => self.text_new([size[0] / 2., size[1] / 2.], None),
             NewSolid | NewAdjust => {
                 let adj = c == NewAdjust;
                 let mut l = Layer::new(if adj { "Adjustment Layer" } else { "Solid" }, LayerKind::Solid, dur, size);
@@ -939,6 +952,7 @@ impl App {
             ToolEllipse => self.set_tool(Tool::Ellipse),
             ToolStar => self.set_tool(Tool::Star),
             ToolPen => self.set_tool(Tool::Pen),
+            ToolText if self.has_act() && self.view.verts.prop != 0 => self.path_cmd(Cmd::FreePath),
             ToolText => self.set_tool(Tool::Text),
             ToolOrbit => self.set_tool(match self.tool { Tool::Orbit => Tool::PanCam, Tool::PanCam => Tool::Dolly, _ => Tool::Orbit }),
             ToolPanCam => self.set_tool(Tool::PanCam),

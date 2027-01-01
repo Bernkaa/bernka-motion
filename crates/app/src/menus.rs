@@ -247,7 +247,10 @@ impl App {
             CopyExpr => self.picked().is_some_and(|(_, _, p)| p.expr.is_some()),
             LabelGroup | LayerSet | NewMask | SwLock | SwShy | SwVideo | SwHide | SwAudio | SwSolo | SwFx | SwBlur | SwAdj | ResetTr | FitW | FitH | OrientOff | OrientPath | OrientCam | Stretch | GuideLayer | NextBlend | PrevBlend | Front | Back => some,
             FxNone => self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| l.effects().next().is_some()),
-            MaskReset | MaskInv | MaskDel | MaskNone => mask(),
+            MaskReset | MaskInv | MaskDel | MaskNone | LockMasks | UnlockMasks => mask(),
+            MaskLock => mask() && self.group.is_some(),
+            RotoBez | PathClosed | FirstVertex | ReversePath | ConvertVert | FreePath => self.has_act(),
+            ToBezier => self.on(|l| l.kind == LayerKind::Shape),
             Freeze | FreezeEnd => timed(),
             TextShapes | TextMasks | TextClear => text(),
             OrbitNull => self.cur().is_some_and(|c| c.layers.iter().any(|l| l.kind == LayerKind::Camera)),
@@ -449,6 +452,7 @@ impl App {
                 });
                 if c == MaskDel { self.group = None }
             }
+            MaskLock | LockMasks | UnlockMasks | RotoBez | PathClosed | FirstVertex | ReversePath | ConvertVert | FreePath | ToBezier => self.path_cmd(c),
             MaskNone => { self.edit_layers("Remove All Masks", false, &ids, |l| if let Some(m) = l.root.child_mut("masks") { m.items.clear() }); self.group = None }
             SwLock => self.toggle("Lock Layer", |l| &mut l.lock),
             SwUnlock => self.edit_comp("Unlock All Layers", false, |c| c.layers.iter_mut().for_each(|l| l.lock = false)),

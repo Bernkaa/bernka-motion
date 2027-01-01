@@ -360,15 +360,19 @@ impl App {
             self.text_sel = egui::TextEdit::load_state(ui.ctx(), r.id).and_then(|s| s.cursor.char_range()).map(|c| { let (a, b) = (c.primary.index, c.secondary.index); (l.id, a.min(b), a.max(b)) });
         }
         if r.changed() {
-            let (t, old) = (self.time, q.at(l.local(self.time)).text().to_string());
-            self.edit_layers("Source Text", true, &[l.id], |l| {
-                let lt = l.local(t);
-                let Some(g) = l.root.child_mut("text") else { return };
-                // Gaya per huruf ikut bergeser bersama ketikannya.
-                if let Some(p) = g.prop_mut("runs").filter(|p| !p.value.text().is_empty()) { let mut v = bm_core::rich::parse(p.value.text()); bm_core::rich::retype(&mut v, &old, &s); p.value = Value::Text(bm_core::rich::write(&v)) }
-                if let Some(p) = g.prop_mut("text") { p.set(lt, Value::Text(s.clone())) }
-            });
+            self.type_text(l.id, &s);
         }
+    }
+    /// Ganti isi Source Text; gaya per huruf ikut bergeser bersama ketikannya.
+    pub fn type_text(&mut self, id: u64, s: &str) {
+        let t = self.time;
+        self.edit_layers("Source Text", true, &[id], |l| {
+            let lt = l.local(t);
+            let Some(g) = l.root.child_mut("text") else { return };
+            let old = g.prop("text").map_or(String::new(), |p| p.at(lt).text().to_string());
+            if let Some(p) = g.prop_mut("runs").filter(|p| !p.value.text().is_empty()) { let mut v = bm_core::rich::parse(p.value.text()); bm_core::rich::retype(&mut v, &old, s); p.value = Value::Text(bm_core::rich::write(&v)) }
+            if let Some(p) = g.prop_mut("text") { p.set(lt, Value::Text(s.into())) }
+        });
     }
 
     // ---------- Kanan ----------

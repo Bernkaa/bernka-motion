@@ -15,6 +15,7 @@ pub mod gallery;
 pub mod history;
 pub mod model;
 pub mod noise;
+pub mod pathop;
 pub mod ops;
 pub mod packs;
 pub mod plugin;

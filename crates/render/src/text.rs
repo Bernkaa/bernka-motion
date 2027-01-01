@@ -83,6 +83,8 @@ struct Glyph {
     line: usize,
     word: usize,
     space: bool,
+    /// Nomor hurufnya di teks yang sudah diubah kapitalnya.
+    src: usize,
     /// Gaya, nomor glyph, dan penempatan garis luarnya; dipakai saat bentuknya dihitung ulang.
     st: usize,
     gid: Option<GlyphId>,
@@ -169,7 +171,7 @@ struct Anim<'a> {
 
 /// Garis luar semua huruf setelah animator, untuk dijadikan benda 3D.
 pub fn draws(tp: &Params, animators: Option<&bm_core::Group>) -> Option<Vec<Draw>> {
-    let (mut a, soft) = layout(tp, animators)?;
+    let (mut a, soft) = layout(tp, animators, None)?;
     a.extend(soft.into_iter().flat_map(|s| s.0));
     Some(a)
 }
@@ -179,13 +181,13 @@ pub fn outlines(tp: &Params, animators: Option<&bm_core::Group>) -> Vec<Vec<bm_c
     for (k, v) in [("stroke_width", 0.), ("box_on", 0.), ("cursor", 0.), ("fill_on", 1.)] {
         if let Some(p) = g.prop_mut(k) { p.keys.clear(); p.expr = None; p.value = bm_core::Value::Num(v) }
     }
-    let Some((mut v, soft)) = layout(&Params { group: &g, ..*tp }, animators) else { return vec![] };
+    let Some((mut v, soft)) = layout(&Params { group: &g, ..*tp }, animators, None) else { return vec![] };
     v.extend(soft.into_iter().flat_map(|s| s.0));
     v.iter().map(|d| crate::vector::from_skia(&d.path, d.t)).filter(|v| !v.is_empty()).collect()
 }
 /// Render layer teks pada skala tertentu.
 pub fn render(tp: &Params, animators: Option<&bm_core::Group>, scale: f32) -> Option<Buf> {
-    let (plain, soft) = layout(tp, animators)?;
+    let (plain, soft) = layout(tp, animators, None)?;
     let mut out = raster(&plain, scale);
     for (d, b) in soft {
         let Some(g) = raster(&d, scale) else { continue };
@@ -198,9 +200,20 @@ pub fn render(tp: &Params, animators: Option<&bm_core::Group>, scale: f32) -> Op
     }
     out
 }
+/// Letak kursor sebelum sebuah huruf: titik di garis dasar, arah ke atas setinggi hurufnya, dan nomor barisnya.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Caret { pub p: [f32; 2], pub up: [f32; 2], pub line: usize }
+/// Letak kursor untuk tiap huruf teks sumber (jumlahnya satu lebih banyak daripada hurufnya), tanpa animator.
+pub fn carets(tp: &Params) -> Vec<Caret> {
+    let mut g = tp.group.clone();
+    for (k, v) in [("reveal", 100.), ("scramble", 0.), ("cursor", 0.), ("on_path", 0.)] { if let Some(p) = g.prop_mut(k) { p.keys.clear(); p.expr = None; p.value = bm_core::Value::Num(v) } }
+    let mut v = vec![];
+    layout(&Params { group: &g, ..*tp }, None, Some(&mut v));
+    v
+}
 /// Huruf tajam, dan huruf yang dikaburkan beserta radiusnya.
 #[allow(clippy::type_complexity)]
-fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>, Vec<(Vec<Draw>, f32)>)> {
+fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Vec<Caret>>) -> Option<(Vec<Draw>, Vec<(Vec<Draw>, f32)>)> {
     let raw = tp.get("text");
     let case = tp.i("case");
     let plain_text = raw.text().replace('\r', "\n");
@@ -354,7 +367,7 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
             }
             let fit = l.fit(r.k, orient, c.is_some_and(&up), r.w);
             let path = o.0.finish().and_then(|q| q.transform(fit));
-            gl.push(Glyph { path, x: x + dx + r.off[0], y: row_y[li] - r.off[1], adv: r.adv, line: li, word, space, st: r.st, gid, fit });
+            gl.push(Glyph { path, x: x + dx + r.off[0], y: row_y[li] - r.off[1], adv: r.adv, line: li, word, space, src: c0 + line[..r.at].chars().count(), st: r.st, gid, fit });
             x += r.adv;
         }
         word += 1;
@@ -366,7 +379,7 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
     if cur > 0 && (reveal > 0. && reveal < 1. || (lt * 2.).rem_euclid(2.) < 1.) {
         let (h, w) = (size * 0.72, size * 0.5);
         let r = match cur { 1 => tiny_skia::Rect::from_xywh(size * 0.05, -h, (size * 0.06).max(1.), h * 1.1), 2 => tiny_skia::Rect::from_xywh(size * 0.05, size * 0.06, w, (size * 0.07).max(1.)), _ => tiny_skia::Rect::from_xywh(size * 0.05, -h, w, h) };
-        if let Some(r) = r { gl.push(Glyph { path: Some(PathBuilder::from_rect(r)), x: caret.1, y: row_y.get(caret.0).copied().unwrap_or(0.), adv: track, line: caret.0, word, space: false, st: 0, gid: None, fit: Transform::identity() }) }
+        if let Some(r) = r { gl.push(Glyph { path: Some(PathBuilder::from_rect(r)), x: caret.1, y: row_y.get(caret.0).copied().unwrap_or(0.), adv: track, line: caret.0, word, space: false, src: usize::MAX, st: 0, gid: None, fit: Transform::identity() }) }
     }
     let anims: Vec<Anim> = animators.into_iter().flat_map(|g| g.groups()).filter(|g| g.enabled).map(|g| {
         let p = Params { group: g, ..*tp };
@@ -440,6 +453,23 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
     // Titik awal tiap baris terhadap titik teks.
     let start_x = |l: usize| { let w = width[l]; let i = ind_l + if firsts.get(l) == Some(&true) { ind_f } else { 0. }; if justify { i + match al { 0 => 0., 1 => (room(l) - w) / 2., _ => room(l) - w } } else { match al { 0 => i, 1 => -w / 2. + (i - ind_r) / 2., _ => -w - ind_r } } };
     let base = tp.f("baseline");
+    if let Some(out) = probe {
+        let n = plain_text.chars().count();
+        let first = |i: usize| from.iter().position(|f| *f == i).unwrap_or(from.len());
+        // Baris yang memuat letak itu; di batas baris yang terlipat, kursor ikut baris berikutnya.
+        for i in 0..=n {
+            let k = first(i);
+            let l = rows.iter().rposition(|r| r.1 <= k).unwrap_or(0);
+            let st = sty.get(k.min(sty.len().saturating_sub(1))).copied().unwrap_or(0);
+            let g = gl.iter().find(|g| g.line == l && g.src == k);
+            let x = g.map(|g| g.x).or_else(|| gl.iter().filter(|g| g.line == l && g.src < k).map(|g| g.x + g.adv).reduce(f32::max)).unwrap_or(0.);
+            let (p, h) = ([start_x(l) + x, row_y.get(l).copied().unwrap_or(0.) - styles[st].base], styles[st].size);
+            out.push(if orient > 0 { Caret { p: [-p[1], p[0]], up: [h * 0.8, 0.], line: l } } else { Caret { p, up: [0., -h * 0.8], line: l } });
+        }
+    }
+    // Kotak teks: baris di bawah batasnya tidak tampak.
+    let (box_h, top) = (tp.f("box_h"), row_y.first().copied().unwrap_or(0.) - size * 0.9);
+    let over = |l: usize| wrap > 0. && box_h > 0. && row_y.get(l).copied().unwrap_or(0.) > top + box_h;
     // Lintasan dari mask pertama: panjang kumulatif untuk menaruh huruf merata.
     let track_path = tp.b("on_path").then(|| tp.layer.masks().next()).flatten().and_then(|m| match (Params { group: m, ..*tp }).get("path") {
         bm_core::Value::Path(p) if p.pts.len() > 1 => {
@@ -485,6 +515,7 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>) -> Option<(Vec<Draw>,
     let mut soft: Vec<(Vec<Draw>, f32)> = vec![];
     for (i, g) in gl.iter().enumerate() {
         let Some(path) = &g.path else { continue };
+        if over(g.line) { continue }
         let look = &styles[g.st];
         let shift = start_x(g.line);
         let mut tilt = [0f32; 2];

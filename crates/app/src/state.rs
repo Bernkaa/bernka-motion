@@ -78,10 +78,12 @@ pub struct Prefs {
     pub keys: crate::space::Saved,
     /// Dekode video di kartu grafis.
     pub hw: bool,
+    /// Gaya teks terakhir, dipakai layer teks berikutnya.
+    pub last_text: Option<bm_core::rich::Style>,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false, last_text: None }
     }
 }
 pub fn config_dir() -> PathBuf {
