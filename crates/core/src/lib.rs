@@ -2,6 +2,7 @@
 //! Crate ini tidak menyentuh GUI, piksel, maupun codec sehingga bisa diuji sendiri.
 pub mod assist;
 pub mod edge;
+pub mod rich;
 pub mod anim;
 pub mod batch;
 pub mod caption;

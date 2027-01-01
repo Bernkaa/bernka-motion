@@ -196,3 +196,60 @@ fn suara_mundur() {
 fn nama_efek_tidak_memakai_merek() {
     for s in registry::effects() { assert!(!s.label.starts_with("CC ") && !s.label.contains("Mr. Mercury") && !s.label.contains("Keylight"), "{}", s.label) }
 }
+
+// ---------- Teks ----------
+fn teks(v: &[(&str, Value)]) -> Buf {
+    let mut p = Project::default();
+    let mut c = Comp::new(800, 800, 25., 4.);
+    let mut l = Layer::new("t", LayerKind::Text, 4., [800., 800.]);
+    l.tr_mut("position").value = Value::V3([400., 300., 0.]);
+    for (k, x) in v { l.root.child_mut("text").unwrap().prop_mut(k).unwrap_or_else(|| panic!("{k}")).value = x.clone() }
+    c.layers = vec![l];
+    let id = p.add("c", ItemKind::Comp(c), None);
+    let cc = Default::default();
+    Renderer::new(&p, &NoMedia, &cc).frame(id, 1., 1., false)
+}
+fn kotak(b: &Buf) -> [usize; 4] {
+    let mut r = [usize::MAX, usize::MAX, 0, 0];
+    for (i, q) in b.px.iter().enumerate().filter(|q| q.1[3] > 0.5) { let (x, y) = (i % b.w, i / b.w); r = [r[0].min(x), r[1].min(y), r[2].max(x), r[3].max(y)]; let _ = q; }
+    r
+}
+#[test]
+fn gaya_berbeda_per_huruf() {
+    let (t, n) = (|s: &str| Value::Text(s.into()), |v: f64| Value::Num(v));
+    let mut runs = vec![];
+    rich::apply(&mut runs, 0, 2, &rich::Style { fill: Some([1., 0., 0., 1.]), ..Default::default() });
+    let b = teks(&[("text", t("MMMM")), ("runs", t(&rich::write(&runs)))]);
+    let merah = b.px.iter().filter(|q| q[0] > 0.9 && q[1] < 0.1).count() as f32;
+    let putih = b.px.iter().filter(|q| q[1] > 0.9).count() as f32;
+    assert!((merah / putih - 1.).abs() < 0.05, "{merah} {putih}");
+    // Gaya kosong tidak menggeser apa pun.
+    let plain = teks(&[("text", t("AVATAR"))]);
+    let mut r2 = vec![];
+    rich::apply(&mut r2, 0, 6, &rich::Style { size: Some(96.), ..Default::default() });
+    assert!(diff(&plain, &teks(&[("text", t("AVATAR")), ("runs", t(&rich::write(&r2)))])) < 1e-4);
+    // Huruf yang dibesarkan menambah tinggi.
+    let mut r3 = vec![];
+    rich::apply(&mut r3, 1, 2, &rich::Style { size: Some(192.), ..Default::default() });
+    let (a, c) = (kotak(&teks(&[("text", t("HHH"))])), kotak(&teks(&[("text", t("HHH")), ("runs", t(&rich::write(&r3)))])));
+    assert!((c[3] - c[1]) as f32 > (a[3] - a[1]) as f32 * 1.9);
+    let _ = n;
+}
+#[test]
+fn font_variabel_tegak_dan_rata_kiri_kanan() {
+    let (t, n) = (|s: &str| Value::Text(s.into()), |v: f64| Value::Num(v));
+    let fonts = bm_render::text::font_names();
+    let dm = fonts.iter().find(|f| f.starts_with("DM Sans")).expect("DM Sans").clone();
+    let ink = |w: f64| teks(&[("text", t("Halo")), ("font", t(&dm)), ("wght", n(w))]).px.iter().map(|q| q[3]).sum::<f32>();
+    assert!(ink(900.) > ink(100.) * 1.8);
+    let k = kotak(&teks(&[("text", t("TEGAK")), ("orient", n(2.))]));
+    assert!(k[3] - k[1] > (k[2] - k[0]) * 3, "{k:?}");
+    let isi = "satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas";
+    let j = teks(&[("text", t(isi)), ("size", n(30.)), ("wrap", n(300.)), ("align", n(6.))]);
+    // Semua baris berakhir di tepi kanan yang sama.
+    let mut ends: Vec<usize> = vec![];
+    for y in 0..8 { let y0 = 300 - 26 + y * 36; let m = (y0..y0 + 26).flat_map(|y| (0..j.w).map(move |x| (x, y))).filter(|(x, y)| j.px[y * j.w + x][3] > 0.4).map(|q| q.0).max(); if let Some(m) = m { ends.push(m) } }
+    // Baris terakhir hanya satu kata, jadi tidak bisa direntangkan.
+    ends.pop();
+    assert!(ends.len() >= 3 && ends.iter().max().unwrap() - ends.iter().min().unwrap() <= 5, "{ends:?}");
+}

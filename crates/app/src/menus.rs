@@ -161,6 +161,10 @@ impl App {
             VChecker => self.view.checker,
             Graph => self.tl.graph,
             WinInfo => self.view.info,
+            WinAlign => self.view.wins.align,
+            WinChar => self.view.wins.character,
+            WinPara => self.view.wins.paragraph,
+            WinTrack => self.view.wins.tracker,
             ResAuto => self.view.res == 0,
             ResFull => self.view.res == 1,
             ResHalf => self.view.res == 2,
@@ -547,9 +551,10 @@ impl App {
             VControls => self.view.overlay = !self.view.overlay,
             VChecker => self.view.checker = !self.view.checker,
             WinInfo => self.view.info = !self.view.info,
-            WinAlign | WinChar | WinPara | WinAudio | WinTrack => {
+            WinAlign | WinChar | WinPara | WinTrack => { let w = &mut self.view.wins; let b = match c { WinAlign => &mut w.align, WinChar => &mut w.character, WinPara => &mut w.paragraph, _ => &mut w.tracker }; *b = !*b }
+            WinAudio => {
                 self.right = RightTab::Props;
-                if self.sel.is_empty() { self.say("Pilih layer dulu; pengaturannya muncul di panel Properties") } else if c == WinTrack { self.say("Pelacakan ada di menu Animation: Track Camera, Track Mask, dan Track Motion") }
+                if self.sel.is_empty() { self.say("Pilih layer dulu; volumenya muncul di panel Properties") }
             }
             WinReset => {
                 for id in ["left", "right", "timeline"] { ctx.data_mut(|d| d.remove::<egui::containers::panel::PanelState>(egui::Id::new(id))) }

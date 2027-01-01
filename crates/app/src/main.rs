@@ -18,6 +18,7 @@ mod footage;
 mod markers;
 mod menus;
 mod timeline;
+mod typo;
 mod update;
 mod vfx;
 mod viewer;
@@ -143,6 +144,7 @@ impl eframe::App for App {
         egui::SidePanel::right("right").frame(fr(8.)).resizable(true).default_width((sc.x * 0.2).clamp(240., 310.)).width_range(230. ..=520.).show(ctx, |ui| self.right_panel(ui));
         egui::CentralPanel::default().frame(fr(0.)).show(ctx, |ui| self.viewer(ui));
         }
+        self.typo_windows(ctx);
         self.info_panel(ctx);
         self.preview_panel(ctx);
         self.designer(ctx);

@@ -1040,6 +1040,8 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
         "fx.formula" => p.key != "code",
         "fx.symbols" => p.key != "ink" || g.prop("color").is_some_and(|p| p.value.num() == 1.),
         "fx.swarm" => p.key != "sprite" || g.prop("shape").is_some_and(|p| p.value.num() == 2.),
+        "text" if p.key == "runs" => false,
+        "text" if matches!(p.key.as_str(), "ind_l" | "ind_r" | "ind_f" | "sp_b" | "sp_a" | "wdth" | "slnt" | "opsz" | "wght" | "bold" | "italic" | "script" | "hscale" | "vscale" | "orient") => p.animated() || p.expr.is_some() || { let d = if p.key.ends_with("scale") { 100. } else { 0. }; p.value.num() != d } || matches!(p.key.as_str(), "wght" | "wdth" | "slnt" | "opsz") && g.prop("font").is_some_and(|f| bm_render::text::axes(f.value.text()).iter().any(|a| a.0 == p.key)),
         "text" if matches!(p.key.as_str(), "scr_set" | "scr_rate") => g.prop("scramble").is_some_and(|p| p.animated() || p.value.num() > 0.),
         "opt.mask" => p.key != "matte_from" || g.prop("matte").is_some_and(|p| p.value.num() > 0.),
         "fx.twitch" => { let m = g.prop("trigger").is_some_and(|p| p.value.num() == 2.); match p.key.as_str() { "pulse" => m, k => !m || !(matches!(k, "speed" | "chance" | "attack" | "decay") || k.starts_with("speed_")) } }

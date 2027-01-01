@@ -355,7 +355,20 @@ impl App {
                 st.store(ui.ctx(), r.id);
             }
         }
-        if r.changed() { self.set_prop(l.id, q.uid, Value::Text(s)) }
+        if q.key != "text" { if r.changed() { self.set_prop(l.id, q.uid, Value::Text(s)) } return }
+        if r.has_focus() {
+            self.text_sel = egui::TextEdit::load_state(ui.ctx(), r.id).and_then(|s| s.cursor.char_range()).map(|c| { let (a, b) = (c.primary.index, c.secondary.index); (l.id, a.min(b), a.max(b)) });
+        }
+        if r.changed() {
+            let (t, old) = (self.time, q.at(l.local(self.time)).text().to_string());
+            self.edit_layers("Source Text", true, &[l.id], |l| {
+                let lt = l.local(t);
+                let Some(g) = l.root.child_mut("text") else { return };
+                // Gaya per huruf ikut bergeser bersama ketikannya.
+                if let Some(p) = g.prop_mut("runs").filter(|p| !p.value.text().is_empty()) { let mut v = bm_core::rich::parse(p.value.text()); bm_core::rich::retype(&mut v, &old, &s); p.value = Value::Text(bm_core::rich::write(&v)) }
+                if let Some(p) = g.prop_mut("text") { p.set(lt, Value::Text(s.clone())) }
+            });
+        }
     }
 
     // ---------- Kanan ----------
@@ -433,7 +446,7 @@ impl App {
         ui.label(RichText::new(&g.name).small().color(MUTED));
         self.prop_list(ui, p, c, l, g);
     }
-    fn align(&mut self, ui: &mut Ui) {
+    pub fn align(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 1.;
             for (i, t, ax, f) in [(ic::ALIGN_LEFT, "Align Left", 0, 0.), (ic::ALIGN_CENTER_HORIZONTAL, "Align Horizontally", 0, 0.5), (ic::ALIGN_RIGHT, "Align Right", 0, 1.), (ic::ALIGN_TOP, "Align Top", 1, 0.), (ic::ALIGN_CENTER_VERTICAL, "Align Vertically", 1, 0.5), (ic::ALIGN_BOTTOM, "Align Bottom", 1, 1.)] {
