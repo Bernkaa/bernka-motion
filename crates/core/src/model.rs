@@ -588,7 +588,8 @@ impl Project {
         for (a, l) in cut { if let Some(c) = self.comp_mut(a) { c.layers.retain(|x| x.id != l) } }
     }
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("model selalu bisa diserialisasi")
+        // Tanpa indentasi: proyek besar menjadi seperlima ukurannya, isinya sama.
+        serde_json::to_string(self).expect("model selalu bisa diserialisasi")
     }
     pub fn from_json(s: &str) -> Result<Project, String> {
         // Nomor format dibaca lebih dulu: isi dari versi mendatang bisa saja tidak dikenali.

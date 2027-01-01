@@ -103,9 +103,13 @@ thisComp.layer("Logo").position.valueAtTime(time - 0.2)   // mengikuti dengan je
 linear(time, 0, 2, 0, 100)                          // petakan rentang
 effect("Slider Control")("Slider")                  // dikendalikan slider
 [value[0], thisComp.height / 2]                     // satu sumbu saja
+const r = thisComp.layer("Judul").sourceRectAtTime(); [r.width + 40, r.height + 24]   // kotak mengikuti teks
+"Rp " + Math.round(time * 1000000).toLocaleString("id-ID")   // penghitung angka
+style.setFontSize(40 + time * 10)                   // gaya dari ekspresi Source Text
+textIndex / textTotal * 100                         // di Amount animator: berbeda tiap huruf
 ```
 
-Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOut key nearestKey numKeys sampleImage valueAtTime velocityAtTime linear ease easeIn easeOut clamp random seedRandom gaussRandom noise length add sub mul div normalize lookAt timeToFrames framesToTime toComp toWorld marker Math`, ditambah variabel, `if`, `for`, `while`, fungsi, larik, dan template teks.
+Tersedia: `time value index thisComp thisLayer thisProperty wiggle loopIn loopOut key nearestKey numKeys sampleImage sourceRectAtTime valueAtTime velocityAtTime speedAtTime smooth temporalWiggle linear ease easeIn easeOut clamp random seedRandom gaussRandom noise length add sub mul div normalize lookAt timeToFrames framesToTime toComp fromComp toWorld fromWorld createPath pointOnPath style textIndex footage hexToRgb marker Math JSON Object`, ditambah sintaks JavaScript modern. Belum ada `class`, `Date`, dan gaya untuk sebagian huruf.
 
 ## Visual musik
 Beri Solid efek **Audio Spectrum**, pilih layer musik pada Audio Layer. Untuk menggerakkan properti lain, pilih layer musik lalu **Animation > Keyframe Assistant > Convert Audio to Keyframes**, dan rujuk slider hasilnya lewat ekspresi.
@@ -131,7 +135,8 @@ Untuk hasil bermutu tinggi, pilih **OpenEXR**, **PNG 16-bit**, atau **H.265 10-b
 
 ## Menghapus latar dan objek
 - **Remove Background** (Effect > Matte) membuang latar tanpa green screen. Paling baik untuk satu objek utama yang jelas.
-- **Model AI teliti**: pilih **Effect > Download Detailed AI Model** sekali (170 MB), lalu ubah **AI Model** menjadi **Detailed**. Tepinya jauh lebih rapi, tetapi butuh beberapa detik per frame dan sekitar 900 MB memori.
+- **Model AI teliti**: pilih **Effect > Download Detailed AI Model** sekali (170 MB), lalu ubah **AI Model** menjadi **Detailed**, atau **Detailed (Faster)** untuk video. Tepinya jauh lebih rapi, tetapi butuh beberapa detik per frame dan sekitar 900 MB memori.
+- **Object Box** di Roto Brush memilih benda yang Anda kurung dengan kotak, walaupun bukan objek utama. Ulangi untuk menambah benda, atau tahan Alt untuk mengurangi. Benda rumit mungkin perlu dirapikan dengan coretan.
 - **Select Subject** di Roto Brush memilih objek utama sebagai coretan awal; lanjutkan dengan **Propagate** seperti biasa. Pakai ini bila tepi atau pilihannya perlu dibetulkan.
 - **Content-Aware Fill** (Effect > Matte) mengisi bagian yang transparan. Buat mask di sekeliling benda yang ingin dihilangkan, lalu pasang efeknya; mode mask-nya diubah ke **Subtract** otomatis. Beri keyframe pada Mask Path bila bendanya bergerak. Latarnya diambil dari frame lain saat tidak tertutup; yang tidak pernah terlihat disusun dari tekstur sekitarnya.
 - **Track Target** di Clone Patch menempelkan tambalan pada gerakan gambar.

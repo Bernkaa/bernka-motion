@@ -63,7 +63,7 @@ fn save_and_reopen_is_lossless() {
 }
 #[test]
 fn newer_format_is_refused_clearly() {
-    let e = Project::from_json(&Project::default().to_json().replace(&format!("\"format\": {FORMAT}"), "\"format\": 99")).unwrap_err();
+    let e = Project::from_json(&Project::default().to_json().replace(&format!("\"format\":{FORMAT}"), "\"format\":99")).unwrap_err();
     assert!(e.contains("lebih baru") && e.contains("99"), "{e}");
     // Tetap jelas walau versi baru itu memuat jenis layer yang belum dikenal.
     let e = Project::from_json(r#"{"format":99,"items":[{"baru":true}]}"#).unwrap_err();

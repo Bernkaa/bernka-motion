@@ -6,7 +6,7 @@ use crate::model::*;
 use crate::noise::hash;
 use crate::registry::{prop_spec, PKind};
 use crate::value::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_LAYERS: usize = 4000;
 
@@ -29,7 +29,8 @@ pub fn flatten(p: &Project, c: &Comp, t: f64) -> Option<Comp> {
 fn open(p: &Project, c: &Comp, t: f64, depth: u32) -> Comp {
     let mut out = Comp { layers: vec![], ..c.clone() };
     let solo = c.layers.iter().any(|l| l.solo);
-    for l in &c.layers {
+    let need = needed(c, t);
+    for l in c.layers.iter().filter(|l| need.contains(&l.id)) {
         let inner = if let LayerKind::Item(i) = l.kind { p.comp(i) } else { None };
         let (Some(inner), true) = (inner.filter(|_| depth < 12 && l.visible && l.active(t)), collapses(p, c, l)) else {
             out.layers.push(bake(p, c, l, t));
@@ -76,6 +77,28 @@ fn open(p: &Project, c: &Comp, t: f64, depth: u32) -> Comp {
     }
     if solo { for l in &mut out.layers { if l.kind == LayerKind::Null { l.solo = false } } }
     out
+}
+/// Layer yang ikut menentukan gambar saat ini: yang aktif, beserta induk, matte, dan layer yang dirujuk efeknya.
+fn needed(c: &Comp, t: f64) -> HashSet<u64> {
+    fn refs(g: &Group, out: &mut Vec<u64>) {
+        for n in &g.items {
+            match n {
+                Node::Group(g) => refs(g, out),
+                Node::Prop(p) => if let (Value::Num(v), Some(PKind::Layer)) = (&p.value, prop_spec(&g.kind, &p.key).map(|s| &s.kind)) { if *v > 0. { out.push(*v as u64) } },
+            }
+        }
+    }
+    let by: HashMap<u64, &Layer> = c.layers.iter().map(|l| (l.id, l)).collect();
+    let mut todo: Vec<u64> = c.layers.iter().filter(|l| l.active(t)).map(|l| l.id).collect();
+    let mut seen = HashSet::new();
+    while let Some(i) = todo.pop() {
+        let Some(l) = by.get(&i).filter(|_| seen.insert(i)) else { continue };
+        todo.extend(l.parent);
+        todo.extend(l.matte.map(|m| m.layer));
+        // Model 3D dan efek bisa merujuk layer lain dari grup mana pun.
+        refs(&l.root, &mut todo);
+    }
+    seen
 }
 fn dim(l: &mut Layer, k: f64) {
     if !l.is_visual() { return }

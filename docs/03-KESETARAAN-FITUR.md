@@ -1,10 +1,10 @@
 # Kesetaraan dengan After Effects
 
-Status per 1.1. **Ada** berarti berfungsi, bukan berarti identik.
+Status per 1.2. **Ada** berarti berfungsi, bukan berarti identik.
 
 | Area | Status | Catatan |
 |---|---|---|
-| Komposisi, precompose, komposisi bersarang | Ada | |
+| Komposisi, precompose, komposisi bersarang | Ada | Termasuk Collapse Transformations; bila precomp punya efek, mask, matte, atau mode blend, isinya digambar biasa |
 | Layer solid, shape, teks, null, adjustment, kamera, cahaya | Ada | |
 | Keyframe, easing, hold, lintasan spasial halus | Ada | Tangen spasial manual, roving, dimensi terpisah |
 | Graph editor nilai dan kecepatan | Ada | Grafik kecepatan hanya dibaca |
@@ -16,7 +16,7 @@ Status per 1.1. **Ada** berarti berfungsi, bukan berarti identik.
 | Bentuk 3D, teks dan shape berketebalan | Ada | Tujuh bentuk dasar; bevel, bahan metalik, tekstur dari layer |
 | Model 3D | Sebagian | glTF, GLB, OBJ, dan STL; bagian model bisa digerakkan sendiri; animasi pertama; tanpa Draco, Meshopt, KTX2, morph target, dan efek 2D langsung pada model |
 | Motion blur, time remap, stretch, mundur | Ada | Termasuk Frame Mix dan Pixel Motion |
-| Ekspresi | Sebagian | Subset JavaScript, termasuk `sampleImage`; tanpa ekspresi gaya teks |
+| Ekspresi | Ada | JavaScript modern tanpa `class`, `Date`, dan lookaround pada regex; fungsi After Effects yang umum, gaya teks untuk seluruh teks, path, dan per huruf. Tanpa gaya untuk sebagian huruf dan berkas data JSON/CSV sebagai footage |
 | Efek | Sebagian | 224 efek dan 6 kontrol, ditambah plugin OpenFX; After Effects punya ratusan |
 | Keying | Sebagian | Green Screen Pro memulihkan rambut, bulu, dan kain tipis; tanpa inside/outside mask dan eyedropper. Diukur pada adegan buatan dan foto bulu, belum pada rekaman studio |
 | Pelacakan titik | Ada | Satu titik ke Null |
@@ -26,7 +26,7 @@ Status per 1.1. **Ada** berarti berfungsi, bukan berarti identik.
 | RAM preview | Ada | Dengan cache disk |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
 | Akselerasi GPU | Sebagian | 122 dari 224 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
-| Seleksi objek (Roto Brush) | Sebagian | Select Subject memilih objek utama dengan model AI yang berjalan di komputer sendiri; lalu coretan, penerusan dua arah, koreksi, tepi halus. Model cepat sering masih perlu coretan; model teliti (unduhan terpisah) jauh lebih rapi tetapi beberapa detik per frame dan tetap memilih objek utama saja |
+| Seleksi objek (Roto Brush) | Sebagian | Select Subject memilih objek utama dengan model AI yang berjalan di komputer sendiri; lalu coretan, penerusan dua arah, koreksi, tepi halus. Model cepat sering masih perlu coretan; model teliti (unduhan terpisah) jauh lebih rapi tetapi beberapa detik per frame. Object Box memilih benda lain satu per satu; benda yang rumit atau kabur sering masih perlu coretan |
 | Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
 | Content-Aware Fill | Sebagian | Lubang mask diisi dari frame lain, lalu tekstur sekitar; tanpa frame acuan buatan sendiri; paling baik bila latarnya diam atau bidang datar. Belum diuji pada rekaman nyata yang panjang |
 | Template yang bisa dibagikan | Ada | Format sendiri `.bmtemplate`; berkas MOGRT tidak bisa dibuka |
@@ -35,7 +35,7 @@ Status per 1.1. **Ada** berarti berfungsi, bukan berarti identik.
 | Skrip ExtendScript | Belum | |
 | Impor PSD/PSB berlapis | Sebagian | Tanpa Layer Style, adjustment layer, isian pola, dan teks yang bisa diketik ulang |
 | Impor SVG menjadi shape | Sebagian | Tanpa filter, pola, dan gambar tertanam; gradien elips dibulatkan |
-| Buka proyek After Effects (`.aep`, `.aepx`) | Sebagian | Komposisi, layer, transform, keyframe, mask, shape, teks, kamera, cahaya, matte, time remap, footage, dan efek bawaan yang punya padanan; tanpa efek plugin, Puppet, Roto Brush, dan Layer Style. Diuji pada berkas buatan dan satu proyek publik, belum pada banyak proyek nyata |
+| Buka proyek After Effects (`.aep`, `.aepx`) | Sebagian | Komposisi, layer, transform, keyframe, mask, shape, teks, kamera, cahaya, matte, time remap, footage, dan efek bawaan yang punya padanan; termasuk Collapse Transformations, teks berkotak, dan Layer Style Drop Shadow, Stroke, dan Color Overlay; tanpa efek plugin, Puppet, Roto Brush, Layer Style lain, dan gaya campuran dalam satu teks. Diuji pada berkas buatan dan satu proyek publik, belum pada banyak proyek nyata |
 | Impor AI berlapis | Belum | |
 | Manajemen warna | Sebagian | Penggabungan linear, 32-bit di atas putih, view transform bergaya film, EXR dan PNG 16-bit masuk dan keluar, H.265 10-bit, ekspor LUT `.cube`; tampilan ACES 1.3 dan 2.0 SDR, berkas OpenColorIO sebagai tampilan atau efek; tanpa profil ICC, tampilan HDR, CLF, dan ruang kerja selain sRGB/Rec.709 |
 

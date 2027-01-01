@@ -48,6 +48,23 @@ Dijalankan manual karena berkasnya besar: `cargo run --release -p bm-vision --ex
 | KITTI 06, kamera di mobil, 80 frame | pose sebenarnya | lintasan meleset 0,06% dari 94 m, fokus 0,632 (sebenarnya 0,577) |
 | TUM fr1/rpy, putaran cepat dan buram | - | ditolak dengan pesan jelas |
 
+## Ekspresi, seleksi, dan proyek besar 1.2
+| Yang diuji | Hasil |
+|---|---|
+| 6000 ekspresi dari potongan acak | tidak ada yang menghentikan program |
+| Collapse Transformations dibanding precomp biasa, CPU dan GPU | selisih rata-rata di bawah 0,4% |
+| Object Box pada foto nyata | benda kedua terpilih tanpa objek utama; benda yang kabur terpilih sebagian |
+| Detailed (Faster) dibanding Detailed, empat foto | 2,3 dtk dibanding 4,9 dtk; kemiripan 0,90 sampai 1,00 |
+
+Proyek buatan 30 menit, dua inti, tanpa GPU:
+
+| Layer | Simpan | Buka | Frame pratinjau setengah resolusi | Memori puncak |
+|---|---|---|---|---|
+| 1600 | 56 ms, 21 MB | 83 ms | 52 ms | 1,0 GB |
+| 6000 | 220 ms, 80 MB | 297 ms | 188 ms | 1,3 GB |
+
+Proyek dengan banyak video panjang belum diuji.
+
 ## Impor, warna, seleksi, dan kecepatan 1.1
 | Yang diuji | Hasil |
 |---|---|

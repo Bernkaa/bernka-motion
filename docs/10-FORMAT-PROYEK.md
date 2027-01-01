@@ -1,6 +1,6 @@
 # Format proyek
 
-Berkas `.bmotion` adalah JSON UTF-8. Sejak 1.0 susunannya dibekukan pada **format 5**.
+Berkas `.bmotion` adalah JSON UTF-8 tanpa indentasi sejak 1.2. Sejak 1.0 susunannya dibekukan pada **format 5**.
 
 ## Yang dijanjikan selama seri 1.x
 - Proyek format 1 sampai 5 selalu bisa dibuka. Properti baru diisi nilai bawaannya, sehingga nilai yang sudah ada tidak berubah.

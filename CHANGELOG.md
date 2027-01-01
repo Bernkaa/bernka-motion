@@ -1,5 +1,33 @@
 # Catatan perubahan
 
+## 1.2.0 (1 Januari 2027)
+Fokus: ekspresi yang hampir lengkap, memilih beberapa objek, dan proyek After Effects yang terbuka lebih utuh.
+
+**Ekspresi**
+- **sourceRectAtTime** kini mengukur teks dan shape yang sebenarnya, jadi kotak latar bisa mengikuti panjang teks
+- **Gaya teks dari ekspresi**: `style.setFontSize(80).setFillColor([1, 0, 0]).setText("Halo")`
+- **Path dari ekspresi**: `createPath`, `points`, `inTangents`, `outTangents`, `pointOnPath`, `tangentOnPath`, `normalOnPath`
+- **Per huruf**: `textIndex`, `textTotal`, dan `selectorValue` di Amount pada animator teks
+- **Lainnya**: `fromComp`, `fromWorld`, `smooth`, `temporalWiggle`, `loopOutDuration`, `propertyGroup`, `footage`, `hexToRgb`, dan angka berpemisah ribuan lewat `toLocaleString("id-ID")`
+- **Sintaks JavaScript modern**: `switch`, `do`, pola regex, `...`, `?.`, bongkar larik dan objek, `sort`, `find`, `Object`, `JSON`
+- `posterizeTime` kini memengaruhi seluruh ekspresi seperti di After Effects. Ekspresi lama yang memakainya bisa tampak berbeda
+
+**Seleksi**
+- **Object Box** di Roto Brush: seret kotak mengelilingi sebuah benda untuk memilihnya, lalu ulangi untuk benda lain
+- **Detailed (Faster)** di Remove Background: dua kali lebih cepat daripada Detailed, dengan celah halus sedikit berkurang
+
+**Impor After Effects**
+- **Collapse Transformations**, teks berkotak yang membungkus baris, dan selektor ekspresi ikut terbawa
+- Efek bawaan yang namanya sama, misalnya Wave Warp dan Fractal Noise, dipasang menurut nama kendalinya. Kendali yang tidak ikut disebutkan satu per satu
+- Layer Style Drop Shadow, Stroke, dan Color Overlay menjadi efek
+
+**Komposisi dan teks**
+- Sakelar **Collapse Transformations** pada komposisi bersarang: isi tetap tajam saat diperbesar, tidak terpotong bingkai, dan layer 3D di dalamnya menyatu dengan adegan luar
+- **Wrap** pada layer teks memotong baris di lebar yang dipilih
+
+**Proyek besar**
+- Berkas proyek lima kali lebih kecil dan tersimpan tiga kali lebih cepat. Versi 1.0 dan 1.1 tetap bisa membukanya
+
 ## 1.1.0 (1 Januari 2027)
 Fokus: membawa pekerjaan dari After Effects, warna standar studio, seleksi yang lebih teliti, dan kecepatan.
 
