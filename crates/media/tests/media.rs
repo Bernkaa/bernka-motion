@@ -93,8 +93,51 @@ fn cancel_leaves_no_file() {
 #[test]
 fn missing_file_is_reported_not_fatal() {
     let m = MediaStore::default();
-    let f = Footage { path: "/tidak/ada.png".into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 };
+    let f = Footage { path: "/tidak/ada.png".into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None };
     assert!(m.frame(&f, 0.).is_none());
     assert!(m.errors.lock().unwrap().contains_key("/tidak/ada.png"));
     assert!(probe(std::path::Path::new("/tidak/ada.png")).is_err());
+}
+#[test]
+fn beberapa_keluaran_sekali_render() {
+    let d = dir("banyak");
+    let (p, id) = proj();
+    let mut v = vec![set(Format::PngSeq, d.join("a.png")), set(Format::Gif, d.join("b.gif")), set(Format::Wav, d.join("c.wav")), set(Format::ExrSeq, d.join("e.exr"))];
+    if ffmpeg::available() { v.push(set(Format::Mp4H264, d.join("d.mp4"))) }
+    render_all(&p, &MediaStore::default(), id, &v, &Progress::default()).unwrap();
+    assert!(d.join("a_00024.png").is_file() && d.join("b.gif").is_file() && d.join("c.wav").is_file() && d.join("e_00024.exr").is_file());
+    // Hasilnya sama persis dengan render satu per satu.
+    render(&p, &MediaStore::default(), id, &set(Format::PngSeq, d.join("z.png")), &Progress::default()).unwrap();
+    assert_eq!(std::fs::read(d.join("a_00012.png")).unwrap(), std::fs::read(d.join("z_00012.png")).unwrap());
+    if ffmpeg::available() { assert!((probe(&d.join("d.mp4")).unwrap().dur - 1.).abs() < 0.05) }
+    // Satu tujuan yang gagal tidak menahan yang lain.
+    let bad = vec![set(Format::PngSeq, d.join("f.png")), set(Format::Gif, "/proc/tidak/ada.gif".into())];
+    assert!(render_all(&p, &MediaStore::default(), id, &bad, &Progress::default()).is_err());
+    assert!(d.join("f_00024.png").is_file());
+    std::fs::remove_dir_all(d).unwrap();
+}
+#[test]
+fn proxy_dipakai_di_pratinjau_bukan_di_hasil() {
+    if !ffmpeg::available() { return }
+    let d = dir("proxy");
+    let v = d.join("v.mp4");
+    assert!(ffmpeg::command("ffmpeg").args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=1", "-pix_fmt", "yuv420p"]).arg(&v).status().unwrap().success());
+    let out = d.join("v_proxy.mp4");
+    ffmpeg::make_proxy(&v, &out, 320, 25., &|_| true).unwrap();
+    let mut f = probe(&v).unwrap();
+    let m = MediaStore::default();
+    let a = m.frame(&f, 0.52).unwrap();
+    f.proxy = Some((out.to_string_lossy().into(), true));
+    let b = m.frame(&f, 0.52).unwrap();
+    assert_eq!((a.w, b.w, b.scale), (320, 160, 0.5));
+    // Komposisi yang memuatnya tetap tampil di tempat yang sama.
+    let shot = |f: Footage| { let mut p = Project::default(); let i = p.add("v", ItemKind::Footage(f), None); let mut c = Comp::new(320, 180, 25., 1.); let mut l = Layer::new("v", LayerKind::Item(i), 1., [320., 180.]); l.tr_mut("anchor").value = Value::V3([160., 90., 0.]); c.layers.push(l); let id = p.add("c", ItemKind::Comp(c), None); (p, id) };
+    let see = |f: Footage| { let (p, id) = shot(f); let cc = Default::default(); bm_render::Renderer::new(&p, &m, &cc).frame(id, 0.52, 1., false) };
+    let (x, y) = (see(Footage { proxy: None, ..f.clone() }), see(f.clone()));
+    let e = x.px.iter().zip(&y.px).map(|(a, b)| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs()).sum::<f32>() / x.px.len() as f32;
+    assert!(e > 0.001 && e < 0.12, "{e}");
+    // Proxy yang hilang kembali ke aslinya.
+    f.proxy = Some((d.join("hilang.mp4").to_string_lossy().into(), true));
+    assert_eq!(m.frame(&f, 0.52).unwrap().w, 320);
+    std::fs::remove_dir_all(d).unwrap();
 }

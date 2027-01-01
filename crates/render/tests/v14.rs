@@ -87,7 +87,7 @@ impl Media for Sine {
 fn efek_suara_bekerja() {
     let run = |kind: &str, v: &[(&str, f64)]| {
         let mut p = Project::default();
-        let f = p.add("s", ItemKind::Footage(Footage { path: "s".into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur: 2., has_audio: true, rate: 1., loops: 1 }), None);
+        let f = p.add("s", ItemKind::Footage(Footage { path: "s".into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur: 2., has_audio: true, rate: 1., loops: 1, proxy: None }), None);
         let mut c = Comp::new(16, 16, 25., 2.);
         let mut l = Layer::new("s", LayerKind::Item(f), 2., [16., 16.]);
         if !kind.is_empty() { let mut g = new_group(kind, S); for (k, x) in v { g.prop_mut(k).unwrap().value = Value::Num(*x) } l.root.child_mut("effects").unwrap().items.push(Node::Group(g)) }

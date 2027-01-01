@@ -79,21 +79,21 @@ fn rects(area: Rect, layout: usize) -> Vec<Rect> {
 }
 impl App {
     fn eye_hash(&self, i: usize) -> u64 {
-        if i == 0 { return 0 }
+        if i == 0 { return if self.view.fast > 1 { 1 << 61 | self.view.fast as u64 } else { 0 } }
         let e = &self.view.eyes[i];
-        [e.target.x, e.target.y, e.target.z, e.yaw, e.pitch, e.scale].iter().fold(bm_core::noise::hash(0xe7e ^ i as u64), |h, v| bm_core::noise::hash(h ^ v.to_bits())) | 1 << 63
+        [e.target.x, e.target.y, e.target.z, e.yaw, e.pitch, e.scale].iter().fold(bm_core::noise::hash(0xe7e ^ i as u64 ^ (self.view.fast.max(1) as u64) << 8), |h, v| bm_core::noise::hash(h ^ v.to_bits())) | 1 << 63
     }
     /// Revisi gambar untuk tampilan `i`.
     pub fn look_of(&self, i: usize) -> u64 { self.look ^ self.eye_hash(i) }
     /// Proyek seperti terlihat dari tampilan `i`.
     pub fn seen_from(&self, i: usize) -> Arc<Project> {
-        let (Some(id), true) = (self.comp, i > 0) else { return self.proj.clone() };
+        let (Some(id), true) = (self.comp, i > 0 || self.view.fast > 1) else { return self.proj.clone() };
         let h = self.eye_hash(i);
         let mut g = self.seen.borrow_mut();
         g.retain(|s| Arc::ptr_eq(&s.0, &self.proj));
-        if let Some(s) = g.iter().find(|s| s.1 == h && s.2.comp(id).is_some_and(|c| c.eye.is_some())) { return s.2.clone() }
+        if let Some(s) = g.iter().find(|s| s.1 == h && s.2.comp(id).is_some()) { return s.2.clone() }
         let mut p = (*self.proj).clone();
-        if let Some(c) = p.comp_mut(id) { c.eye = Some(to_view(i, &self.view.eyes[i], c)) }
+        if let Some(c) = p.comp_mut(id) { if i > 0 { c.eye = Some(to_view(i, &self.view.eyes[i], c)) } if self.view.fast > 1 { crate::space::lighten(c, self.view.fast) } }
         let p = Arc::new(p);
         if g.len() > 7 { g.remove(0); }
         g.push((self.proj.clone(), h, p.clone()));

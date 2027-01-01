@@ -99,7 +99,7 @@ fn clip(kind: FootageKind, f: impl Fn(&mut Layer), t: f64) -> Buf {
 fn clip_proj(kind: FootageKind, f: impl Fn(&mut Layer)) -> (Project, u64) {
     let mut p = Project::default();
     let (w, h) = (320, 180);
-    let foot = |p: &mut Project, n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: kind.clone(), w, h, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1 }), None);
+    let foot = |p: &mut Project, n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: kind.clone(), w, h, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1, proxy: None }), None);
     let (a, b) = (foot(&mut p, "a"), foot(&mut p, "b"));
     let mut c = Comp::new(w, h, 25., 4.);
     let mut l = Layer::new("a", LayerKind::Item(a), 4., [w as f64, h as f64]);
@@ -252,4 +252,38 @@ fn font_variabel_tegak_dan_rata_kiri_kanan() {
     // Baris terakhir hanya satu kata, jadi tidak bisa direntangkan.
     ends.pop();
     assert!(ends.len() >= 3 && ends.iter().max().unwrap() - ends.iter().min().unwrap() <= 5, "{ends:?}");
+}
+
+// ---------- Pengaturan layer ----------
+#[test]
+fn mutu_sampling_dan_transparansi() {
+    let scene = |f: &dyn Fn(&mut Layer)| {
+        let mut p = Project::default();
+        let mut c = Comp::new(200, 200, 25., 1.);
+        let mk = |s: [f64; 2], col: [f64; 4]| { let mut l = Layer::new("s", LayerKind::Solid, 1., [200., 200.]); let g = l.root.child_mut("source").unwrap(); g.prop_mut("size").unwrap().value = Value::V2(s); g.prop_mut("color").unwrap().value = Value::Color(col); l.tr_mut("anchor").value = Value::V3([s[0] / 2., s[1] / 2., 0.]); l };
+        let mut a = mk([150., 20.], [1., 0., 0., 1.]);
+        f(&mut a);
+        c.layers = vec![a, mk([60., 60.], [0., 0., 1., 1.])];
+        let id = p.add("c", ItemKind::Comp(c), None);
+        let cc = Default::default();
+        Renderer::new(&p, &NoMedia, &cc).frame(id, 0., 1., false)
+    };
+    let at = |b: &Buf, x: usize, y: usize| b.px[y * b.w + x];
+    let k = scene(&|l| l.keep = true);
+    assert!(at(&k, 100, 100)[0] > 0.99 && at(&k, 40, 100)[3] < 0.01, "hanya tampak di atas layer bawah");
+    let w = scene(&|l| l.quality = 2);
+    assert!(at(&w, 60, 105)[3] < 0.01 && at(&w, 60, 90)[3] > 0.9, "kerangka");
+    let (d, n) = (scene(&|l| { l.quality = 1; l.tr_mut("rotation").value = Value::Num(20.) }), scene(&|l| l.tr_mut("rotation").value = Value::Num(20.)));
+    let soft = |b: &Buf| b.px.iter().filter(|q| q[3] > 0.02 && q[3] < 0.98).count();
+    assert!(soft(&d) == 0 && soft(&n) > 50, "draft tanpa tepi halus: {} {}", soft(&d), soft(&n));
+    let c = scene(&|l| { l.bicubic = true; l.tr_mut("rotation").value = Value::Num(20.) });
+    assert!(diff(&c, &n) > 0. && diff(&c, &n) < 0.02);
+}
+#[test]
+fn auto_trace_mengikuti_bentuk() {
+    let b = draw(|l| { let g = new_group("mask", S).with("path", Value::Path(BPath::ellipse(100., 50., 30., 30.))); l.root.child_mut("masks").unwrap().items.push(Node::Group(g)) }, 0.);
+    let v = bm_render::trace(&b, 0, 0.5, false, 0., 0.5, 20.);
+    assert_eq!(v.len(), 1);
+    assert!(v[0].closed && v[0].pts.len() < 30, "{}", v[0].pts.len());
+    assert!(v[0].flatten(8).iter().all(|q| ((q[0] - 100.).hypot(q[1] - 50.) - 30.).abs() < 1.2));
 }

@@ -964,7 +964,7 @@ fn footage(pin: &Ch, find: &mut Finder, n: &mut Notes) -> Option<(String, Footag
     // Tetap dibuat supaya susunannya utuh dan berkasnya bisa dihubungkan lewat Replace Footage.
     let (w, h) = (s.u32(30).min(30000), s.u32(34).min(30000));
     let kind = if w == 0 { FootageKind::Audio } else if folder { FootageKind::Sequence { files: vec![format!("{full}/{first}")] } } else if dur > 0. { FootageKind::Video } else { FootageKind::Image };
-    Some((name, Footage { path: if folder { format!("{full}/{first}") } else { full }, kind, w, h, fps: rate, dur, has_audio: s.f64(160) > 0., rate: 1., loops: 1 }))
+    Some((name, Footage { path: if folder { format!("{full}/{first}") } else { full }, kind, w, h, fps: rate, dur, has_audio: s.f64(160) > 0., rate: 1., loops: 1, proxy: None }))
 }
 fn blend(c: u8, n: &mut Notes) -> Blend {
     match c {

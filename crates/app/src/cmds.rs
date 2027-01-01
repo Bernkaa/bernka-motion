@@ -44,6 +44,10 @@ cmds! {
     Unused, "File>Dependencies", "Remove Unused Footage", None;
     Reduce, "File>Dependencies", "Reduce Project", None;
     Relink, "File>Dependencies", "Find Missing Footage...", None;
+    ProxyMake, "File>Proxy", "Create Proxy", None;
+    ProxyFile, "File>Proxy", "Set Proxy File...", None;
+    ProxyUse, "File>Proxy", "Use Proxy", None;
+    ProxyDel, "File>Proxy", "Remove Proxy", None;
     Interpret, "File>Interpret Footage", "Main...", k(CA, Key::G);
     Replace, "File>Replace Footage", "File...", k(C, Key::H);
     Reload, "File", "Reload Footage", k(CA, Key::L);
@@ -85,6 +89,7 @@ cmds! {
     TrimComp, "Composition", "Trim Comp to Work Area", k(CS, Key::X);
     WinPreview, "Composition>Preview", "Preview Settings...", k(C, Key::Num3);
     Play, "Composition>Preview", "Play/Stop", k(N, Key::Space);
+    PlayB, "Composition>Preview", "Play With Shift+Spacebar Settings", k(S, Key::Space);
     PlayAudio, "Composition>Preview", "Audio Only", k(CA, Key::Space);
     IdleCache, "Composition>Preview", "Cache Frames When Idle", None;
     CacheFirst, "Composition>Preview", "Cache Before Playback", None;
@@ -128,6 +133,7 @@ cmds! {
     SwAudio, "Layer>Switches", "Audio", None;
     SwSolo, "Layer>Switches", "Solo", None;
     SwFx, "Layer>Switches", "Effect", None;
+    SwKeep, "Layer>Switches", "Preserve Underlying Transparency", None;
     SwBlur, "Layer>Switches", "Motion Blur", None;
     SwAdj, "Layer>Switches", "Adjustment Layer", None;
     ResetTr, "Layer>Transform", "Reset", None;
@@ -161,6 +167,12 @@ cmds! {
     BlendMix, "Layer>Frame Blending", "Frame Mix", None;
     BlendMotion, "Layer>Frame Blending", "Pixel Motion", None;
     Toggle3d, "Layer", "3D Layer", None;
+    QBest, "Layer>Quality", "Best", None;
+    QDraft, "Layer>Quality", "Draft", None;
+    QWire, "Layer>Quality", "Wireframe", None;
+    QLinear, "Layer>Quality", "Bilinear", None;
+    QCubic, "Layer>Quality", "Bicubic", None;
+    AutoTrace, "Layer", "Auto-trace...", None;
     GuideLayer, "Layer", "Guide Layer", None;
     Collapse, "Layer", "Collapse Transformations", None;
     NextBlend, "Layer", "Next Blending Mode", k(S, Key::Equals);
@@ -169,6 +181,7 @@ cmds! {
     CompMarker, "Layer>Markers", "Add Composition Marker", None;
     MarkerSet, "Layer>Markers", "Marker Settings...", k(CA, Key::Num8);
     MarkersDel, "Layer>Markers", "Delete All Markers", None;
+    MarkersSrc, "Layer>Markers", "Update Markers From Source", None;
     MarkersLock, "Layer>Markers", "Lock Markers", None;
     TextShapes, "Layer>Create", "Create Shapes from Text", None;
     TextMasks, "Layer>Create", "Create Masks from Text", None;
@@ -271,6 +284,10 @@ cmds! {
     AxView, "View>3D Axis", "View Axis Mode", None;
     LookSel, "View", "Look at Selected Layers", k(CAS, Key::Backslash);
     LookAll, "View", "Look at All Layers", None;
+    Fast0, "View>Fast Previews", "Off (Final Quality)", None;
+    Fast1, "View>Fast Previews", "Adaptive Resolution", None;
+    Fast2, "View>Fast Previews", "Draft", None;
+    Fast3, "View>Fast Previews", "Wireframe", None;
     Roi, "View", "Region of Interest", None;
     VRulers, "View", "Show Rulers", k(C, Key::R);
     VGuides, "View", "Show Guides", k(C, Key::Semicolon);
@@ -320,6 +337,8 @@ cmds! {
     WinChar, "Window", "Character", k(C, Key::Num6);
     WinPara, "Window", "Paragraph", k(C, Key::Num7);
     WinTrack, "Window", "Tracker", None;
+    SpaceNew, "Window>Workspace", "Save as New Workspace...", None;
+    SpaceSave, "Window>Workspace", "Save Changes to This Workspace", None;
     WinReset, "Window>Workspace", "Reset Workspace to Saved Layout", None;
     Keys, "Help", "Keyboard Shortcuts...", k(N, Key::F1);
     Guide, "Help", "Show Getting Started", None;
@@ -354,12 +373,12 @@ pub const ALIAS: &[(Cmd, Sc)] = &[
     (Cmd::Deselect, Sc::new(N, Key::F2)), (Cmd::NextFrame, Sc::new(C, Key::ArrowRight)), (Cmd::PrevFrame, Sc::new(C, Key::ArrowLeft)), (Cmd::Fwd10, Sc::new(CS, Key::ArrowRight)), (Cmd::Back10, Sc::new(CS, Key::ArrowLeft)),
     (Cmd::Home, Sc::new(CA, Key::ArrowLeft)), (Cmd::End, Sc::new(CA, Key::ArrowRight)), (Cmd::Up, Sc::new(CA, Key::ArrowUp)), (Cmd::Down, Sc::new(CA, Key::ArrowDown)), (Cmd::Front, Sc::new(CAS, Key::ArrowUp)), (Cmd::Back, Sc::new(CAS, Key::ArrowDown)),
     (Cmd::Queue, Sc::new(CS, Key::Slash)), (Cmd::Prefs, Sc::new(CA, Key::Semicolon)), (Cmd::KeyPos, Sc::new(AS, Key::P)), (Cmd::KeyScale, Sc::new(AS, Key::S)), (Cmd::KeyRot, Sc::new(AS, Key::R)), (Cmd::KeyOpacity, Sc::new(AS, Key::T)),
-    (Cmd::WinFx, Sc::new(CS, Key::T)), (Cmd::WinProject, Sc::new(C, Key::Num0)), (Cmd::WinQueue, Sc::new(CA, Key::Num0)), (Cmd::Play, Sc::new(S, Key::Space)),
+    (Cmd::WinFx, Sc::new(CS, Key::T)), (Cmd::WinProject, Sc::new(C, Key::Num0)), (Cmd::WinQueue, Sc::new(CA, Key::Num0)), (Cmd::Palette, Sc::new(C, Key::Space)),
 ];
 const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::View0, Cmd::Roi, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::CropRoi, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
 
 pub fn shortcut(c: Cmd, ctx: &egui::Context) -> String {
-    ALL.iter().find(|x| x.0 == c).and_then(|x| x.3).map(|s| {
+    crate::space::sc_of(c).map(|s| {
         let t = ctx.format_shortcut(&s);
         [("Comma", ","), ("Backslash", "\\"), ("Equals", "="), ("Minus", "-"), ("Semicolon", ";"), ("Quote", "'"), ("Period", "."), ("Slash", "/"), ("OpenBracket", "["), ("CloseBracket", "]"), ("PageUp", "Page Up"), ("PageDown", "Page Down")].iter().fold(t, |t, (a, b)| t.replace(a, b))
     }).unwrap_or_default()
@@ -457,8 +476,7 @@ impl App {
         let mut hit = vec![];
         ctx.input_mut(|i| i.events.retain(|e| {
             let egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } = e else { return true };
-            let c = ALL.iter().find(|x| x.3.is_some_and(|s| (*key == s.logical_key || *physical_key == Some(s.logical_key)) && modifiers.matches_exact(s.modifiers)));
-            let c = c.map(|x| x.0).or_else(|| ALIAS.iter().find(|x| (*key == x.1.logical_key || *physical_key == Some(x.1.logical_key)) && modifiers.matches_exact(x.1.modifiers)).map(|x| x.0));
+            let c = crate::space::find(*key, *physical_key, *modifiers);
             let Some(c) = &c else { return true };
             // Enter menyelesaikan path yang sedang digambar.
             if *c == Cmd::Rename && self.view.pen.is_some() { return true }
@@ -844,6 +862,7 @@ impl App {
                 self.reveal(match c { KeyPos => &["position"], KeyScale => &["scale"], KeyRot => &["rotation"], _ => &["opacity"] });
             }
             Play => self.toggle_play(),
+            PlayB => self.toggle_b(),
             Loop => self.looping = !self.looping,
             EveryFrame => { self.every_frame = !self.every_frame; self.say(if self.every_frame { "Semua frame diputar, walau lebih lambat dari waktu sebenarnya" } else { "Pemutaran mengikuti waktu; frame yang terlambat dilewati" }) }
             PrevFrame | NextFrame | Back10 | Fwd10 | Home | End if self.foot.is_some() => self.foot_step(match c { PrevFrame => -1, NextFrame => 1, Back10 => -10, Fwd10 => 10, Home => i64::MIN / 4, _ => i64::MAX / 4 }),
@@ -924,7 +943,7 @@ impl App {
             ToolOrbit => self.set_tool(match self.tool { Tool::Orbit => Tool::PanCam, Tool::PanCam => Tool::Dolly, _ => Tool::Orbit }),
             ToolPanCam => self.set_tool(Tool::PanCam),
             ToolDolly => self.set_tool(Tool::Dolly),
-            Keys => self.dialog = Some(Dialog::Keys),
+            Keys => self.dialog = Some(Dialog::Keys(crate::space::KeyEdit { q: String::new(), rec: None, note: String::new() })),
             Guide => { self.prefs.seen_welcome = false; self.prefs.save(); self.sel.clear(); self.right = RightTab::Props }
             LogDir => { let _ = std::fs::create_dir_all(config_dir()); reveal(&crate::crash::log_path()) }
             About => self.dialog = Some(Dialog::About),

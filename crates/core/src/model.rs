@@ -290,6 +290,15 @@ pub struct Layer {
     /// Auto-Orient: 0 mati, 1 searah lintasan, 2 menghadap kamera.
     #[serde(default, skip_serializing_if = "none")]
     pub orient: u8,
+    /// Quality: 0 Best, 1 Draft, 2 Wireframe.
+    #[serde(default, skip_serializing_if = "none")]
+    pub quality: u8,
+    /// Sampling Bicubic: lebih halus saat diperbesar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicubic: bool,
+    /// Preserve Underlying Transparency: hanya tampak di atas layer di bawahnya.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
     /// Frame di antara frame saat video diperlambat, dipercepat, atau beda fps.
     #[serde(default, skip_serializing_if = "FrameBlend::is_off")]
     pub frame_blend: FrameBlend,
@@ -327,7 +336,7 @@ impl Layer {
         }
         let color = match kind { LayerKind::Item(_) => 1, LayerKind::Solid => 2, LayerKind::Shape => 3, LayerKind::Text => 4, LayerKind::Null => 5, LayerKind::Camera => 6, LayerKind::Light => 7, LayerKind::Mesh => 3 };
         let mut l = Layer {
-            id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false, collapse: false, guide: false, orient: 0,
+            id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false, collapse: false, guide: false, orient: 0, quality: 0, bicubic: false, keep: false,
             lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, frame_blend: FrameBlend::Off, blend: Blend::Normal,
             matte: None, parent: None, color, markers: vec![], root,
         };
@@ -473,6 +482,9 @@ pub struct Footage {
     /// Berapa kali diulang; `dur` sudah memuat seluruh ulangan.
     #[serde(default = "single", skip_serializing_if = "is_single")]
     pub loops: u32,
+    /// Berkas ringan pengganti selama bekerja: (jalur, sedang dipakai). Render akhir selalu memakai berkas aslinya.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<(String, bool)>,
 }
 fn one() -> f64 { 1. }
 fn is_one(v: &f64) -> bool { *v == 1. }

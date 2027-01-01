@@ -21,6 +21,8 @@ pub enum Tool {
     Smooth { tol: f64 },
     Wiggle { freq: f64, mag: f64, jagged: bool, dims: usize },
     MaskTween { rate: f64, n: usize },
+    Trace(crate::space::Trace),
+    Space(String),
     Rename { item: bool, id: u64, s: String },
 }
 const LABEL_NAMES: [&str; 10] = ["None", "Aqua", "Red", "Orange", "Fuchsia", "Sandstone", "Green", "Yellow", "Blue", "Sea Foam"];
@@ -30,6 +32,9 @@ const STYLES: &[(&str, &str, &[(&str, f64)])] = &[
     ("Bevel and Emboss", "fx.bevel", &[]), ("Color Overlay", "fx.fill", &[]), ("Gradient Overlay", "fx.ramp", &[]), ("Stroke", "fx.outline", &[]),
 ];
 
+fn fast_no(c: Cmd) -> usize {
+    match c { Cmd::Fast1 => 1, Cmd::Fast2 => 2, Cmd::Fast3 => 3, _ => 0 }
+}
 fn view_no(c: Cmd) -> Option<usize> {
     use Cmd::*;
     [View0, View1, View2, View3, View4, View5, View6, View7, View8, View9].iter().position(|x| *x == c)
@@ -146,6 +151,14 @@ impl App {
             MarkersLock => self.tl.lock_marks,
             VRulers => self.view.rulers,
             Roi => self.view.roi.is_some(),
+            Fast0 | Fast1 | Fast2 | Fast3 => fast_no(c) == self.view.fast,
+            ProxyUse => self.proxy_on(),
+            SwKeep => self.on(|l| l.keep),
+            QBest => self.on(|l| l.quality == 0),
+            QDraft => self.on(|l| l.quality == 1),
+            QWire => self.on(|l| l.quality == 2),
+            QLinear => self.on(|l| !l.bicubic),
+            QCubic => self.on(|l| l.bicubic),
             _ if view_no(c).is_some() => view_no(c) == Some(self.view.eye),
             _ if lay_no(c).is_some() => lay_no(c) == Some(self.view.layout),
             AxLocal => self.view.axis == 0,
@@ -215,6 +228,13 @@ impl App {
             Replace | ShowFile => foot() || self.layer_footage().is_some(),
             Reload => foot() || self.comp.is_some(),
             Roi | LookAll => self.comp.is_some(),
+            Fast0 | Fast1 | Fast2 | Fast3 | SpaceNew | SpaceSave => true,
+            PlayB => self.comp.is_some(),
+            ProxyMake | ProxyFile => self.proxy_ready(false),
+            ProxyUse | ProxyDel => self.proxy_ready(true),
+            SwKeep | QBest | QDraft | QWire | QLinear | QCubic => some,
+            AutoTrace => self.sel.len() == 1,
+            MarkersSrc => self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| matches!(l.kind, LayerKind::Item(i) if self.proj.comp(i).is_some())),
             LookSel => some,
             _ if view_no(c).is_some() || lay_no(c).is_some() => self.comp.is_some(),
             AxLocal | AxWorld | AxView => true,
@@ -293,6 +313,18 @@ impl App {
             Find => self.tl.find = true,
             Roi => if self.view.roi.take().is_none() { self.set_tool(crate::state::Tool::Roi) },
             CropRoi => self.crop_to_roi(),
+            Fast0 | Fast1 | Fast2 | Fast3 => { self.view.fast = fast_no(c); if c == Fast2 { self.say("Draft: tanpa motion blur, cahaya 3D, dan depth of field. Hanya untuk pratinjau.") } }
+            ProxyMake => self.proxy_make(),
+            ProxyFile => self.proxy_file(),
+            ProxyUse => self.proxy_toggle(false),
+            ProxyDel => self.proxy_toggle(true),
+            SwKeep => self.toggle("Preserve Underlying Transparency", |l| &mut l.keep),
+            QBest | QDraft | QWire => { let q = match c { QBest => 0, QDraft => 1, _ => 2 }; self.edit_layers("Quality", false, &ids, |l| l.quality = q) }
+            QLinear | QCubic => self.edit_layers("Sampling", false, &ids, |l| l.bicubic = c == QCubic),
+            AutoTrace => self.dialog = Some(Dialog::Tool(Tool::Trace(Default::default()))),
+            MarkersSrc => self.markers_from_source(),
+            SpaceNew => self.dialog = Some(Dialog::Tool(Tool::Space(String::new()))),
+            SpaceSave => { let n = self.prefs.space.clone(); self.space_save(ctx, &n) }
             OpenLayer => if let [i] = ids[..] { self.open_layer(i) },
             _ if view_no(c).is_some() => self.set_eye(view_no(c).unwrap_or(0)),
             _ if lay_no(c).is_some() => self.set_layout(lay_no(c).unwrap_or(0)),
@@ -556,11 +588,7 @@ impl App {
                 self.right = RightTab::Props;
                 if self.sel.is_empty() { self.say("Pilih layer dulu; volumenya muncul di panel Properties") }
             }
-            WinReset => {
-                for id in ["left", "right", "timeline"] { ctx.data_mut(|d| d.remove::<egui::containers::panel::PanelState>(egui::Id::new(id))) }
-                self.tl.left = 560.;
-                (self.left, self.right, self.show_queue, self.view.info) = (LeftTab::Project, RightTab::Props, false, false);
-            }
+            WinReset => self.space_reset(ctx),
             _ => debug_assert!(false, "perintah {c:?} belum dilayani, {fd}"),
         }
     }
@@ -618,6 +646,7 @@ impl App {
 
     // ---------- Submenu yang isinya mengikuti data ----------
     pub fn extra_sub(&mut self, ui: &mut Ui, path: &str) {
+        if path == "Window>Workspace" { return self.space_menu(ui) }
         if path != "Edit>Label" { return }
         ui.separator();
         for (i, (k, n)) in LABELS.iter().zip(LABEL_NAMES).enumerate() {
@@ -865,6 +894,36 @@ impl App {
                 }
                 keep
             }
+            Tool::Space(s) => {
+                let keep = window(ctx, "New Workspace", 300., |ui| {
+                    let r = ui.add(egui::TextEdit::singleline(s).hint_text("Nama ruang kerja").desired_width(f32::INFINITY));
+                    if ui.memory(|m| m.focused().is_none()) { r.request_focus() }
+                    ui.add_space(8.);
+                    ok |= ui.add_enabled(!s.trim().is_empty(), primary("OK")).clicked();
+                });
+                if ok && !s.trim().is_empty() { let n = s.trim().to_string(); self.space_save(ctx, &n) } else { ok = false }
+                keep
+            }
+            Tool::Trace(o) => {
+                let keep = window(ctx, "Auto-trace", 360., |ui| {
+                    grid(ui, &mut |ui| {
+                        ui.label("Time Span");
+                        ui.horizontal(|ui| { ui.radio_value(&mut o.work, false, "Current Frame"); ui.radio_value(&mut o.work, true, "Work Area"); });
+                        ui.end_row();
+                        ui.label("Channel");
+                        let n = ["Alpha", "Luminance", "Red", "Green", "Blue"];
+                        egui::ComboBox::from_id_salt("trch").selected_text(n[o.channel]).show_ui(ui, |ui| for (i, n) in n.iter().enumerate() { ui.selectable_value(&mut o.channel, i, *n); });
+                        ui.end_row();
+                        ui.label("Invert");
+                        ui.checkbox(&mut o.invert, "");
+                        ui.end_row();
+                        for (t, v, lo, hi, u) in [("Blur", &mut o.blur, 0., 100., " px"), ("Threshold", &mut o.thresh, 1., 99., "%"), ("Tolerance", &mut o.tol, 0.1, 50., " px"), ("Minimum Area", &mut o.area, 0., 1e6, " px")] { ui.label(t); ui.add(egui::DragValue::new(v).range(lo..=hi).speed(0.2).max_decimals(1).suffix(u)); ui.end_row(); }
+                    });
+                    ok |= ui.add(primary("OK")).clicked();
+                });
+                if ok { self.auto_trace(o.clone()) }
+                keep
+            }
             Tool::Sketch { speed, tol } => {
                 let keep = window(ctx, "Motion Sketch", 360., |ui| {
                     grid(ui, &mut |ui| {
@@ -1063,7 +1122,7 @@ mod tests {
     }
     #[test]
     fn interpretasi_bisa_dikembalikan() {
-        let o = Footage { path: "v".into(), kind: FootageKind::Video, w: 1, h: 1, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1 };
+        let o = Footage { path: "v".into(), kind: FootageKind::Video, w: 1, h: 1, fps: 25., dur: 4., has_audio: true, rate: 1., loops: 1, proxy: None };
         let mut f = o.clone();
         interpret(&mut f, 50., 3);
         assert_eq!((f.fps, f.dur, f.rate), (50., 6., 2.));
@@ -1114,7 +1173,7 @@ mod tests {
         std::fs::write(d.join("a/x.png"), "1").unwrap();
         std::fs::write(d.join("b/x.png"), "2").unwrap();
         let mut p = Project::default();
-        for s in ["a/x.png", "b/x.png", "hilang.png"] { p.add(s, ItemKind::Footage(Footage { path: d.join(s).to_string_lossy().into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 }), None); }
+        for s in ["a/x.png", "b/x.png", "hilang.png"] { p.add(s, ItemKind::Footage(Footage { path: d.join(s).to_string_lossy().into(), kind: FootageKind::Image, w: 1, h: 1, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None }), None); }
         let (f, n, miss) = collect(&p, &d.join("hasil"), "uji", &|_, _| true).unwrap();
         assert_eq!((n, miss.len()), (2, 1));
         let q = Project::from_json(&std::fs::read_to_string(f).unwrap()).unwrap();

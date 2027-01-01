@@ -8,7 +8,7 @@ pub use fx8::ocio_proc;
 mod fx9;
 mod fx10;
 mod fx11;
-pub use fx11::crypto_hash;
+pub use fx11::{crypto_hash, trace};
 /// Efek yang ditambahkan di 1.5.
 pub fn is_new(k: &str) -> bool { fx9::NEW.contains(&k) || k.starts_with("fx.ch_") || k.starts_with("fx.vr_") }
 mod paint;
@@ -294,6 +294,17 @@ impl Img for Arc<Buf> {
     }
 }
 
+/// Bicubic Catmull-Rom; lebih tajam daripada bilinear saat gambar diperbesar.
+fn cubic(b: &Buf, x: f32, y: f32) -> Px {
+    let (x, y) = (x - 0.5, y - 0.5);
+    let (i, j) = (x.floor(), y.floor());
+    let w = |t: f32| [((-0.5 * t + 1.) * t - 0.5) * t, (1.5 * t - 2.5) * t * t + 1., ((-1.5 * t + 2.) * t + 0.5) * t, (0.5 * t - 0.5) * t * t];
+    let (wx, wy) = (w(x - i), w(y - j));
+    let mut a = [0f32; 4];
+    for (n, wy) in wy.iter().enumerate() { for (m, wx) in wx.iter().enumerate() { let (q, k) = (b.get(i as i32 + m as i32 - 1, j as i32 + n as i32 - 1), wx * wy); for c in 0..4 { a[c] += q[c] * k } } }
+    let al = a[3].clamp(0., 1.);
+    [a[0].max(0.), a[1].max(0.), a[2].max(0.), al]
+}
 struct Scene {
     cam: CameraView,
     lights: Vec<Light>,
@@ -323,12 +334,14 @@ struct Plan<'a, I> {
     scene: &'a Scene,
     /// Layer ini, bila menerima bayangan.
     me: Option<u64>,
+    /// 0 halus biasa, 1 Draft (titik terdekat), 2 Bicubic.
+    filter: u8,
 }
 impl<I: Img> Plan<'_, I> {
     /// Pergeseran piksel utuh bila layer tampil 1:1 tanpa rotasi, skala, atau perspektif.
     fn exact(&self) -> Option<(i32, i32)> {
         let (s, b) = (&self.steps[0], self.mips[self.steps[0].lv].dim());
-        if self.shade.is_some() {
+        if self.shade.is_some() || self.filter == 1 {
             return None;
         }
         let k = b.scale as f64;
@@ -354,7 +367,8 @@ impl Plan<'_, Arc<Buf>> {
         }
         let b = &self.mips[s.lv];
         let k = b.scale as f64;
-        let q = b.sample((u * k - b.ox as f64) as f32, (w * k - b.oy as f64) as f32);
+        let (u1, w1) = ((u * k - b.ox as f64) as f32, (w * k - b.oy as f64) as f32);
+        let q = match self.filter { 0 => b.sample(u1, w1), 1 => b.get(u1.floor() as i32, w1.floor() as i32), _ => cubic(b, u1, w1) };
         match &self.shade {
             Some(mt) if q[3] > 0. => light(q, self.scene, mt, s.m.transform_point3(DVec3::new(u, w, 0.)), s.nrm, self.me),
             _ => q,
@@ -573,11 +587,12 @@ impl<'r> Renderer<'r> {
         if l.adjustment {
             return self.adjust(canvas, c, l, t, sc, depth, op);
         }
+        if l.quality == 2 { return self.wire(canvas, c, l, t, sc) }
         use bm_core::Blend::*;
         let col = &self.proj.color;
         let full = matches!(l.blend, StencilAlpha | StencilLuma);
         let Some(plan) = self.plan(c, l, t, s, sc, (canvas.w, canvas.h), |k| self.layer_content(c, l, t, k, depth, None)) else { return };
-        if l.matte.is_none() && !full && plan.steps.len() == 1 {
+        if l.matte.is_none() && !full && !l.keep && plan.steps.len() == 1 {
             // Jalur umum: ambil sampel dan tumpuk sekaligus, tanpa buffer perantara.
             let (m, seed, (px, py, pw, ph)) = (l.blend, l.id, (plan.x as usize, plan.y as usize, plan.w, plan.h));
             let row = plan.sampler();
@@ -606,6 +621,7 @@ impl<'r> Renderer<'r> {
         let seed = l.id;
         canvas.px.par_chunks_mut(w).skip(oy).zip(img.px.par_chunks(iw)).enumerate().for_each(|(y, (row, src))| {
             for (x, (d, q)) in row[ox..ox + iw].iter_mut().zip(src).enumerate() {
+                let q = &if l.keep { mul(*q, d[3].clamp(0., 1.)) } else { *q };
                 if q[3] > 0. || q[0] > 0. {
                     let r = if m == Dissolve { bm_core::noise::rnd(seed, (y * 65_537 + x) as u64) as f32 } else { 0. };
                     *d = view::lay(col, m, *d, mul(*q, op), r);
@@ -614,6 +630,20 @@ impl<'r> Renderer<'r> {
         });
     }
 
+    /// Quality Wireframe: hanya kotak layer dengan diagonalnya.
+    fn wire(&self, canvas: &mut Buf, c: &Comp, l: &Layer, t: f64, sc: &Scene) {
+        let s = self.proj.layer_size(c, l);
+        let h = self.homography(layer_matrix(self.proj, c, l, t), l, &sc.cam, canvas.scale as f64);
+        let q: Vec<[f64; 2]> = [[0., 0.], [s[0], 0.], s, [0., s[1]]].iter().filter_map(|p| apply(h, *p)).collect();
+        if q.len() < 4 { return }
+        let g = |a: [f64; 2], b: [f64; 2], cv: &mut Buf| {
+            let n = ((a[0] - b[0]).abs().max((a[1] - b[1]).abs()).ceil() as usize).clamp(1, 20_000);
+            for i in 0..=n { let u = i as f64 / n as f64; let (x, y) = ((a[0] + (b[0] - a[0]) * u) as i64, (a[1] + (b[1] - a[1]) * u) as i64); if x >= 0 && y >= 0 && x < cv.w as i64 && y < cv.h as i64 { let w = cv.w; cv.px[y as usize * w + x as usize] = [0.75, 0.75, 0.75, 1.] } }
+        };
+        for i in 0..4 { g(q[i], q[(i + 1) % 4], canvas) }
+        g(q[0], q[2], canvas);
+        g(q[1], q[3], canvas);
+    }
     #[allow(clippy::too_many_arguments)]
     fn matte(&self, img: &mut Buf, c: &Comp, m: bm_core::Matte, t: f64, s: f32, sc: &Scene, depth: u32, size: (usize, usize)) {
         let src = c.layer(m.layer).filter(|x| x.active(t)).and_then(|x| {
@@ -738,7 +768,7 @@ impl<'r> Renderer<'r> {
             }
             // Turunkan resolusi sumber bila tampil jauh lebih kecil (hindari alias).
             let (mut n, mut d) = (0, density(*h, a) / mips[0].dim().scale as f64);
-            while d < 0.6 && mips[n].dim().w.min(mips[n].dim().h) > 2 {
+            while d < 0.6 && l.quality != 1 && mips[n].dim().w.min(mips[n].dim().h) > 2 {
                 if n + 1 == mips.len() {
                     mips.push(mips[n].half(self));
                 }
@@ -751,7 +781,7 @@ impl<'r> Renderer<'r> {
         if steps.is_empty() {
             return None;
         }
-        Some(Plan { x: x0 as i32, y: y0 as i32, w: (x1 - x0) as usize, h: (y1 - y0) as usize, scale: s, weight: 1. / hs.len() as f32, steps, mips, shade, scene: sc, me: l.root.child("material").filter(|g| self.params(c, l, g, t).b("accept")).map(|_| l.id) })
+        Some(Plan { x: x0 as i32, y: y0 as i32, w: (x1 - x0) as usize, h: (y1 - y0) as usize, scale: s, weight: 1. / hs.len() as f32, steps, mips, shade, scene: sc, me: l.root.child("material").filter(|g| self.params(c, l, g, t).b("accept")).map(|_| l.id), filter: if l.quality == 1 { 1 } else if l.bicubic { 2 } else { 0 } })
     }
     /// Layer yang sudah ditransformasi ke ruang kanvas, terpotong ke batas kanvas.
     fn placed(&self, c: &Comp, l: &Layer, t: f64, s: f32, sc: &Scene, depth: u32, size: (usize, usize)) -> Option<Buf> {

@@ -100,8 +100,85 @@ fn write_wav(p: &Path, r: &Renderer, cid: u64, t0: f64, dur: f64, pr: &Progress,
 }
 
 /// Render sesuai pengaturan. Berkas setengah jadi dihapus bila gagal atau dibatalkan.
+/// Frame yang dipakai bersama beberapa keluaran, supaya tiap frame cukup dirender sekali.
+struct Bank {
+    m: std::sync::Mutex<Pool>,
+    cv: std::sync::Condvar,
+}
+type Shot = (usize, usize, std::sync::Arc<Vec<u8>>);
+type ShotKey = (i64, u32, bool, usize);
+#[derive(Default)]
+struct Pool {
+    ready: std::collections::HashMap<ShotKey, Shot>,
+    busy: std::collections::HashSet<ShotKey>,
+    /// Frame yang sedang dibutuhkan tiap keluaran; selesai = paling akhir.
+    pos: Vec<i64>,
+}
+impl Bank {
+    fn done(&self, me: usize) {
+        let mut g = self.m.lock().unwrap_or_else(|e| e.into_inner());
+        g.pos[me] = i64::MAX;
+        self.cv.notify_all();
+    }
+    fn get(&self, me: usize, k: ShotKey, stop: &AtomicBool, f: impl FnOnce() -> (usize, usize, Vec<u8>)) -> Option<Shot> {
+        let mut g = self.m.lock().unwrap_or_else(|e| e.into_inner());
+        g.pos[me] = k.0;
+        let low = g.pos.iter().copied().min().unwrap_or(0);
+        g.ready.retain(|q, _| q.0 >= low);
+        self.cv.notify_all();
+        loop {
+            if stop.load(Relaxed) { return None }
+            if let Some(s) = g.ready.get(&k) { return Some(s.clone()) }
+            // Yang cepat menunggu yang lambat, supaya memori tidak penuh frame.
+            let ahead = k.0 > g.pos.iter().copied().min().unwrap_or(0) + 8;
+            if !ahead && g.busy.insert(k) { break }
+            g = self.cv.wait_timeout(g, std::time::Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        drop(g);
+        struct Free<'a>(&'a Bank, ShotKey);
+        impl Drop for Free<'_> { fn drop(&mut self) { let mut g = self.0.m.lock().unwrap_or_else(|e| e.into_inner()); g.busy.remove(&self.1); self.0.cv.notify_all() } }
+        let _free = Free(self, k);
+        let (w, h, d) = f();
+        let s: Shot = (w, h, std::sync::Arc::new(d));
+        self.m.lock().unwrap_or_else(|e| e.into_inner()).ready.insert(k, s.clone());
+        Some(s)
+    }
+}
+/// Beberapa keluaran dari satu kali render (Output Module).
+pub fn render_all(proj: &Project, media: &dyn Media, cid: u64, list: &[Settings], pr: &Progress) -> Result<(), String> {
+    if let [s] = list { return render(proj, media, cid, s, pr) }
+    let p = originals(proj);
+    let bank = Bank { m: std::sync::Mutex::new(Pool { pos: vec![0; list.len()], ..Default::default() }), cv: Default::default() };
+    let own: Vec<Progress> = list.iter().map(|_| Progress::default()).collect();
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = list.iter().enumerate().map(|(i, s)| {
+            let (p, bank, me) = (&p, &bank, &own[i]);
+            std::thread::Builder::new().stack_size(32 << 20).spawn_scoped(sc, move || {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(p, media, cid, s, me, Some((bank, i))))).unwrap_or_else(|_| Err("Renderer berhenti mendadak".into()));
+                bank.done(i);
+                if r.is_err() && !s.format.sequence() { let _ = std::fs::remove_file(part(&s.out)); }
+                r.map_err(|e| format!("{}: {e}", s.format.label()))
+            }).expect("thread keluaran")
+        }).collect();
+        while hs.iter().any(|h| !h.is_finished()) {
+            if pr.cancel.load(Relaxed) { own.iter().for_each(|o| o.cancel.store(true, Relaxed)) }
+            pr.done.store(own.iter().map(|o| o.done.load(Relaxed)).sum(), Relaxed);
+            pr.total.store(own.iter().map(|o| o.total.load(Relaxed)).sum(), Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        let e: Vec<String> = hs.into_iter().filter_map(|h| h.join().unwrap_or_else(|_| Err("Renderer berhenti mendadak".into())).err()).collect();
+        if e.is_empty() { Ok(()) } else if pr.cancel.load(Relaxed) { Err("Dibatalkan".into()) } else { Err(e.join("; ")) }
+    })
+}
+/// Proxy tidak pernah dipakai untuk hasil akhir.
+fn originals(p: &Project) -> Project {
+    let mut p = p.clone();
+    let ids: Vec<u64> = p.items.iter().filter(|i| matches!(&i.kind, bm_core::ItemKind::Footage(f) if f.proxy.is_some())).map(|i| i.id).collect();
+    for i in ids { if let Some(it) = p.item_mut(i) { if let bm_core::ItemKind::Footage(f) = &mut it.kind { f.proxy = None } } }
+    p
+}
 pub fn render(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress) -> Result<(), String> {
-    let r = run(proj, media, cid, s, pr);
+    let r = run(&originals(proj), media, cid, s, pr, None);
     if r.is_err() && !s.format.sequence() {
         let _ = std::fs::remove_file(part(&s.out));
     }
@@ -111,7 +188,7 @@ fn part(p: &Path) -> PathBuf {
     let e = p.extension().and_then(|e| e.to_str()).unwrap_or("tmp");
     p.with_extension(format!("part.{e}"))
 }
-fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress) -> Result<(), String> {
+fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress, bank: Option<(&Bank, usize)>) -> Result<(), String> {
     let c = proj.comp(cid).ok_or("Komposisi tidak ditemukan")?;
     let cache = ContentCache::default();
     let r = Renderer::new(proj, media, &cache).with_gpu();
@@ -122,6 +199,8 @@ fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress)
     }
     let tmp = part(&s.out);
     let finish = || std::fs::rename(&tmp, &s.out).map_err(|e| format!("Berkas akhir tidak bisa ditulis: {e}"));
+    // Dua keluaran ini tidak memakai frame bersama.
+    if matches!(s.format, Format::Wav | Format::ExrSeq) { if let Some((b, me)) = bank { b.done(me) } }
     if s.format == Format::Wav {
         write_wav(&tmp, &r, cid, t0, t1 - t0, pr, true)?;
         return finish();
@@ -137,10 +216,11 @@ fn run(proj: &Project, media: &dyn Media, cid: u64, s: &Settings, pr: &Progress)
         }
         let t = c.time_of(f0 + i);
         let px = if s.format.deep() { 8 } else { 4 };
-        let (bw, bh, d) = if px == 8 {
+        let make = || if px == 8 {
             let b = r.shown(cid, t, s.scale, !alpha);
             (b.w, b.h, b.px.iter().flat_map(|p| { let k = if p[3] > 0. { 1. / p[3] } else { 0. }; [p[0] * k, p[1] * k, p[2] * k, p[3]] }).flat_map(|v| ((v.clamp(0., 1.) * 65_535. + 0.5) as u16).to_ne_bytes()).collect())
         } else { r.frame_rgba8(cid, t, s.scale, !alpha, false) };
+        let (bw, bh, d) = match bank { None => make(), Some((b, me)) => { let (w, h, d) = b.get(me, (f0 + i, s.scale.to_bits(), alpha, px), &pr.cancel, make).ok_or("Dibatalkan")?; (w, h, d.as_ref().clone()) } };
         pr.done.store(i as u64 + 1, Relaxed);
         if (bw, bh) == (w, h) {
             return Ok(d);

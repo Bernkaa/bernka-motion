@@ -105,8 +105,29 @@ impl App {
         if self.playing { return self.stop() }
         self.start(false);
     }
+    /// Shift+Spasi: putar dengan pengaturan pratinjau kedua.
+    pub fn toggle_b(&mut self) {
+        if self.playing { return self.stop() }
+        if self.comp.is_none() || self.foot.is_some() { return self.toggle_play() }
+        self.swap_play();
+        self.start(false);
+    }
+    /// Tukar lima pilihan pemutaran; tampilan panelnya tetap milik pengaturan utama.
+    fn swap_play(&mut self) {
+        let (a, b) = (&mut self.prefs.play, &mut self.prefs.play_b);
+        std::mem::swap(&mut a.range, &mut b.range);
+        std::mem::swap(&mut a.from_start, &mut b.from_start);
+        std::mem::swap(&mut a.skip, &mut b.skip);
+        std::mem::swap(&mut a.cache_first, &mut b.cache_first);
+        std::mem::swap(&mut a.back, &mut b.back);
+        self.swapped = !self.swapped;
+    }
     pub fn stop(&mut self) {
         if !self.playing { return }
+        self.halt();
+        if self.swapped { self.swap_play() }
+    }
+    fn halt(&mut self) {
         (self.playing, self.warm, self.only_audio) = (false, false, false);
         self.audio.sh.play.store(false, Relaxed);
         if self.prefs.play.back { self.time = self.play_from } else if let Some(t) = self.cur().map(|c| c.snap(self.time)) { self.time = t }
@@ -128,6 +149,7 @@ impl App {
     pub fn tick(&mut self, ctx: &egui::Context) {
         let sh = self.audio.sh.clone();
         if !self.playing {
+            if self.swapped { self.swap_play() }
             self.clock = None;
             let on = self.scrub.is_some_and(|t| t > std::time::Instant::now());
             if on { ctx.request_repaint_after(std::time::Duration::from_millis(20)) } else { self.scrub = None }
@@ -235,7 +257,11 @@ impl App {
     }
     pub fn preview_panel(&mut self, ctx: &egui::Context) {
         if !self.prefs.play.open { return }
-        let (mut p, mut open) = (self.prefs.play.clone(), true);
+        // Saat Shift+Spasi sedang memutar, kedua pengaturan sedang bertukar tempat.
+        let other = self.play_tab != self.swapped;
+        let (mut p, mut open) = (if other { self.prefs.play_b.clone() } else { self.prefs.play.clone() }, true);
+        (p.idle, p.wave) = (self.prefs.play.idle, self.prefs.play.wave);
+        let before = serde_json::to_string(&p).ok();
         let at = self.view.area.left_top() + vec2(14., 30.);
         let res = ["Auto", "Full", "Half", "Third", "Quarter"];
         egui::Window::new("Preview").open(&mut open).resizable(false).collapsible(false).default_pos(at).show(ctx, |ui| {
@@ -259,6 +285,9 @@ impl App {
             }
             ui.add_space(4.);
             egui::Grid::new("pv").num_columns(2).spacing([12., 8.]).show(ui, |ui| {
+                ui.label("Shortcut");
+                egui::ComboBox::from_id_salt("pvk").width(170.).selected_text(if self.play_tab { "Shift+Spacebar" } else { "Spacebar" }).show_ui(ui, |ui| { ui.selectable_value(&mut self.play_tab, false, "Spacebar"); ui.selectable_value(&mut self.play_tab, true, "Shift+Spacebar"); });
+                ui.end_row();
                 ui.label("Range");
                 egui::ComboBox::from_id_salt("pvr").width(170.).selected_text(RANGES[p.range.min(3)]).truncate().show_ui(ui, |ui| for (i, n) in RANGES.iter().enumerate() { ui.selectable_value(&mut p.range, i, *n); });
                 ui.end_row();
@@ -285,8 +314,12 @@ impl App {
                 ui.label(RichText::new(format!("{n} dari {} frame siap di memori", z - a + 1)).small().color(MUTED));
             }
         });
-        p.open = open;
-        if serde_json::to_string(&p).ok() != serde_json::to_string(&self.prefs.play).ok() { self.prefs.play = p; self.prefs.save() }
+        if !open { self.prefs.play.open = false; self.prefs.save() }
+        if serde_json::to_string(&p).ok() != before {
+            (self.prefs.play.idle, self.prefs.play.wave) = (p.idle, p.wave);
+            if other { self.prefs.play_b = p } else { p.open = open; self.prefs.play = p }
+            self.prefs.save();
+        }
     }
 }
 

@@ -39,7 +39,7 @@ fn wrap(v: Vec<Layer>) -> (Project, u64) {
 }
 fn video(set: &[(&str, Value)], m: &Clip, t: f64) -> Buf {
     let mut p = Project::default();
-    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1 }), None);
+    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1, proxy: None }), None);
     let mut c = Comp::new(320, 180, 25., 8.);
     let mut l = Layer::new("L", LayerKind::Item(f), 8., S);
     l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
@@ -78,7 +78,7 @@ fn retime_invents_true_in_between_frames() {
 fn animated_speed_is_integrated() {
     let m = Clip(|t, _, _| { let v = (t / 8.) as f32; [v, v, v, 1.] });
     let mut p = Project::default();
-    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1 }), None);
+    let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1, proxy: None }), None);
     let mut c = Comp::new(320, 180, 25., 8.);
     let mut l = Layer::new("L", LayerKind::Item(f), 8., S);
     l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
@@ -184,7 +184,7 @@ fn skin_smoothing_leaves_other_colors_alone() {
     let m = Clip(|_, x, y| { let k = 1. + 0.12 * (x * 1.9).sin() * (y * 1.7).sin(); let c = if x < 160. { [0.85, 0.62, 0.5] } else { [0.3, 0.4, 0.8] }; [c[0] * k, c[1] * k, c[2] * k, 1.] });
     let mk = |on: bool| {
         let mut p = Project::default();
-        let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1 }), None);
+        let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1, proxy: None }), None);
         let mut c = Comp::new(320, 180, 25., 8.);
         let mut l = Layer::new("L", LayerKind::Item(f), 8., S);
         l.tr_mut("anchor").value = Value::V3([160., 90., 0.]);
@@ -204,7 +204,7 @@ fn twitch_can_follow_the_beat() {
     let m = Clip(pan);
     let mk = |t: f64, on: bool| {
         let mut p = Project::default();
-        let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1 }), None);
+        let f = p.add("v", ItemKind::Footage(Footage { path: "v".into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1, proxy: None }), None);
         let mut c = Comp::new(320, 180, 25., 8.);
         c.markers = vec![Marker::at(1., ""), Marker::at(3., "")];
         let mut l = Layer::new("L", LayerKind::Item(f), 8., S);
@@ -241,7 +241,7 @@ fn matte_guides_the_motion_of_front_and_back() {
     }
     let mk = |guide: bool| {
         let mut p = Project::default();
-        let mut add = |n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1 }), None);
+        let mut add = |n: &str| p.add(n, ItemKind::Footage(Footage { path: n.into(), kind: FootageKind::Video, w: 320, h: 180, fps: 25., dur: 8., has_audio: false, rate: 1., loops: 1, proxy: None }), None);
         let (v, m) = (add("v"), add("m"));
         let mut c = Comp::new(320, 180, 25., 8.);
         let lay = |i: u64| { let mut l = Layer::new("L", LayerKind::Item(i), 8., S); l.tr_mut("anchor").value = Value::V3([160., 90., 0.]); l };

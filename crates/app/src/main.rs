@@ -11,6 +11,7 @@ mod preview;
 mod panels;
 mod paint;
 mod selftest;
+mod space;
 mod state;
 mod theme;
 mod thumbs;
@@ -99,6 +100,7 @@ impl eframe::App for App {
             lib.iter().for_each(|f| self.install(f));
             self.import(files, false);
         }
+        self.adapt();
         self.shortcuts(ctx);
         self.self_test(ctx);
         if self.foot.is_none() { self.tick(ctx) }

@@ -48,6 +48,22 @@ fn ratio(s: &str) -> f64 {
     match (i.next(), i.next()) { (Some(a), Some(b)) if b > 0. => a / b, (Some(a), None) => a, _ => 0. }
 }
 
+/// Dekode video di kartu grafis bila FFmpeg dan drivernya mendukung; bila tidak, FFmpeg kembali ke prosesor.
+pub static HW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Buat proxy: MP4 H.264 setengah ukuran tanpa suara, dengan frame rate yang sama.
+pub fn make_proxy(src: &Path, out: &Path, w: u32, fps: f64, tick: &dyn Fn(f64) -> bool) -> Result<(), String> {
+    use std::io::BufRead;
+    let w = (w / 2).max(2) / 2 * 2;
+    let tmp = out.with_extension("sebagian.mp4");
+    let mut p = command("ffmpeg").args(["-y", "-v", "error", "-progress", "pipe:1", "-i"]).arg(src).args(["-an", "-vf", &format!("fps={fps:.6},scale={w}:-2"), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-g", "15", "-pix_fmt", "yuv420p"]).arg(&tmp).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| MISSING.to_string())?;
+    let mut ok = true;
+    if let Some(o) = p.stdout.take() {
+        for l in std::io::BufReader::new(o).lines().map_while(Result::ok) { if let Some(t) = l.strip_prefix("out_time_us=").and_then(|v| v.parse::<f64>().ok()) { if !tick(t / 1e6) { ok = false; let _ = p.kill(); break } } }
+    }
+    let st = p.wait().map_err(|e| e.to_string())?;
+    if !ok || !st.success() { let _ = std::fs::remove_file(&tmp); return Err(if ok { "FFmpeg gagal membuat proxy".into() } else { "Dibatalkan".into() }) }
+    std::fs::rename(&tmp, out).map_err(|e| e.to_string())
+}
 pub fn probe(p: &Path) -> Result<Footage, String> {
     // FFmpeg bawaan installer tidak menyertakan ffprobe; info dibaca dari keluaran ffmpeg.
     let Ok(o) = command("ffprobe").args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"]).arg(p).output() else {
@@ -76,10 +92,10 @@ pub fn probe(p: &Path) -> Result<Footage, String> {
             return Err("Ukuran video tidak terbaca".into());
         }
         let fps = if fps > 0. { fps.min(240.) } else { 25. };
-        return Ok(Footage { path, kind: FootageKind::Video, w, h, fps, dur: num(&v["duration"]).filter(|d| *d > 0.).unwrap_or(dur).max(1. / fps), has_audio, rate: 1., loops: 1 });
+        return Ok(Footage { path, kind: FootageKind::Video, w, h, fps, dur: num(&v["duration"]).filter(|d| *d > 0.).unwrap_or(dur).max(1. / fps), has_audio, rate: 1., loops: 1, proxy: None });
     }
     if has_audio && dur > 0. {
-        return Ok(Footage { path, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1 });
+        return Ok(Footage { path, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1, proxy: None });
     }
     Err(format!("Berkas tidak bisa dibaca: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("tidak ada stream")))
 }
@@ -106,10 +122,10 @@ fn parse_info(path: &str, s: &str) -> Result<Footage, String> {
         if (rot.abs() / 90.).round() as i64 % 2 == 1 {
             std::mem::swap(&mut w, &mut h);
         }
-        return Ok(Footage { path: path.into(), kind: FootageKind::Video, w, h, fps, dur: dur.max(1. / fps), has_audio, rate: 1., loops: 1 });
+        return Ok(Footage { path: path.into(), kind: FootageKind::Video, w, h, fps, dur: dur.max(1. / fps), has_audio, rate: 1., loops: 1, proxy: None });
     }
     if has_audio && dur > 0. {
-        return Ok(Footage { path: path.into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1 });
+        return Ok(Footage { path: path.into(), kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio, rate: 1., loops: 1, proxy: None });
     }
     Err(format!("Berkas tidak bisa dibaca: {}", s.lines().rev().find(|l| !l.trim().is_empty() && !l.contains("At least one output")).unwrap_or("tidak ada stream").trim()))
 }
@@ -151,6 +167,7 @@ impl Reader {
         self.stop();
         let mut c = command("ffmpeg");
         c.args(["-v", "error"]);
+        if HW.load(std::sync::atomic::Ordering::Relaxed) { c.args(["-hwaccel", "auto"]); }
         if i > 0 {
             // Seperempat frame lebih awal supaya pembulatan tidak melewati frame tujuan.
             c.args(["-ss", &format!("{:.6}", (i as f64 - 0.25) / self.fps)]);

@@ -34,6 +34,8 @@ pub struct View {
     pub axis: usize,
     /// Panel Layer: layer yang dibuka sendirian, dan apakah mask serta efeknya disembunyikan.
     pub layer: Option<u64>,
+    /// Fast Previews: 0 Off, 1 Adaptive Resolution, 2 Draft, 3 Wireframe.
+    pub fast: usize,
     pub wins: crate::typo::Wins,
     pub raw: bool,
     /// Region of Interest: kiri, atas, kanan, bawah dalam piksel komposisi.
@@ -52,10 +54,12 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, wins: Default::default(), raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, fast: 1, wins: Default::default(), raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
     }
 }
 impl View {
+    /// Pengguna sedang menyeret sesuatu di viewer.
+    pub fn busy(&self) -> bool { self.drag.is_some() }
     /// Skala render x1000 untuk komposisi ini.
     pub fn res_for(&self, c: &Comp) -> u32 {
         // Kartu grafis dasar menerima tekstur paling besar 8192 piksel.

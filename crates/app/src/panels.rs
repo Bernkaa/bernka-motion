@@ -714,7 +714,28 @@ impl App {
                             if let Some(f) = rfd::FileDialog::new().set_file_name(n).add_filter(j.set.format.label(), &[j.set.format.ext()]).save_file() { j.set.out = f }
                         }
                         ui.label(RichText::new(j.set.out.display().to_string()).font(mono(11.)).color(MUTED));
+                        if st == JobState::Waiting && ui.button("Add Output Module").on_hover_text("Simpan juga dalam format lain. Tiap frame tetap dirender sekali").clicked() {
+                            let mut s = j.set.clone();
+                            s.format = if s.format == Format::Gif { Format::PngSeq } else { Format::Gif };
+                            let n = s.out.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            s.out.set_file_name(format!("{n} {}.{}", j.more.len() + 2, s.format.ext()));
+                            j.more.push(s);
+                        }
                     });
+                    let mut drop = None;
+                    for (k, s) in j.more.iter_mut().enumerate() {
+                        ui.add_enabled_ui(st == JobState::Waiting, |ui| ui.horizontal(|ui| {
+                            ui.add_space(18.);
+                            let old = s.format;
+                            egui::ComboBox::from_id_salt(("fmt", i, k)).selected_text(old.label()).width(190.).show_ui(ui, |ui| for (f, n, _) in Format::ALL { ui.selectable_value(&mut s.format, *f, *n); });
+                            if s.format != old { s.out.set_extension(s.format.ext()); }
+                            if s.format.alpha() { ui.checkbox(&mut s.alpha, "Alpha"); }
+                            if ui.button("Output To...").clicked() { if let Some(f) = rfd::FileDialog::new().set_file_name(s.out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).add_filter(s.format.label(), &[s.format.ext()]).save_file() { s.out = f } }
+                            ui.label(RichText::new(s.out.display().to_string()).font(mono(11.)).color(MUTED));
+                            if ui.small_button(ic::X).clicked() { drop = Some(k) }
+                        }));
+                    }
+                    if let Some(k) = drop { j.more.remove(k); }
                     match &st {
                         JobState::Waiting => {}
                         JobState::Running => { let (a, b) = (j.prog.done.load(Relaxed), j.prog.total.load(Relaxed).max(1)); ui.add(egui::ProgressBar::new(a as f32 / b as f32).fill(EMBER).text(format!("{a} / {b}"))); ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }

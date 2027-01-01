@@ -59,20 +59,20 @@ pub fn probe(path: &Path) -> Result<Footage, String> {
     }
     if IMAGE_EXT.contains(&e.as_str()) {
         let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.into_dimensions().map_err(|e| format!("Gambar tidak bisa dibaca: {e}"))?;
-        return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 });
+        return Ok(Footage { path: ps, kind: FootageKind::Image, w, h, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None });
     }
     if is_model(path) {
         let z = model(path)?.size();
-        return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 });
+        return Ok(Footage { path: ps, kind: FootageKind::Model, w: z[0].round().max(1.) as u32, h: z[1].round().max(1.) as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None });
     }
     if e == "psd" || e == "psb" {
         let p = psd::read(path)?;
-        return Ok(Footage { path: ps, kind: FootageKind::Psd { layer: None }, w: p.w as u32, h: p.h as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 });
+        return Ok(Footage { path: ps, kind: FootageKind::Psd { layer: None }, w: p.w as u32, h: p.h as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None });
     }
     if e == "wav" {
         if let Ok(r) = hound::WavReader::open(path) {
             let dur = r.duration() as f64 / r.spec().sample_rate as f64;
-            return Ok(Footage { path: ps, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio: true, rate: 1., loops: 1 });
+            return Ok(Footage { path: ps, kind: FootageKind::Audio, w: 0, h: 0, fps: 0., dur, has_audio: true, rate: 1., loops: 1, proxy: None });
         }
     }
     if VIDEO_EXT.contains(&e.as_str()) || AUDIO_EXT.contains(&e.as_str()) {
@@ -147,17 +147,22 @@ pub struct MediaStore {
     psd: Mutex<Option<(String, Arc<psd::Psd>)>>,
     /// Kesalahan pertama per berkas, untuk ditampilkan di GUI.
     pub errors: Mutex<HashMap<String, String>>,
+    proxies: Mutex<HashMap<String, Option<(u32, u32)>>>,
     /// Kanal tambahan beberapa OpenEXR terakhir.
     aux: Mutex<Vec<(String, Option<Arc<bm_render::Aux>>)>>,
     pub limit: usize,
 }
 impl Default for MediaStore {
     fn default() -> Self {
-        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), models: Mutex::default(), errors: Mutex::default(), aux: Mutex::default(), limit: 640 << 20 }
+        MediaStore { cache: Mutex::default(), audio: Mutex::default(), readers: Mutex::default(), psd: Mutex::default(), models: Mutex::default(), errors: Mutex::default(), aux: Mutex::default(), proxies: Mutex::default(), limit: 640 << 20 }
     }
 }
 impl MediaStore {
+    fn proxy_size(&self, p: &str) -> Option<(u32, u32)> {
+        *self.proxies.lock().unwrap().entry(p.into()).or_insert_with(|| ffmpeg::probe(Path::new(p)).ok().filter(|f| f.w > 0).map(|f| (f.w, f.h)))
+    }
     pub fn clear(&self) {
+        self.proxies.lock().unwrap().clear();
         *self.cache.lock().unwrap() = Cache::default();
         self.audio.lock().unwrap().clear();
         self.readers.lock().unwrap().clear();
@@ -249,6 +254,15 @@ impl Media for MediaStore {
         self.frame_small(f, t, 1.)
     }
     fn frame_small(&self, f: &Footage, t: f64, s: f32) -> Option<Arc<Buf>> {
+        if let Some((p, true)) = &f.proxy {
+            // Proxy berisi klip yang sama dalam ukuran kecil; bila hilang, kembali ke aslinya.
+            if !self.errors.lock().unwrap().contains_key(p) {
+                if let Some((w, h)) = self.proxy_size(p) {
+                    let q = Footage { path: p.clone(), kind: FootageKind::Video, w, h, proxy: None, ..f.clone() };
+                    if let Some(b) = self.frame_small(&q, t, 1.) { let mut b = (*b).clone(); b.scale = w as f32 / f.w as f32; return Some(Arc::new(b)) }
+                }
+            }
+        }
         // Hanya video yang dibaca lebih kecil; gambar diam cukup dibuka sekali.
         let s = if f.kind != FootageKind::Video || s > 0.5 { 1. } else if s > 0.25 { 0.5 } else { 0.25 };
         let all = (f.dur * f.fps).round().max(1.) as i64;

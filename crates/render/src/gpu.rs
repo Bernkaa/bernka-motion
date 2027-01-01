@@ -555,6 +555,8 @@ impl<'r> Renderer<'r> {
         Some((b.w, b.h, v))
     }
     fn gcomp(&self, g: &'r Gpu, c: &Comp, t: f64, s: f32, depth: u32) -> Option<GImg> {
+        // Pilihan ini hanya dikenal jalur CPU.
+        if c.layers.iter().any(|l| l.quality != 0 || l.bicubic || l.keep) { return None }
         let (w, h) = Self::comp_size(c, s);
         if !g.fits(w, h) || g.dead.load(Relaxed) {
             return None;

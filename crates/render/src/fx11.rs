@@ -1264,6 +1264,25 @@ pub fn grain_of(b: &Buf) -> [f32; 3] {
     let q = v[v.len() / 4];
     [q[0], q[1], q[2]]
 }
+/// Bentuk tertutup dari sebuah kanal (0 Alpha, 1 Luminance, 2..4 RGB), terbesar lebih dulu, dalam koordinat layer.
+pub fn trace(b: &Buf, channel: usize, th: f32, invert: bool, blur: f32, tol: f64, area: f64) -> Vec<BPath> {
+    let mut g = b.clone();
+    g.map(|_, _, q| { let u = unmul(q); let v = match channel { 0 => q[3], 1 => luma(u) * q[3], n => u[(n - 2).min(2)] * q[3] }; [if invert { 1. - v } else { v }, 0., 0., 0.] });
+    let g = if blur > 0.05 { gauss(&g, blur * b.scale, blur * b.scale, true) } else { g };
+    let s = b.scale as f64;
+    let mut v: Vec<(f64, BPath)> = contours(&g, th).into_iter().filter(|c| c.1).filter_map(|(p, _)| {
+        let q: Vec<[f64; 2]> = p.iter().map(|q| [(q[0] as f64 + b.ox as f64) / s, (q[1] as f64 + b.oy as f64) / s]).collect();
+        let a = q.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>().abs() / 2.;
+        if a < area { return None }
+        let mut o = bm_core::assist::trace(&q, tol.max(0.05));
+        // Titik pertama dan terakhir sama pada bentuk tertutup.
+        if o.pts.len() > 3 { o.pts.pop(); }
+        o.closed = true;
+        (o.pts.len() > 2).then_some((a, o))
+    }).collect();
+    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    v.into_iter().map(|x| x.1).collect()
+}
 /// Garis tinggi `th` pada kanal merah: (titik, tertutup).
 fn contours(g: &Buf, th: f32) -> Vec<(Vec<[f32; 2]>, bool)> {
     let (w, h) = (g.w as i32, g.h as i32);

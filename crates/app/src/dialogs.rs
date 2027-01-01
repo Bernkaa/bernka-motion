@@ -229,6 +229,9 @@ impl App {
                             ui.checkbox(&mut p.opengl, "Use OpenGL").on_hover_text("Nyalakan hanya bila tampilan rusak atau berkedip. Berlaku setelah aplikasi dibuka ulang.");
                             ui.end_row();
                         }
+                        ui.label("Video Decoding");
+                        ui.checkbox(&mut p.hw, "Hardware Accelerated Decoding").on_hover_text("Video dibuka oleh kartu grafis. Coba nyalakan untuk video 4K; matikan bila gambarnya rusak atau justru lebih lambat.");
+                        ui.end_row();
                         ui.label("FFmpeg Folder");
                         ui.horizontal(|ui| {
                             ui.label(p.ffmpeg.as_ref().map_or("Default".into(), |d| d.display().to_string()));
@@ -245,6 +248,7 @@ impl App {
                 if clear { self.engine.clear(); self.stale() }
                 if serde_json::to_string(&p).ok() != serde_json::to_string(&self.prefs).ok() {
                     if p.disk_gb != self.prefs.disk_gb { self.engine.disk.set_limit((p.disk_gb as u64) << 30) }
+                    if p.hw != self.prefs.hw { bm_media::ffmpeg::HW.store(p.hw, std::sync::atomic::Ordering::Relaxed); self.engine.media.clear() }
                     if p.gpu != self.prefs.gpu { bm_render::gpu::set_enabled(p.gpu); self.engine.clear(); self.stale() }
                     self.engine.limit.store(p.cache_mb << 20, std::sync::atomic::Ordering::Relaxed);
                     bm_media::ffmpeg::set_dir(p.ffmpeg.clone());
@@ -486,13 +490,7 @@ impl App {
                 if r == 2 { bm_media::backup::retire(&backup_dir(), f) }
                 keep = r == 0;
             }
-            Dialog::Keys => keep &= window(ctx, "Keyboard Shortcuts", 520., |ui| {
-                egui::ScrollArea::vertical().max_height(480.).show(ui, |ui| for m in cmds::MENUS.iter().filter(|m| **m != "Effect").chain(&["Tools"]) {
-                    ui.add_space(6.);
-                    ui.label(RichText::new(*m).strong());
-                    egui::Grid::new(*m).num_columns(2).min_col_width(230.).show(ui, |ui| for c in cmds::ALL.iter().filter(|c| c.1.split('>').next() == Some(*m) && c.3.is_some()) { ui.label(c.2); ui.label(RichText::new(cmds::shortcut(c.0, ctx)).font(mono(12.)).color(MUTED)); ui.end_row(); });
-                });
-            }),
+            Dialog::Keys(e) => { let rec = e.rec.is_some(); let open = window(ctx, "Keyboard Shortcuts", 520., |ui| self.keys_dialog(ui, e)); keep &= open || rec }
             Dialog::About => keep &= window(ctx, "About Bernka Motion", 360., |ui| {
                 ui.heading("Bernka Motion");
                 ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));

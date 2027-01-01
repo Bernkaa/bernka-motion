@@ -590,7 +590,7 @@ pub fn import(path: &Path) -> R<Scene> {
     let p = read(path)?;
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("PSD").to_string();
     let ps = path.to_string_lossy().to_string();
-    let foot = |layer: Option<u32>, w: usize, h: usize| ItemKind::Footage(Footage { path: ps.clone(), kind: FootageKind::Psd { layer }, w: w as u32, h: h as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1 });
+    let foot = |layer: Option<u32>, w: usize, h: usize| ItemKind::Footage(Footage { path: ps.clone(), kind: FootageKind::Psd { layer }, w: w as u32, h: h as u32, fps: 0., dur: 0., has_audio: false, rate: 1., loops: 1, proxy: None });
     let size = [p.w as f64, p.h as f64];
     let new = || Comp::new(p.w as u32, p.h as u32, 30., 10.);
     let folder = next_id();

@@ -71,10 +71,17 @@ pub struct Prefs {
     pub stars: Vec<String>,
     /// Paket plugin bawaan yang disembunyikan dari menu.
     pub off_packs: Vec<String>,
+    /// Pengaturan pratinjau kedua, dipakai Shift+Spasi.
+    pub play_b: crate::preview::PlaySet,
+    pub spaces: Vec<crate::space::Space>,
+    pub space: String,
+    pub keys: crate::space::Saved,
+    /// Dekode video di kartu grafis.
+    pub hw: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![] }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false }
     }
 }
 pub fn config_dir() -> PathBuf {
@@ -111,6 +118,8 @@ pub struct Job {
     pub comp: u64,
     pub name: String,
     pub set: export::Settings,
+    /// Output Module tambahan; framenya dirender sekali untuk semuanya.
+    pub more: Vec<export::Settings>,
     pub work: bool,
     pub state: Arc<Mutex<JobState>>,
     pub prog: Arc<export::Progress>,
@@ -144,7 +153,7 @@ pub enum Dialog {
     Unsaved(After),
     Recover(PathBuf),
     About,
-    Keys,
+    Keys(crate::space::KeyEdit),
     Caption { cues: Vec<bm_core::caption::Cue>, opt: bm_core::caption::Options },
     Reformat { pick: [bool; 4] },
     BeatCut { every: usize },
@@ -271,6 +280,11 @@ pub struct App {
     pub fxui: crate::vfx::FxUi,
     pub paint: crate::paint::PaintUi,
     pub seen: crate::views::SeenCache,
+    pub adapted: bool,
+    /// Sedang memutar dengan pengaturan kedua.
+    pub swapped: bool,
+    /// Panel Preview memperlihatkan pengaturan kedua.
+    pub play_tab: bool,
     /// Tombol pengubah pada frame ini, untuk alat di viewer.
     pub alt: bool,
     pub ctrl: bool,
@@ -285,13 +299,15 @@ impl App {
         cc.egui_ctx.set_zoom_factor(prefs.zoom.clamp(0.6, 2.));
         bm_media::ffmpeg::set_dir(prefs.ffmpeg.clone());
         bm_render::gpu::set_enabled(prefs.gpu);
+        bm_media::ffmpeg::HW.store(prefs.hw, std::sync::atomic::Ordering::Relaxed);
+        crate::space::load_keys(&prefs.keys);
         let (tx, rx) = mpsc::channel();
         let proj = Arc::new(Project::default());
         let mut a = App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, look: 1, looks: Default::default(), look_last: 1, span: (0., 0.), play_from: 0., warm: false, only_audio: false, scrub: None, last_touch: 0., waves: Default::default(), snaps: Default::default(), full: false, paste_how: 0, shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, text_sel: None, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
+            last_autosave: 0., focus_text: false, text_sel: None, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), adapted: false, swapped: false, play_tab: false, alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         a.load_mine();
         a.find_plugins();
@@ -407,6 +423,7 @@ impl App {
         });
     }
     pub fn set_prop(&mut self, layer: u64, prop: u64, v: Value) {
+        if self.sel.len() > 1 && self.sel.contains(&layer) { return self.set_many(layer, prop, v) }
         self.edit_prop("Change Value", true, layer, prop, |p, t| p.set(t, v));
     }
     pub fn set_time(&mut self, t: f64) {
@@ -455,7 +472,7 @@ impl App {
         let mut f = c.frame_of(self.time);
         let k = self.prefs.play.skip as i64 + 1;
         if self.playing && k > 1 { let a = c.frame_of(self.span.0 + 0.5 / c.fps); f -= (f - a).rem_euclid(k) }
-        Some(FrameKey { rev: self.vlook(), comp: self.comp?, frame: f, res: self.view.res_for(c) })
+        Some(FrameKey { rev: self.vlook(), comp: self.comp?, frame: f, res: { let r = self.view.res_for(c); if self.adapted || self.view.fast == 2 { (r / 2).max(250).min(r) } else { r } } })
     }
     /// Sisipkan layer baru di atas pilihan sekarang lalu pilih.
     pub fn add_layer(&mut self, mut l: Layer) -> Option<u64> {
@@ -871,7 +888,7 @@ impl App {
             let p = batch::apply(&self.proj, &table.head, r, &find).map_err(|e| format!("Baris {}: {e}", i + 2))?;
             let n = batch::output_name(table, i, name);
             let set = export::Settings { format, out: dir.join("hasil").join(format!("{n}.{}", format.ext())), scale: 1., quality: 18, range: work, alpha: false, audio: true };
-            v.push(Job { proj: Some(Arc::new(p)), comp: cid, name: n, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
+            v.push(Job { proj: Some(Arc::new(p)), comp: cid, name: n, set, more: vec![], work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
         }
         let n = v.len();
         self.jobs.extend(v);
@@ -887,7 +904,7 @@ impl App {
         let dir = self.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())).or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)).unwrap_or_default();
         let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
         let set = export::Settings { format, out: dir.join(format!("{safe}.{}", format.ext())), scale: 1., quality: 18, range: c.work, alpha: false, audio: true };
-        self.jobs.push(Job { proj: None, comp: id, name, set, work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
+        self.jobs.push(Job { proj: None, comp: id, name, set, more: vec![], work: true, state: Arc::new(Mutex::new(JobState::Waiting)), prog: Arc::default() });
         self.show_queue = true;
         if let Some(n) = self.unfinished(id) { self.err(format!("Roto Brush di layer \"{n}\" belum di-Propagate ke seluruh klip. Frame sisanya akan memakai seleksi terdekat.")) }
     }
@@ -898,13 +915,10 @@ impl App {
         self.playing = false;
         let proj = self.proj.clone();
         let list: Vec<_> = self.jobs.iter().filter(|j| *j.state.lock().unwrap() == JobState::Waiting).map(|j| {
-            let mut s = j.set.clone();
+            let mut s: Vec<export::Settings> = std::iter::once(&j.set).chain(&j.more).cloned().collect();
             let proj = j.proj.clone().unwrap_or(proj.clone());
-            if !j.work {
-                s.range = (0., proj.comp(j.comp).map_or(0., |c| c.dur));
-            } else if let Some(c) = proj.comp(j.comp) {
-                s.range = c.work;
-            }
+            let range = proj.comp(j.comp).map_or((0., 0.), |c| if j.work { c.work } else { (0., c.dur) });
+            s.iter_mut().for_each(|s| s.range = range);
             (j.comp, s, j.state.clone(), j.prog.clone(), proj)
         }).collect();
         if let Some(f) = list.first() {
@@ -916,7 +930,7 @@ impl App {
                 *st.lock().unwrap() = JobState::Running;
                 let t = std::time::Instant::now();
                 let m = bm_media::MediaStore::default();
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| export::render(&proj, &m, id, &s, &pr)));
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| export::render_all(&proj, &m, id, &s, &pr)));
                 *st.lock().unwrap() = match r {
                     Ok(Ok(())) => JobState::Done(t.elapsed().as_secs_f32()),
                     Ok(Err(e)) => JobState::Failed(e),
