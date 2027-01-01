@@ -81,6 +81,7 @@ cmds! {
     Prefs, "Edit", "Preferences...", k(C, Key::Comma);
     NewComp, "Composition", "New Composition...", k(C, Key::N);
     CompSettings, "Composition", "Composition Settings...", k(C, Key::K);
+    CropRoi, "Composition", "Crop Comp to Region of Interest", None;
     TrimComp, "Composition", "Trim Comp to Work Area", k(CS, Key::X);
     WinPreview, "Composition>Preview", "Preview Settings...", k(C, Key::Num3);
     Play, "Composition>Preview", "Play/Stop", k(N, Key::Space);
@@ -228,6 +229,10 @@ cmds! {
     ShowRR, "Animation>Reveal Property", "Time Remap (RR)", None;
     ShowAA, "Animation>Reveal Property", "Material Options (AA)", None;
     ShowSS, "Animation>Reveal Property", "Selected Properties (SS)", None;
+    Sketch, "Animation>Keyframe Assistant", "Motion Sketch...", None;
+    Smooth, "Animation>Keyframe Assistant", "Smoother...", None;
+    Wiggle, "Animation>Keyframe Assistant", "Wiggler...", None;
+    MaskTween, "Animation>Keyframe Assistant", "Mask Interpolation...", None;
     TrackCamera, "Animation", "Track Camera...", k(CA, Key::M);
     TrackPlane, "Animation", "Track Mask (Planar)...", k(CA, Key::P);
     TrackMotion, "Animation", "Track Motion", None;
@@ -246,6 +251,7 @@ cmds! {
     ChG, "View>Show Channel", "Green", k(A, Key::Num2);
     ChB, "View>Show Channel", "Blue", k(A, Key::Num3);
     ChA, "View>Show Channel", "Alpha", k(A, Key::Num4);
+    Roi, "View", "Region of Interest", None;
     VRulers, "View", "Show Rulers", k(C, Key::R);
     VGuides, "View", "Show Guides", k(C, Key::Semicolon);
     VSnapGuides, "View", "Snap to Guides", k(CS, Key::Semicolon);
@@ -312,6 +318,7 @@ cmds! {
     ToolPen, "Tools", "Pen Tool", k(N, Key::G);
     ToolText, "Tools", "Horizontal Type Tool", k(C, Key::T);
     ToolRoto, "Tools", "Roto Brush Tool", k(A, Key::W);
+    ToolPaint, "Tools", "Brush, Clone Stamp, Eraser Tools", k(C, Key::B);
     ToolPuppet, "Tools", "Puppet Position Pin Tool", k(C, Key::P);
     ToolPoints, "Tools", "3D Camera Tracker Points", None;
     ToolOrbit, "Tools", "Orbit Around Scene Tool", k(N, Key::C);
@@ -328,7 +335,7 @@ pub const ALIAS: &[(Cmd, Sc)] = &[
     (Cmd::Queue, Sc::new(CS, Key::Slash)), (Cmd::Prefs, Sc::new(CA, Key::Semicolon)), (Cmd::KeyPos, Sc::new(AS, Key::P)), (Cmd::KeyScale, Sc::new(AS, Key::S)), (Cmd::KeyRot, Sc::new(AS, Key::R)), (Cmd::KeyOpacity, Sc::new(AS, Key::T)),
     (Cmd::WinFx, Sc::new(CS, Key::T)), (Cmd::WinProject, Sc::new(C, Key::Num0)), (Cmd::WinQueue, Sc::new(CA, Key::Num0)), (Cmd::Play, Sc::new(S, Key::Space)),
 ];
-const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::TrimComp, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
+const SEP: &[Cmd] = &[Cmd::Open, Cmd::CloseProj, Cmd::Import, Cmd::FromSel, Cmd::Collect, Cmd::ColorSet, Cmd::Quit, Cmd::Cut, Cmd::Duplicate, Cmd::Lift, Cmd::SelectAll, Cmd::LabelGroup, Cmd::Palette, Cmd::Flow, Cmd::LayerSet, Cmd::ResetTr, Cmd::NextBlend, Cmd::ShowSource, Cmd::KeyInterp, Cmd::TextClear, Cmd::Hold, Cmd::VRulers, Cmd::VGrid, Cmd::VSafe, Cmd::ResFull, Cmd::WinInfo, Cmd::WinReset, Cmd::CropRoi, Cmd::Queue, Cmd::Formats, Cmd::CenterAnchor, Cmd::FitComp, Cmd::Stretch, Cmd::TrimIn, Cmd::Toggle3d, Cmd::Precompose, Cmd::KeyPos, Cmd::AudioKeys, Cmd::KeysLeft, Cmd::Beats, Cmd::ShowU, Cmd::TrackCamera, Cmd::Graph, Cmd::Play, Cmd::PrevFrame, Cmd::PrevKey, Cmd::WinTime];
 
 pub fn shortcut(c: Cmd, ctx: &egui::Context) -> String {
     ALL.iter().find(|x| x.0 == c).and_then(|x| x.3).map(|s| {
@@ -447,7 +454,7 @@ impl App {
             return;
         }
         self.marker_keys(ctx);
-        if ctx.input(|i| i.key_pressed(Key::Escape)) { if self.full { self.full = false } else { self.stop() } }
+        if ctx.input(|i| i.key_pressed(Key::Escape)) { if self.paint.sketch.take().is_some() { self.say("Motion Sketch dibatalkan") } else if self.full { self.full = false } else { self.stop() } }
         if ctx.input(|i| i.key_pressed(Key::Backspace)) {
             self.run(Cmd::Delete, ctx);
         }
@@ -806,6 +813,7 @@ impl App {
             RotoSpread => self.roto_spread(),
             Subject => self.roto_subject(),
             ToolRoto => self.start_roto(),
+            ToolPaint => self.next_paint(),
             ToolPuppet => self.start_puppet(),
             ToolPoints => { self.fxui.pts.clear(); self.set_tool(Tool::Points) }
             KeyPos | KeyScale | KeyRot | KeyOpacity => {

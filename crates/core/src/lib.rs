@@ -1,5 +1,6 @@
 //! Inti Bernka Motion: model proyek, properti beranimasi, ekspresi, dan operasi edit.
 //! Crate ini tidak menyentuh GUI, piksel, maupun codec sehingga bisa diuji sendiri.
+pub mod assist;
 pub mod anim;
 pub mod batch;
 pub mod caption;

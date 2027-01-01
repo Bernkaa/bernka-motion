@@ -9,6 +9,8 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke,
 pub enum GDrag {
     Key { i: usize, comp: usize, orig: Prop },
     Handle { i: usize, out: bool },
+    /// Kecepatan di keyframe: geser naik turun, atau gagangnya untuk pengaruh. `both` = masuk dan keluar bersama.
+    Speed { i: usize, out: bool, arm: bool, both: bool, k: f64, sp: f64, x: [f64; 2] },
 }
 const COLS: [Color32; 4] = [Color32::from_rgb(0xf0, 0x7a, 0x6a), Color32::from_rgb(0x6f, 0xcf, 0x8f), Color32::from_rgb(0x7a, 0xa6, 0xf0), MUTED];
 
@@ -50,7 +52,7 @@ impl App {
         let mut g = (lo / step).ceil() * step;
         while g < hi {
             pt.hline(r.x_range(), y_of(g), Stroke::new(1f32, LINE.gamma_multiply(0.7)));
-            pt.text(pos2(r.left() + 4., y_of(g) - 6.), Align2::LEFT_CENTER, format!("{}", (g * 1000.).round() / 1000.), mono(10.), MUTED);
+            pt.text(pos2(r.left() + 4., y_of(g) - 6.), Align2::LEFT_CENTER, format!("{}", (g * 1000.).round() / 1000. + 0.), mono(10.), MUTED);
             g += step;
         }
         for k in 0..nc {
@@ -63,10 +65,34 @@ impl App {
                 pt.add(egui::Shape::line(line(&raw), Stroke::new(1.8f32, col)));
             }
         }
-        if speed { return }
         // Keyframe dan gagang.
         let mut hit: Vec<(Pos2, GDrag)> = vec![];
-        for (i, k) in q.keys.iter().enumerate() {
+        if speed {
+            for (i, k) in q.keys.iter().enumerate() {
+                let x = x_of(l.to_comp(k.t));
+                let sel = self.keys.iter().any(|s| s.prop == q.uid && s.t == us(k.t));
+                let side = |out: bool| speed_side(q, i, out);
+                let (a, b) = (side(false), side(true));
+                // Kecepatan yang terlihat bisa berbeda dari gagangnya pada lintasan melengkung.
+                let (va, vb) = (a.map(|s| (s.0, seen(q, k.t - 2e-4, s.0))), b.map(|s| (s.0, seen(q, k.t + 2e-4, s.0))));
+                let both = matches!((va, vb), (Some(a), Some(b)) if (a.1 - b.1).abs() < (hi - lo) * 0.01);
+                let inf = [a.map_or(1. / 6., |s| s.1), b.map_or(1. / 6., |s| s.1)];
+                for out in [false, true] {
+                    let Some((s, v)) = (if out { vb } else { va }) else { continue };
+                    let o = pos2(x, y_of(v));
+                    let g = |arm| GDrag::Speed { i, out, arm, both, k: if s > 1e-6 { v / s } else { 1. }, sp: s, x: inf };
+                    if sel {
+                        let dt = if out { q.keys[i + 1].t - k.t } else { q.keys[i - 1].t - k.t };
+                        let e = pos2(x_of(l.to_comp(k.t + dt * inf[out as usize])), o.y);
+                        pt.line_segment([o, e], Stroke::new(1f32, EMBER));
+                        pt.circle_filled(e, 4., EMBER);
+                        hit.push((e, g(true)));
+                    }
+                    pt.rect(Rect::from_center_size(o, vec2(8., 8.)), 1., if sel { EMBER } else { BG }, Stroke::new(1.5f32, MINT));
+                    hit.push((o, g(false)));
+                }
+            }
+        } else { for (i, k) in q.keys.iter().enumerate() {
             let vs = k.v.comps();
             let x = x_of(l.to_comp(k.t));
             let sel = self.keys.iter().any(|s| s.prop == q.uid && s.t == us(k.t));
@@ -86,18 +112,18 @@ impl App {
                 pt.rect(Rect::from_center_size(o, vec2(8., 8.)), 1., if sel { EMBER } else { BG }, Stroke::new(1.5f32, if nc == 1 { MINT } else { COLS[ci] }));
                 hit.push((o, GDrag::Key { i, comp: ci, orig: q.clone() }));
             }
-        }
+        } }
         let press = ui.input(|i| i.pointer.press_origin());
         let near = |m: Pos2| hit.iter().filter(|h| h.0.distance(m) < 10.).min_by(|a, b| a.0.distance(m).total_cmp(&b.0.distance(m))).map(|h| h.1.clone());
         let pick = |s: &mut App, i: usize, add: bool| { if !add { s.keys.clear() } s.keys.push(KeySel { layer: l.id, prop: q.uid, t: us(q.keys[i].t) }) };
         let shift = ui.input(|i| i.modifiers.shift);
         if bg.clicked() {
-            match bg.interact_pointer_pos().and_then(near) { Some(GDrag::Key { i, .. }) => pick(self, i, shift), None => self.keys.clear(), _ => {} }
+            match bg.interact_pointer_pos().and_then(near) { Some(GDrag::Key { i, .. } | GDrag::Speed { i, .. }) => pick(self, i, shift), None => self.keys.clear(), _ => {} }
         }
         bg.context_menu(|ui| self.key_menu(ui));
         if bg.drag_started() {
             self.tl.gdrag = press.and_then(near);
-            if let Some(GDrag::Key { i, .. }) = &self.tl.gdrag { pick(self, *i, false) }
+            if let Some(GDrag::Key { i, .. } | GDrag::Speed { i, .. }) = &self.tl.gdrag { pick(self, *i, false) }
         }
         if let (true, Some(d), Some(m)) = (bg.dragged(), self.tl.gdrag.clone(), bg.interact_pointer_pos()) {
             match d {
@@ -115,6 +141,18 @@ impl App {
                     self.edit_prop("Edit Value Graph", true, l.id, q.uid, |p, _| if let Some(k) = p.keys.get_mut(i) { k.t = nt; k.v = nv });
                     self.keys = vec![KeySel { layer: l.id, prop: q.uid, t: us(nt) }];
                 }
+                GDrag::Speed { i, out, arm, both, k, sp, x } => {
+                    let t = q.keys[i].t;
+                    let mut inf = x;
+                    if arm {
+                        let n = if out { q.keys[i + 1].t } else { q.keys[i - 1].t };
+                        inf[out as usize] = ((l.local(t_of(m.x)) - t) / (n - t)).clamp(0.01, 1.);
+                    }
+                    // Shift pada gagang menahan kecepatannya.
+                    let v = if arm && shift { sp } else { (v_of(m.y).max(0.) / k.max(1e-3) * 100.).round() / 100. };
+                    let join = both && !ui.input(|i| i.modifiers.alt);
+                    self.edit_prop("Edit Speed Graph", true, l.id, q.uid, |p, _| for o in [false, true] { if o == out || join { set_speed(p, i, o, v, inf[o as usize]) } });
+                }
                 GDrag::Handle { i, out } => {
                     let k = &q.keys[i];
                     let (a, b) = if out { (k, &q.keys[i + 1]) } else { (&q.keys[i - 1], k) };
@@ -129,5 +167,37 @@ impl App {
             }
         }
         if bg.drag_stopped() { self.tl.gdrag = None }
+    }
+}
+/// (kecepatan per detik tanpa tanda, pengaruh 0..1) di sisi masuk atau keluar keyframe `i`.
+fn speed_side(p: &Prop, i: usize, out: bool) -> Option<(f64, f64)> {
+    let a = if out { i } else { i.checked_sub(1)? };
+    let (x, y) = (p.keys.get(a)?, p.keys.get(a + 1)?);
+    let s = crate::menus::step(x, y).abs();
+    let h = if out { x.hout } else { y.hin };
+    Some(match x.interp { Interp::Hold => return None, Interp::Linear => (s, 1. / 6.), Interp::Bezier => ((s * h.y / h.x.max(1e-4)).abs(), h.x) })
+}
+fn seen(p: &Prop, t: f64, or: f64) -> f64 {
+    let h = 1e-4;
+    let v = p.at(t + h).dist(&p.at(t - h)) / (2. * h);
+    if v.is_finite() && v > 1e-6 { v } else { or }
+}
+fn set_speed(p: &mut Prop, i: usize, out: bool, v: f64, x: f64) {
+    let Some(a) = (if out { Some(i) } else { i.checked_sub(1) }).filter(|a| a + 1 < p.keys.len()) else { return };
+    let s = crate::menus::step(&p.keys[a], &p.keys[a + 1]);
+    crate::menus::velocity_side(p, a, out, v * if s < 0. { -1. } else { 1. }, x * 100.);
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn kecepatan_yang_ditarik_terbaca_kembali() {
+        let mut p = Prop::new(1, "x", Value::Num(0.));
+        for (t, v) in [(0., 0.), (1., 100.), (2., 0.)] { p.set_key(t, Value::Num(v)); }
+        set_speed(&mut p, 1, true, 250., 0.4);
+        set_speed(&mut p, 1, false, 50., 0.3);
+        assert!((speed_side(&p, 1, true).unwrap().0 - 250.).abs() < 1e-6 && (speed_side(&p, 1, false).unwrap().0 - 50.).abs() < 1e-6);
+        assert!((seen(&p, 1.0003, 0.) - 250.).abs() < 5. && (seen(&p, 0.9997, 0.) - 50.).abs() < 5.);
+        assert!((p.at(1.).num() - 100.).abs() < 1e-9);
     }
 }

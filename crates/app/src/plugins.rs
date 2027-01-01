@@ -423,7 +423,7 @@ impl App {
                         if let Some(t) = self.pm.draft.show.get_mut(&q.uid) { ui.add(egui::TextEdit::singleline(t).id(egui::Id::new(("pmc", q.uid))).desired_width(200.).char_limit(40).hint_text(def)); }
                     });
                 }
-                Node::Group(x) if g.kind == "fx.stack" || x.kind.starts_with("flare.") || x.kind.starts_with("part.") => { egui::CollapsingHeader::new(&x.name).id_salt(x.uid).show(ui, |ui| self.pick_controls(ui, x)); }
+                Node::Group(x) if g.kind == "fx.stack" || x.kind.starts_with("flare.") || x.kind.starts_with("paint.") || x.kind.starts_with("part.") => { egui::CollapsingHeader::new(&x.name).id_salt(x.uid).show(ui, |ui| self.pick_controls(ui, x)); }
                 _ => {}
             }
         }

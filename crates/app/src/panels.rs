@@ -24,18 +24,21 @@ impl App {
                 (Tool::Star, ic::STAR, "Star Tool", None),
                 (Tool::Pen, ic::PEN_NIB, "Pen Tool", Some(Cmd::ToolPen)),
                 (Tool::Text, ic::TEXT_T, "Horizontal Type Tool", Some(Cmd::ToolText)),
+                (Tool::Brush, ic::PAINT_BRUSH_BROAD, "Brush Tool", Some(Cmd::ToolPaint)),
+                (Tool::Clone, ic::STAMP, "Clone Stamp Tool", Some(Cmd::ToolPaint)),
+                (Tool::Eraser, ic::ERASER, "Eraser Tool", Some(Cmd::ToolPaint)),
                 (Tool::Roto, ic::PAINT_BRUSH, "Roto Brush Tool", Some(Cmd::ToolRoto)),
                 (Tool::Puppet, ic::PUSH_PIN, "Puppet Position Pin Tool", Some(Cmd::ToolPuppet)),
                 (Tool::Orbit, ic::CUBE_FOCUS, "Orbit Around Scene Tool", Some(Cmd::ToolOrbit)),
                 (Tool::PanCam, ic::ARROWS_OUT_CARDINAL, "Pan Under Cursor Tool", None),
                 (Tool::Dolly, ic::ARROWS_IN_LINE_VERTICAL, "Dolly to Camera POI Tool", None),
             ] {
-                if matches!(t, Tool::Rect | Tool::Roto | Tool::Orbit) {
+                if matches!(t, Tool::Rect | Tool::Brush | Tool::Roto | Tool::Orbit) {
                     ui.add_space(8.);
                 }
                 let k = c.map(|c| crate::cmds::shortcut(c, ui.ctx())).filter(|s| !s.is_empty()).map_or(n.to_string(), |s| format!("{n} ({s})"));
                 if icon_button(ui, i, self.tool == t, &k).clicked() {
-                    match t { Tool::Roto => self.start_roto(), Tool::Puppet => self.start_puppet(), t => self.set_tool(t) }
+                    match t { Tool::Brush | Tool::Clone | Tool::Eraser => self.start_paint(t), Tool::Roto => self.start_roto(), Tool::Puppet => self.start_puppet(), t => self.set_tool(t) }
                 }
             }
             ui.add_space(20.);
@@ -235,7 +238,7 @@ impl App {
         self.prop_list(ui, p, c, l, g);
         if g.kind == "opt.mask" && g.prop("mask").is_some_and(|m| m.value.num() > l.masks().count() as f64) { ui.label(RichText::new("Mask itu belum ada di layer ini. Gambar mask dulu dengan Pen atau Rectangle Tool.").small().color(ROSE)); }
         ui.add_space(4.);
-        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("part.") || x.kind.starts_with("opt.")) {
+        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("paint.") || x.kind.starts_with("part.") || x.kind.starts_with("opt.")) {
             ui.horizontal(|ui| { ui.add_space(12.); ui.vertical(|ui| self.group_box(ui, p, c, l, x)) });
         }
     }

@@ -78,7 +78,7 @@ impl App {
         l.effects().find(|g| g.kind == kind && Some(g.uid) == self.group).or_else(|| l.effects().find(|g| g.kind == kind && g.groups().any(|p| Some(p.uid) == self.group))).or_else(|| l.effects().find(|g| g.kind == kind))
     }
     /// Pasang efek bila belum ada; kembalikan uid-nya.
-    fn ensure_fx(&mut self, lid: u64, kind: &str) -> Option<u64> {
+    pub fn ensure_fx(&mut self, lid: u64, kind: &str) -> Option<u64> {
         if let Some(g) = self.layer(lid).and_then(|l| self.fx_on(l, kind)) { return Some(g.uid) }
         let c = self.cur()?;
         let g = new_group(kind, self.proj.layer_size(c, c.layer(lid)?));
@@ -731,6 +731,7 @@ impl App {
         match kind {
             "fx.roto" => self.run(Cmd::ToolRoto, ctx),
             "fx.puppet" => self.run(Cmd::ToolPuppet, ctx),
+            "fx.paint" => self.start_paint(Tool::Brush),
             "fx.planar" => self.run(Cmd::TrackPlane, ctx),
             "fx.camtrack" => self.run(Cmd::TrackCamera, ctx),
             _ => return false,
@@ -743,7 +744,7 @@ impl App {
         bm_render::dependencies(&self.proj, cid).iter().filter_map(|i| self.proj.comp(*i)).flat_map(|c| c.layers.iter().map(move |l| (c, l))).find(|(c, l)| l.visible && l.effects().filter(|g| g.enabled && g.kind == "fx.roto").filter_map(data_of).filter_map(|b| b.roto()).any(|d| vfx::roto_missing(d, r.source_span(c, l)) > 0)).map(|x| x.1.name.clone())
     }
 }
-fn bar(ctx: &egui::Context, id: &'static str, area: Rect, at: Align2, f: impl FnOnce(&mut Ui)) {
+pub fn bar(ctx: &egui::Context, id: &'static str, area: Rect, at: Align2, f: impl FnOnce(&mut Ui)) {
     let top = at == Align2::CENTER_TOP;
     let p = pos2(area.center().x, if top { area.top() + 10. } else { area.bottom() - 12. });
     egui::Area::new(id.into()).pivot(at).fixed_pos(p).order(egui::Order::Middle).constrain_to(area).show(ctx, |ui| {

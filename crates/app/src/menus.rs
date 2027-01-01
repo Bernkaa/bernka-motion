@@ -17,6 +17,10 @@ pub enum Tool {
     Interpret { items: Vec<u64>, fps: f64, native: f64, loops: u32 },
     Time(String),
     Flow,
+    Sketch { speed: f64, tol: f64 },
+    Smooth { tol: f64 },
+    Wiggle { freq: f64, mag: f64, jagged: bool, dims: usize },
+    MaskTween { rate: f64, n: usize },
     Rename { item: bool, id: u64, s: String },
 }
 const LABEL_NAMES: [&str; 10] = ["None", "Aqua", "Red", "Orange", "Fuchsia", "Sandstone", "Green", "Yellow", "Blue", "Sea Foam"];
@@ -32,7 +36,7 @@ pub fn last_fx(a: &App) -> Option<(String, String)> {
     Some((k.clone(), group_spec(k)?.label.to_string()))
 }
 /// Kecepatan (satuan per detik) pada ujung `i` segmen a..b.
-fn step(a: &Key, b: &Key) -> f64 {
+pub fn step(a: &Key, b: &Key) -> f64 {
     let (x, y) = (a.v.comps(), b.v.comps());
     let d = if x.len() == 1 { y[0] - x[0] } else { x.iter().zip(&y).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt() };
     d / (b.t - a.t).max(1e-9)
@@ -134,6 +138,7 @@ impl App {
             ChR | ChG | ChB | ChA => self.view.channel == match c { ChR => 1, ChG => 2, ChB => 3, _ => 4 },
             MarkersLock => self.tl.lock_marks,
             VRulers => self.view.rulers,
+            Roi => self.view.roi.is_some(),
             VGuides => self.view.lines,
             VSnapGuides => self.view.snap_lines,
             VLockGuides => self.view.lock_lines,
@@ -193,6 +198,11 @@ impl App {
             Interpret => self.items.iter().any(|i| self.proj.footage(*i).is_some_and(|f| f.dur > 0.)),
             Replace | ShowFile => foot() || self.layer_footage().is_some(),
             Reload => foot() || self.comp.is_some(),
+            Roi => self.comp.is_some(),
+            CropRoi => self.view.roi.is_some() && self.comp.is_some(),
+            Sketch => self.sel.len() == 1,
+            Smooth => self.keys.len() > 2,
+            Wiggle | MaskTween => self.keys.len() > 1,
             PurgeUndo => self.hist.undo_label().is_some(),
             CopyLinks => self.picked().is_some(),
             CopyExpr => self.picked().is_some_and(|(_, _, p)| p.expr.is_some()),
@@ -262,6 +272,12 @@ impl App {
                 if let Some((item, id, s)) = t { self.dialog = Some(Dialog::Tool(Tool::Rename { item, id, s })) }
             }
             Find => self.tl.find = true,
+            Roi => if self.view.roi.take().is_none() { self.set_tool(crate::state::Tool::Roi) },
+            CropRoi => self.crop_to_roi(),
+            Sketch => self.dialog = Some(Dialog::Tool(Tool::Sketch { speed: 100., tol: 2. })),
+            Smooth => self.dialog = Some(Dialog::Tool(Tool::Smooth { tol: 1. })),
+            Wiggle => self.dialog = Some(Dialog::Tool(Tool::Wiggle { freq: 5., mag: 10., jagged: false, dims: 3 })),
+            MaskTween => { let r = self.cur().map_or(30., |c| c.fps); self.dialog = Some(Dialog::Tool(Tool::MaskTween { rate: r, n: 100 })) }
             KeysAll => if let Some(c) = self.cur() {
                 let mut v = vec![];
                 for l in c.layers.iter().filter(|l| (ids.is_empty() || ids.contains(&l.id)) && !l.lock) { l.root.visit(&mut |_, p| v.extend(p.keys.iter().map(|k| KeySel { layer: l.id, prop: p.uid, t: us(k.t) }))) }
@@ -823,6 +839,83 @@ impl App {
                 }
                 keep
             }
+            Tool::Sketch { speed, tol } => {
+                let keep = window(ctx, "Motion Sketch", 360., |ui| {
+                    grid(ui, &mut |ui| {
+                        ui.label("Capture speed at");
+                        ui.add(egui::DragValue::new(speed).range(5. ..=800.).max_decimals(0).suffix("%")).on_hover_text("50%: waktu berjalan setengah kecepatan saat Anda menggambar");
+                        ui.end_row();
+                        ui.label("Smoothing");
+                        ui.add(egui::DragValue::new(tol).range(0. ..=100.).speed(0.1).max_decimals(1).suffix(" px")).on_hover_text("Semakin besar, semakin sedikit keyframe");
+                        ui.end_row();
+                    });
+                    ui.label(RichText::new("Perekaman dimulai dari awal work area saat Anda menekan tombol mouse di viewer.").small().color(MUTED));
+                    ui.add_space(8.);
+                    ok |= ui.add(primary("Start Capture")).clicked();
+                });
+                if ok { self.arm_sketch(*speed, *tol) }
+                keep
+            }
+            Tool::Smooth { tol } => {
+                let keep = window(ctx, "Smoother", 340., |ui| {
+                    grid(ui, &mut |ui| { ui.label("Tolerance"); ui.add(egui::DragValue::new(tol).range(0.01..=10000.).speed(0.1).max_decimals(2)).on_hover_text("Selisih terbesar yang boleh terjadi, dalam satuan propertinya"); ui.end_row(); });
+                    ok |= ui.add(primary("Apply")).clicked();
+                });
+                if ok {
+                    let (mut n, t) = (0, *tol);
+                    self.on_keys("Smoother", |p, i| n += assist::smoother(p, i, t));
+                    self.live_keys();
+                    self.say_undo(if n > 0 { format!("{n} keyframe yang tidak perlu dibuang") } else { "Tidak ada keyframe yang bisa dibuang. Coba Tolerance lebih besar.".into() });
+                }
+                keep
+            }
+            Tool::Wiggle { freq, mag, jagged, dims } => {
+                let keep = window(ctx, "Wiggler", 360., |ui| {
+                    grid(ui, &mut |ui| {
+                        ui.label("Noise Type");
+                        ui.horizontal(|ui| { ui.radio_value(jagged, false, "Smooth"); ui.radio_value(jagged, true, "Jagged"); });
+                        ui.end_row();
+                        ui.label("Dimensions");
+                        let n = ["X only", "Y only", "All the same", "All independently"];
+                        egui::ComboBox::from_id_salt("wigdim").selected_text(n[*dims]).show_ui(ui, |ui| for (i, n) in n.iter().enumerate() { ui.selectable_value(dims, i, *n); });
+                        ui.end_row();
+                        ui.label("Frequency");
+                        ui.add(egui::DragValue::new(freq).range(0.1..=60.).speed(0.1).suffix(" per dtk"));
+                        ui.end_row();
+                        ui.label("Magnitude");
+                        ui.add(egui::DragValue::new(mag).range(0. ..=100000.).speed(0.5));
+                        ui.end_row();
+                    });
+                    ok |= ui.add(primary("Apply")).clicked();
+                });
+                if ok {
+                    let (f, m, j, d, seed, mut n) = (*freq, *mag, *jagged, *dims, self.gesture ^ self.hist.steps().len() as u64, 0);
+                    self.on_keys("Wiggler", |p, i| n += assist::wiggler(p, i, f, m, j, d, seed));
+                    if n > 0 { self.say_undo(format!("{n} keyframe acak ditambahkan")) } else { self.err("Pilih dua keyframe angka yang jaraknya cukup jauh pada satu properti") }
+                }
+                keep
+            }
+            Tool::MaskTween { rate, n } => {
+                let keep = window(ctx, "Mask Interpolation", 360., |ui| {
+                    grid(ui, &mut |ui| {
+                        ui.label("Keyframe Rate");
+                        ui.add(egui::DragValue::new(rate).range(1. ..=120.).speed(0.1).max_decimals(2).suffix(" per dtk"));
+                        ui.end_row();
+                        ui.label("Shape Vertices");
+                        ui.add(egui::DragValue::new(n).range(8..=400)).on_hover_text("Lebih banyak titik membuat sudut lebih tajam");
+                        ui.end_row();
+                    });
+                    ui.label(RichText::new("Pilih dua keyframe Mask Path atau lebih. Jumlah titiknya boleh berbeda.").small().color(MUTED));
+                    ui.add_space(8.);
+                    ok |= ui.add(primary("Apply")).clicked();
+                });
+                if ok {
+                    let (r, v, mut k) = (*rate, *n, 0);
+                    self.on_keys("Mask Interpolation", |p, i| k += assist::tween(p, i, r, v));
+                    if k > 0 { self.say_undo(format!("{k} keyframe peralihan dibuat")) } else { self.err("Pilih dua keyframe Mask Path atau lebih pada satu mask") }
+                }
+                keep
+            }
             Tool::Flow => {
                 let p = self.proj.clone();
                 let (root, mut go) = (self.comp, None);
@@ -904,19 +997,23 @@ pub fn velocity(p: &mut Prop, sel: &[usize], v: [(f64, f64); 2]) {
         for out in [false, true] {
             let a = if out { i } else { match i.checked_sub(1) { Some(a) => a, None => continue } };
             if a + 1 >= p.keys.len() { continue }
-            let s = step(&p.keys[a], &p.keys[a + 1]);
             let (sp, x) = v[out as usize];
-            let x = (x / 100.).clamp(0.001, 1.);
-            let h = Handle { x, y: if s.abs() < 1e-9 { 0. } else { sp / s * x } };
-            if p.keys[a].interp != Interp::Bezier {
-                // Ujung lain segmen ini tetap seperti semula.
-                let third = Handle { x: 1. / 3., y: 1. / 3. };
-                if p.keys[a].interp == Interp::Linear { p.keys[a].hout = third; p.keys[a + 1].hin = third }
-                p.keys[a].interp = Interp::Bezier;
-            }
-            if out { p.keys[a].hout = h } else { p.keys[a + 1].hin = h }
+            velocity_side(p, a, out, sp, x);
         }
     }
+}
+/// Satu ujung segmen a..a+1.
+pub fn velocity_side(p: &mut Prop, a: usize, out: bool, sp: f64, x: f64) {
+    let s = step(&p.keys[a], &p.keys[a + 1]);
+    let x = (x / 100.).clamp(0.001, 1.);
+    let h = Handle { x, y: if s.abs() < 1e-9 { 0. } else { sp / s * x } };
+    if p.keys[a].interp != Interp::Bezier {
+        // Ujung lain segmen ini tetap seperti semula.
+        let third = Handle { x: 1. / 3., y: 1. / 3. };
+        if p.keys[a].interp == Interp::Linear { p.keys[a].hout = third; p.keys[a + 1].hin = third }
+        p.keys[a].interp = Interp::Bezier;
+    }
+    if out { p.keys[a].hout = h } else { p.keys[a + 1].hin = h }
 }
 /// Interpret Footage: paksa frame rate dan jumlah ulangan.
 pub fn interpret(f: &mut Footage, fps: f64, loops: u32) {

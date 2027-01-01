@@ -9,6 +9,7 @@ mod library;
 mod plugins;
 mod preview;
 mod panels;
+mod paint;
 mod selftest;
 mod state;
 mod theme;
@@ -48,6 +49,10 @@ impl App {
             Tool::PanCam => "Seret untuk menggeser kamera. Tekan C untuk alat kamera berikutnya.",
             Tool::Dolly => "Seret naik atau turun untuk mendekat dan menjauh.",
             Tool::Roto => "Coret di dalam objek untuk memilihnya. Tahan Alt untuk mengurangi, lalu klik Propagate.",
+            Tool::Brush => "Seret untuk mencoret. Ctrl + seret mengubah ukuran kuas. Ctrl+B berganti Clone Stamp dan Eraser.",
+            Tool::Clone => "Alt + klik memasang sumber, lalu coret di tempat tujuan. Ctrl + seret mengubah ukuran kuas.",
+            Tool::Eraser => "Seret untuk menghapus bagian layer. Coretan tetap bisa diubah atau dihapus di Effect Controls.",
+            Tool::Roi => "Seret kotak di viewer untuk membatasi daerah yang ditampilkan.",
             Tool::Puppet => "Klik menaruh pin, seret pin menggerakkan gambar. Ctrl + seret merekam gerak sambil waktu berjalan.",
             Tool::Points => "Klik titik di sebuah permukaan, atau seret kotak. Lalu pilih yang ingin ditaruh di sana.",
             Tool::Track => "Klik detail yang kontras, misalnya sudut atau titik terang.",

@@ -25,6 +25,8 @@ pub struct View {
     pub lock_lines: bool,
     pub snap_grid: bool,
     pub info: bool,
+    /// Region of Interest: kiri, atas, kanan, bawah dalam piksel komposisi.
+    pub roi: Option<[f64; 4]>,
     /// Tempat gambar komposisi di layar.
     pub img: Rect,
     /// Garis bantu yang sedang ditarik: (indeks lama, tegak, letak).
@@ -39,7 +41,7 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, area: Rect::ZERO }
     }
 }
 impl View {
@@ -72,6 +74,9 @@ enum Drag {
     Surface { layer: u64, fx: u64, i: usize },
     Box3 { start: [f64; 2] },
     Object { start: [f64; 2], add: bool },
+    Paint,
+    Sketch,
+    Roi { start: [f64; 2] },
     Cam { id: u64, pos: DVec3, tgt: DVec3, m: Pos2 },
 }
 /// Pemetaan bidang layer ↔ piksel komposisi.
@@ -105,12 +110,12 @@ impl Plane {
 }
 
 /// Ruang tempat properti Position hidup: ruang induk, dilihat lewat kamera bila 3D.
-struct PathSpace {
+pub struct PathSpace {
     par: DMat4,
     cam: Option<bm_core::eval::CameraView>,
 }
 impl PathSpace {
-    fn new(p: &Project, c: &Comp, l: &Layer, t: f64) -> PathSpace {
+    pub fn new(p: &Project, c: &Comp, l: &Layer, t: f64) -> PathSpace {
         PathSpace { par: l.parent.and_then(|x| c.layer(x)).map_or(DMat4::IDENTITY, |x| layer_matrix(p, c, x, t)), cam: l.is_3d().then(|| camera_view(p, c, t)) }
     }
     fn fwd(&self, v: [f64; 3]) -> Option<[f64; 2]> {
@@ -118,7 +123,7 @@ impl PathSpace {
         match &self.cam { Some(k) => k.project(w), None => Some([w.x, w.y]) }
     }
     /// Geser titik `v` sejauh `d` piksel komposisi; pada 3D di bidang sejajar kamera.
-    fn shift(&self, v: [f64; 3], d: [f64; 2]) -> DVec3 {
+    pub fn shift(&self, v: [f64; 3], d: [f64; 2]) -> DVec3 {
         let mut w = DVec3::new(d[0], d[1], 0.);
         if let Some(k) = &self.cam {
             let z = k.view.transform_point3(self.par.transform_point3(DVec3::from_array(v))).z.max(1.);
@@ -178,7 +183,7 @@ impl App {
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return self.welcome(ui, area) };
         let cs = vec2(c.w as f32, c.h as f32);
         // Beri ruang untuk bilah alat supaya tidak menutupi gambar.
-        let stage = if matches!(self.tool, Tool::Roto | Tool::Puppet | Tool::Points) { Rect::from_min_max(area.min + vec2(0., 36.), area.max) } else { area };
+        let stage = if matches!(self.tool, Tool::Roto | Tool::Puppet | Tool::Points | Tool::Brush | Tool::Clone | Tool::Eraser) { Rect::from_min_max(area.min + vec2(0., 36.), area.max) } else { area };
         if self.view.fit {
             let k = ((stage.width() - 40.) / cs.x).min((stage.height() - 40.) / cs.y).max(0.02);
             self.view.zoom = k;
@@ -251,6 +256,7 @@ impl App {
             }
         }
         pt.rect_stroke(img, 0., Stroke::new(1f32, LINE));
+        if let Some(r) = self.view.roi { let f = |x: f64, y: f64| img.min + vec2(x as f32, y as f32) * self.view.zoom; crate::paint::dim(&pt, img, Rect::from_min_max(f(r[0], r[1]), f(r[2], r[3]))) }
         let z = self.view.zoom as f64;
         let to = |q: [f64; 2]| pos2(img.left() + (q[0] * z) as f32, img.top() + (q[1] * z) as f32);
         let from = |m: Pos2| [((m.x - img.left()) as f64) / z, ((m.y - img.top()) as f64) / z];
@@ -279,6 +285,7 @@ impl App {
         self.tools(ui, &resp, &p, c, &to, &from);
         self.guide_lines(ui, &pt, c, area, &to, &from);
         self.vfx_bar(ui.ctx(), area);
+        self.paint_bar(ui.ctx(), area);
         if let Some(e) = self.engine.error.lock().unwrap().clone() {
             pt.text(area.left_top() + vec2(12., 10.), Align2::LEFT_TOP, e, sans(12.), ROSE);
         }
@@ -381,6 +388,7 @@ impl App {
                 *v = !*v;
             }
         }
+        if icon_button(&mut u, ic::SELECTION, self.view.roi.is_some() || self.tool == Tool::Roi, "Region of Interest").clicked() { self.run(crate::cmds::Cmd::Roi, ui.ctx()) }
         u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let ms = self.engine.ms.load(std::sync::atomic::Ordering::Relaxed);
             let fps = (c.fps * 1000.).round() / 1000.;
@@ -599,6 +607,10 @@ impl App {
                 }
             }
         }
+        // Coretan terpilih bisa dibentuk ulang titik demi titik.
+        for g in l.effects().filter(|g| g.kind == "fx.paint").flat_map(|g| g.groups()).filter(|g| self.group == Some(g.uid) || g.prop("path").is_some_and(|p| self.prop == Some((l.id, p.uid)))) {
+            if let Some(p) = g.prop("path") { if let Value::Path(b) = p.at(lt) { let o = g.prop("position").map_or([0.; 2], |p| p.at(lt).v2()); v.push((p.uid, b, true, Box::new(move |q| [q[0] + o[0], q[1] + o[1]]))) } }
+        }
         fn rec<'a>(g: &'a Group, off: [f64; 2], lt: f64, s: &App, l: &Layer, v: &mut Vec<(u64, BPath, bool, Box<dyn Fn([f64; 2]) -> [f64; 2] + 'a>)>) {
             // Hanya translasi grup yang diikuti; rotasi dan skala grup memakai panel properti.
             let o = g.child("shape.transform").map_or([0.; 2], |t| { let (p, a) = (t.prop("position").map_or([0.; 2], |p| p.at(lt).v2()), t.prop("anchor").map_or([0.; 2], |p| p.at(lt).v2())); [p[0] - a[0], p[1] - a[1]] });
@@ -637,7 +649,7 @@ impl App {
         let press = ui.input(|i| i.pointer.press_origin());
         let now = r.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()));
         if r.hovered() {
-            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points => egui::CursorIcon::Crosshair, Tool::Roto => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
+            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points | Tool::Roi => egui::CursorIcon::Crosshair, Tool::Roto | Tool::Brush | Tool::Clone | Tool::Eraser => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
             ui.ctx().set_cursor_icon(cur);
         }
         if self.tool == Tool::Roto {
@@ -651,6 +663,7 @@ impl App {
                 pt.text(m, Align2::CENTER_CENTER, if minus { "-" } else { "+" }, sans(14.), TEXT);
             }
         }
+        self.paint_overlay(&ui.painter_at(self.view.area), now.filter(|_| r.hovered() || r.dragged()), to);
         if r.drag_started() {
             self.playing = false;
             if let Some(m) = press {
@@ -669,7 +682,7 @@ impl App {
             let pt = ui.painter_at(self.view.area);
             match self.tool { Tool::Ellipse => { pt.add(egui::epaint::EllipseShape::stroke(rc.center(), rc.size() / 2., Stroke::new(1.5f32, EMBER))); } _ => { pt.rect_stroke(rc, 0., Stroke::new(1.5f32, EMBER)); } }
         }
-        if let (Some(Drag::Box3 { start }), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect_stroke(Rect::from_two_pos(to(*start), m), 0., Stroke::new(1.5f32, EMBER)); }
+        if let (Some(Drag::Box3 { start } | Drag::Roi { start }), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect_stroke(Rect::from_two_pos(to(*start), m), 0., Stroke::new(1.5f32, EMBER)); }
         if let (Some(Drag::Object { start, add }), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect_stroke(Rect::from_two_pos(to(*start), m), 0., Stroke::new(1.5f32, if *add { MINT } else { ROSE })); }
         if let (Some(Drag::Brush { add, pts }), Some(m)) = (&mut self.view.drag, now) {
             let q = from(m);
@@ -687,6 +700,9 @@ impl App {
                 Some(Drag::Brush { add, pts }) => self.roto_paint(add, &pts),
                 Some(Drag::Object { start, add }) => if let Some(m) = now { self.roto_object(add, start, from(m)) },
                 Some(Drag::Box3 { start }) => if let Some(m) = now { self.pick_points(start, Some(from(m)), shift) },
+                Some(Drag::Paint) => self.paint_end(),
+                Some(Drag::Sketch) => self.sketch_end(),
+                Some(Drag::Roi { start }) => if let Some(m) = now { let q = from(m); let (w, h) = (c.w as f64, c.h as f64); let r = [start[0].min(q[0]).clamp(0., w), start[1].min(q[1]).clamp(0., h), start[0].max(q[0]).clamp(0., w), start[1].max(q[1]).clamp(0., h)].map(f64::round); if r[2] - r[0] >= 4. && r[3] - r[1] >= 4. { self.view.roi = Some(r); self.tool = Tool::Select } },
                 _ => {}
             }
             if let (Some(Drag::Draw { start }), Some(m)) = (self.view.drag.take(), now) {
@@ -712,7 +728,10 @@ impl App {
     }
     fn begin(&mut self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2, from: &dyn Fn(Pos2) -> [f64; 2], shift: bool) -> Option<Drag> {
         let (t, q) = (self.time, from(m));
+        if self.paint.sketch.is_some() { self.sketch_begin(); return Some(Drag::Sketch) }
         match self.tool {
+            Tool::Brush | Tool::Clone | Tool::Eraser => { self.paint_begin(m, q); return Some(Drag::Paint) }
+            Tool::Roi => return Some(Drag::Roi { start: q }),
             Tool::Roto if self.fxui.object => return Some(Drag::Object { start: q, add: self.fxui.minus == self.alt }),
             Tool::Roto => return Some(Drag::Brush { add: self.fxui.minus == self.alt, pts: vec![q] }),
             Tool::Points => return Some(Drag::Box3 { start: q }),
@@ -941,7 +960,9 @@ impl App {
             }
             Drag::Pin { layer, pin, prop } => self.drag_pin(layer, pin, prop, q),
             Drag::Surface { layer, fx, i } => self.drag_surface(layer, fx, i, q),
-            Drag::Draw { .. } | Drag::Brush { .. } | Drag::Box3 { .. } | Drag::Object { .. } => ui.ctx().request_repaint(),
+            Drag::Paint => { self.paint_drag(m, q); ui.ctx().request_repaint() }
+            Drag::Sketch => { let s = from(o); self.sketch_drag([q[0] - s[0], q[1] - s[1]], q); ui.ctx().request_repaint() }
+            Drag::Roi { .. } | Drag::Draw { .. } | Drag::Brush { .. } | Drag::Box3 { .. } | Drag::Object { .. } => ui.ctx().request_repaint(),
         }
     }
     /// Layer yang menerima mask bila alat gambar dipakai.
@@ -1024,6 +1045,7 @@ impl App {
                 self.right = RightTab::Props;
                 self.focus_text = true;
             }
+            Tool::Brush | Tool::Clone | Tool::Eraser => { self.paint_begin(m, q); self.paint_end() }
             Tool::Track => self.track(q),
             Tool::Roto if self.fxui.object => self.say("Seret kotak mengelilingi bendanya"),
             Tool::Roto => { let add = self.fxui.minus == self.alt; self.roto_paint(add, &[q]) }

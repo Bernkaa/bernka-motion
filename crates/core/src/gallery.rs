@@ -15,7 +15,7 @@ pub fn has(kind: &str) -> bool {
 }
 /// Jenis anak yang ikut diganti saat preset dimuat.
 pub fn child(kind: &str) -> bool {
-    kind.starts_with("fx.") || kind.starts_with("flare.") || kind.starts_with("part.") || kind.starts_with("obj.")
+    kind.starts_with("fx.") || kind.starts_with("flare.") || kind.starts_with("paint.") || kind.starts_with("part.") || kind.starts_with("obj.")
 }
 fn fill(g: &mut Group, args: &str, size: [f64; 2]) -> Result<(), String> {
     for a in args.split_whitespace() {

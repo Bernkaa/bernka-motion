@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use std::f32::consts::{PI, TAU};
 
 pub fn time_dependent(k: &str) -> bool {
-    matches!(k, "fx.blendfx" | "fx.calc" | "fx.comparith" | "fx.compblur" | "fx.setch" | "fx.colorlink" | "fx.diffmatte" | "fx.texturize" | "fx.glasses" | "fx.twister" | "fx.radiowaves" | "fx.scribble" | "fx.writeon" | "fx.noisealpha" | "fx.noisehls" | "fx.scatter" | "fx.drizzle" | "fx.numbers" | "fx.timecode" | "fx.timediff" | "fx.widetime")
+    matches!(k, "fx.paint" | "fx.blendfx" | "fx.calc" | "fx.comparith" | "fx.compblur" | "fx.setch" | "fx.colorlink" | "fx.diffmatte" | "fx.texturize" | "fx.glasses" | "fx.twister" | "fx.radiowaves" | "fx.scribble" | "fx.writeon" | "fx.noisealpha" | "fx.noisehls" | "fx.scatter" | "fx.drizzle" | "fx.numbers" | "fx.timecode" | "fx.timediff" | "fx.widetime")
 }
 fn hsl(c: [f32; 3]) -> [f32; 3] { rgb_to_hsl(c[0] as f64, c[1] as f64, c[2] as f64).map(|v| v as f32) }
 fn rgb(h: f32, s: f32, l: f32) -> [f32; 3] { hsl_to_rgb((h as f64).rem_euclid(1.), s.clamp(0., 1.) as f64, l as f64).map(|v| v as f32) }
@@ -123,6 +123,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let (sw, sh) = (cx.size[0] as f32 * s, cx.size[1] as f32 * s);
     let (ox, oy) = (b.ox as f32, b.oy as f32);
     match p.group.kind.as_str() {
+        "fx.paint" => crate::paint::apply(b, p, cx),
         // ---------- Blur ----------
         "fx.chblur" => {
             let r = ["r", "g", "b", "a"].map(|k| p.f(k) * s);

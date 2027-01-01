@@ -881,6 +881,11 @@ impl App {
             }
         });
     }
+    /// Lepas pilihan keyframe yang sudah tidak ada.
+    pub fn live_keys(&mut self) {
+        let v: Vec<KeySel> = self.keys.iter().filter(|k| self.layer(k.layer).and_then(|l| l.root.find_prop(k.prop)).is_some_and(|(_, p)| p.keys.iter().any(|x| us(x.t) == k.t))).copied().collect();
+        self.keys = v;
+    }
     pub fn key_menu(&mut self, ui: &mut Ui) {
         for (n, e) in [("Linear", EaseKind::Linear), ("Easy Ease (F9)", EaseKind::Easy), ("Easy Ease In", EaseKind::In), ("Easy Ease Out", EaseKind::Out), ("Exponential", EaseKind::Expo), ("Overshoot", EaseKind::Overshoot), ("Hold", EaseKind::Hold)] {
             if ui.button(n).clicked() { self.on_keys("Keyframe Interpolation", |p, i| ops::apply_ease(p, i, e)); ui.close_menu() }
@@ -956,7 +961,7 @@ pub fn label(g: &Group, p: &Prop) -> &'static str {
     prop_spec(&g.kind, &p.key).map_or("?", |s| s.label)
 }
 pub fn removable(k: &str) -> bool {
-    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || (k.starts_with("shape.") && k != "shape.transform")
+    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("paint.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || (k.starts_with("shape.") && k != "shape.transform")
 }
 /// Sembunyikan properti yang tidak berpengaruh pada layer 2D.
 /// Ekspresi yang menunjuk ke properti ini.
@@ -983,7 +988,7 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
         "remap" => l.remap,
         "fx.camtrack" => false,
         // Gaya bawaan tidak berlaku lagi setelah elemennya disusun sendiri.
-        "fx.flares" if p.key == "style" => !g.groups().any(|x| x.kind.starts_with("flare.")),
+        "fx.flares" if p.key == "style" => !g.groups().any(|x| x.kind.starts_with("flare.") || x.kind.starts_with("paint.")),
         "fx.flares" => { let s = g.prop("source").map_or(0., |p| p.value.num()); let n = g.prop("extra").map_or(0., |p| p.value.num()); let at = |i: f64| s == 0. && n >= i; match p.key.as_str() { "center" | "extra" => s == 0., "spot_level" | "spots" => s == 2., "p2" | "b2" => at(1.), "p3" | "b3" => at(2.), "p4" | "b4" => at(3.), "p5" | "b5" => at(4.), _ => true } }
         "fx.emitter" | "part.system" => {
             let n = |k: &str| g.prop(k).map_or(0., |p| p.value.num());

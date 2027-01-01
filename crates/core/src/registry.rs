@@ -916,6 +916,8 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.a_comp", "Compressor", AUD, &[n("thresh", "Threshold (dB)", -18., -80., 0.), n("ratio", "Ratio", 4., 1., 50.), n("attack", "Attack (ms)", 10., 0.1, 500.), n("release", "Release (ms)", 120., 1., 3000.), n("gain", "Makeup Gain (dB)", 4., -24., 36.)]),
     g("fx.a_gate", "Gate", AUD, &[n("thresh", "Threshold (dB)", -45., -90., 0.), n("attack", "Attack (ms)", 2., 0.1, 500.), n("release", "Release (ms)", 150., 1., 3000.), n("range", "Reduction (dB)", -80., -90., 0.)]),
     g("fx.a_deess", "De-esser", AUD, &[n("freq", "Frequency", 6500., 2000., 16000.), n("thresh", "Threshold (dB)", -30., -80., 0.), pc("amount", "Reduction", 70., 0., 100.)]),
+    g("fx.paint", "Paint", GEN, &[ck("trans", "Paint on Transparent", false)]),
+    g("paint.stroke", "Brush", "Paint", &[path("path", "Path"), ch("mode", "Type", 0, &["Brush", "Eraser", "Clone Stamp"]), pc("start", "Start", 0., 0., 100.), pc("end", "End", 100., 0., 100.), co("color", "Color", 1., 1., 1.), n("size", "Diameter", 20., 0.5, 4000.), pc("hard", "Hardness", 80., 0., 100.), pc("opacity", "Opacity", 100., 0., 100.), xy("offset", "Source Offset", -100., 0.), n("shift", "Source Shift (s)", 0., -1e5, 1e5), ck("lock", "Lock Source", false), xy("position", "Position", 0., 0.), pc("scale", "Scale", 100., 0., 10000.), an("rotation", "Rotation", 0.), n("from", "From (sec)", -1e5, -1e5, 1e5), n("dur", "Duration (sec)", 0., 0., 1e5)]),
     g("fx.slider", "Slider Control", CTL, &[n("slider", "Slider", 0., -BIG, BIG)]),
     g("fx.angle", "Angle Control", CTL, &[an("angle", "Angle", 0.)]),
     g("fx.checkbox", "Checkbox Control", CTL, &[ck("checkbox", "Checkbox", false)]),
