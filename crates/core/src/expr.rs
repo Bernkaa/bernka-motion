@@ -1352,6 +1352,12 @@ impl<'a> Vm<'a> {
             "time" => V::N(self.t.get()),
             "value" => self.from_value(self.base.borrow().clone(), self.e.layer, &self.e.prop.key),
             "thisComp" => V::Comp(c),
+            "colorDepth" => V::N(32.),
+            "thisProject" => {
+                let p = HOME.lock().map(|p| p.clone()).unwrap_or_default();
+                let k = &self.e.proj.color;
+                V::O(Rc::new(RefCell::new([("fullPath".to_string(), st(p.as_str())), ("bitsPerChannel".into(), V::N(32.)), ("linearBlending".into(), V::B(k.linear)), ("linearizeWorkingSpace".into(), V::B(k.linear)), ("workingSpace".into(), st("sRGB"))].into_iter().collect())))
+            }
             "thisLayer" => V::Layer(c, l),
             "thisProperty" => V::Prop(c, l, self.e.prop.uid),
             "Math" => V::Math,
@@ -1373,7 +1379,7 @@ impl<'a> Vm<'a> {
             "linear" | "ease" | "easeIn" | "easeOut" | "clamp" | "random" | "gaussRandom" | "seedRandom" | "noise" | "length" | "add" | "sub" | "mul" | "div" | "normalize" | "dot"
             | "cross" | "lookAt" | "degreesToRadians" | "radiansToDegrees" | "timeToFrames" | "framesToTime" | "timeToTimecode" | "posterizeTime" | "comp" | "parseInt" | "parseFloat"
             | "Number" | "String" | "Boolean" | "isNaN" | "isFinite" | "hslToRgb" | "rgbToHsl" | "hexToRgb" | "Array" | "Object" | "JSON" | "RegExp" | "Error" | "footage" | "timeToCurrentFormat"
-            | "timeToFeetAndFrames" | "timeToNTSCTimecode" => V::Nat(n.into(), None),
+            | "timeToFeetAndFrames" | "timeToNTSCTimecode" | "eval" => V::Nat(n.into(), None),
             _ => return self.member(V::Layer(c, l), n).map_err(|_| format!("'{n}' tidak dikenal")),
         })
     }
@@ -1381,7 +1387,10 @@ impl<'a> Vm<'a> {
         let k = norm(name);
         let k = match k.as_str() {
             "anchorpoint" => "anchor", "rotationz" | "zrotation" => "rotation", "rotationx" => "rotationx", "sourcetext" => "text", "pointofinterest" => "target",
-            "maskpath" => "path", "maskopacity" => "opacity", "maskfeather" => "feather", "maskexpansion" => "expansion", "audiolevels" => "level", "content" => "contents", x => x,
+            "maskpath" => "path", "maskopacity" => "opacity", "maskfeather" => "feather", "maskexpansion" => "expansion", "audiolevels" => "level", "content" => "contents",
+            "lighttransmission" => "transmit", "castsshadows" if g.kind == "material" => "cast", "castsshadows" => "shadows", "acceptsshadows" => "accept", "acceptslights" => "lights", "specularintensity" => "specular", "specularshininess" => "shininess",
+            "materialoption" => "material", "cameraoption" => "camera", "lightoption" => "light", "geometryoption" => "geometry", "focusdistance" => "focus", "irisshape" => "iris", "irisrotation" => "irisrot", "irisroundness" => "irisround", "irisaspectratio" => "irisaspect", "irisdiffractionfringe" => "irisfringe", "highlightgain" => "hlgain", "highlightthreshold" => "hlth", "highlightsaturation" => "hlsat",
+            "coneangle" => "cone", "conefeather" => "feather", "shadowdarkness" => "darkness", "shadowdiffusion" => "diffusion", "falloffradius" => "fradius", "falloffdistance" => "fdist", x => x,
         }.to_string();
         g.items.iter().find_map(|n| match n {
             Node::Prop(Prop { split: Some(s), .. }) if s.iter().any(|p| norm(&p.key) == k || prop_spec(&g.kind, &p.key).is_some_and(|x| norm(x.label) == k)) => s.iter().find(|p| norm(&p.key) == k || prop_spec(&g.kind, &p.key).is_some_and(|x| norm(x.label) == k)).map(|p| V::Prop(c, l, p.uid)),
@@ -1418,7 +1427,7 @@ impl<'a> Vm<'a> {
                     "height" => V::N(f.h as f64),
                     "duration" => V::N(f.dur),
                     "frameDuration" => V::N(if f.fps > 0. { 1. / f.fps } else { 0. }),
-                    "pixelAspect" => V::N(1.),
+                    "pixelAspect" => V::N(f.interp.par),
                     "ntscDropFrame" => V::B(false),
                     _ => return bad("Footage"),
                 })
@@ -1439,15 +1448,17 @@ impl<'a> Vm<'a> {
                     "frameDuration" => V::N(1. / m.fps),
                     "frameRate" => V::N(m.fps),
                     "numLayers" => V::N(m.layers.len() as f64),
-                    "displayStartTime" | "displayStartFrame" => V::N(0.),
+                    "displayStartTime" => V::N(m.start as f64 / m.fps),
+                    "displayStartFrame" => V::N(m.start as f64),
+                    "shutterPhase" => V::N(m.phase),
                     "pixelAspect" => V::N(1.),
-                    "ntscDropFrame" => V::B(false),
+                    "ntscDropFrame" => V::B(m.drop),
                     "shutterAngle" => V::N(m.shutter),
                     "bgColor" => nums(&[m.bg[0], m.bg[1], m.bg[2], 1.]),
                     "name" => st(self.e.proj.item(*c).map_or("", |i| &i.name)),
                     "marker" => V::Marks(*c, 0),
                     "activeCamera" => m.layers.iter().find(|l| l.kind == LayerKind::Camera).map_or(V::U, |l| V::Layer(*c, l.id)),
-                    "layer" => V::Nat(k.into(), Some(Box::new(o))),
+                    "layer" | "layerByComment" => V::Nat(k.into(), Some(Box::new(o))),
                     _ => return bad("Komposisi"),
                 })
             }
@@ -1457,6 +1468,7 @@ impl<'a> Vm<'a> {
                 Ok(match k {
                     "index" => V::N(cm.index_of(*l).map_or(0., |i| i as f64 + 1.)),
                     "name" => st(&y.name),
+                    "comment" => st(&y.note),
                     "inPoint" => V::N(y.tin),
                     "outPoint" => V::N(y.tout),
                     "startTime" => V::N(y.start),
@@ -1473,9 +1485,9 @@ impl<'a> Vm<'a> {
                     "hasVideo" => V::B(!matches!(y.kind, LayerKind::Camera | LayerKind::Light) && !matches!(y.kind, LayerKind::Item(i) if self.e.proj.footage(i).is_some_and(|f| f.w == 0))),
                     "hasAudio" | "audioActive" => V::B(matches!(y.kind, LayerKind::Item(i) if self.e.proj.footage(i).is_some_and(|f| f.has_audio) || self.e.proj.comp(i).is_some()) && (k == "hasAudio" || y.active(self.t.get()))),
                     "source" => match y.kind { LayerKind::Item(i) if self.e.proj.comp(i).is_some() => V::Comp(i), LayerKind::Item(i) if self.e.proj.footage(i).is_some() => V::Foot(i), _ => V::U },
-                    "effect" | "mask" | "content" | "toComp" | "toWorld" | "toCompVec" | "toWorldVec" | "fromComp" | "fromWorld" | "fromWorldVec" | "fromCompToSurface" | "sourceTime" | "sourceRectAtTime" | "sampleImage" => V::Nat(k.into(), Some(Box::new(o))),
+                    "effect" | "mask" | "content" | "toComp" | "toWorld" | "toCompVec" | "toWorldVec" | "fromCompVec" | "fromComp" | "fromWorld" | "fromWorldVec" | "fromCompToSurface" | "sourceTime" | "sourceRectAtTime" | "sampleImage" => V::Nat(k.into(), Some(Box::new(o))),
                     "timeRemap" => y.root.child("remap").and_then(|g| g.prop("time")).map_or(V::U, |p| V::Prop(*c, *l, p.uid)),
-                    _ => match self.find_in(*c, *l, &y.root, k).or_else(|| y.root.groups().filter(|g| matches!(g.kind.as_str(), "transform" | "camera" | "light" | "audio")).find_map(|g| self.find_in(*c, *l, g, k))) {
+                    _ => match self.find_in(*c, *l, &y.root, k).or_else(|| y.root.groups().filter(|g| matches!(g.kind.as_str(), "transform" | "camera" | "light" | "audio" | "material")).find_map(|g| self.find_in(*c, *l, g, k))) {
                         Some(v) => v,
                         None => return bad("Layer"),
                     },
@@ -1525,12 +1537,12 @@ impl<'a> Vm<'a> {
             _ => bad("Nilai ini"),
         }
     }
-    fn marks(&self, c: u64, l: u64) -> R<Vec<(f64, String, f64)>> {
+    fn marks(&self, c: u64, l: u64) -> R<Vec<(f64, String, f64, f64)>> {
         Ok(if l == 0 {
-            self.comp(c)?.markers.iter().map(|m| (m.t, m.text.clone(), m.dur)).collect()
+            self.comp(c)?.markers.iter().map(|m| (m.t, m.text.clone(), m.dur, m.color as f64)).collect()
         } else {
             let y = self.layer(c, l)?;
-            y.markers.iter().map(|m| (y.to_comp(m.t), m.text.clone(), m.dur * (y.stretch / 100.).abs())).collect()
+            y.markers.iter().map(|m| (y.to_comp(m.t), m.text.clone(), m.dur * (y.stretch / 100.).abs(), m.color as f64)).collect()
         })
     }
     fn velocity(&self, c: u64, l: u64, p: u64, t: f64) -> R<V> {
@@ -1648,6 +1660,10 @@ impl<'a> Vm<'a> {
             "radiansToDegrees" => V::N(self.n(a, 0, 0.)?.to_degrees()),
             "timeToFrames" => V::N((self.n(a, 0, self.t.get())? * self.n(a, 1, fps)? + 1e-6).floor()),
             "framesToTime" => V::N(self.n(a, 0, 0.)? / self.n(a, 1, fps)?),
+            "eval" => match self.arg(a, 0)? {
+                V::S(s) => { if DEPTH.get() > MAX_DEPTH { return Err("Rekursi terlalu dalam".into()) } DEPTH.set(DEPTH.get() + 2); let r = compiled(&s).and_then(|p| self.program(&p)); DEPTH.set(DEPTH.get() - 2); r? }
+                v => v,
+            },
             "timeToTimecode" => st(self.e.comp.timecode(self.n(a, 0, self.t.get())?)),
             // Sisa ekspresi melihat waktu yang dibulatkan, termasuk `value` dan `wiggle`.
             "posterizeTime" => {
@@ -1746,7 +1762,7 @@ impl<'a> Vm<'a> {
                 let l = match self.arg(a, 0)? {
                     V::N(n) => m.layers.get((n as usize).wrapping_sub(1)),
                     V::Layer(_, i) => m.index_of(i).and_then(|i| m.layers.get((i as f64 + self.n(a, 1, 0.).unwrap_or(0.)) as usize)),
-                    v => { let s = self.text(&v)?; m.layers.iter().find(|l| l.name == s) }
+                    v => { let s = self.text(&v)?; m.layers.iter().find(|l| if f == "layerByComment" { l.note == s } else { l.name == s }) }
                 };
                 l.map(|l| V::Layer(*c, l.id)).ok_or(format!("Layer '{}' tidak ada", self.text(&self.arg(a, 0)?)?))
             }
@@ -1785,6 +1801,13 @@ impl<'a> Vm<'a> {
                         let p = glam::DVec3::new(p[0], p[1], p[2]);
                         if f != "toWorldVec" && m.determinant().abs() < 1e-12 { return Err("Skala layer nol".into()) }
                         Ok(nums(&match f { "fromWorld" => m.inverse().transform_point3(p), "toWorldVec" => m.transform_vector3(p), _ => m.inverse().transform_vector3(p) }.to_array()))
+                    }
+                    "fromCompVec" => {
+                        let t = self.n(a, 1, self.t.get())?;
+                        let p = self.vec(&self.arg(a, 0)?)?;
+                        let z = self.method(o.clone(), "toComp", &[nums(&[0., 0., 0.]), V::N(t)]).and_then(|v| self.vec(&v))?;
+                        let q = self.method(o.clone(), "fromComp", &[nums(&[z[0] + p.first().copied().unwrap_or(0.), z[1] + p.get(1).copied().unwrap_or(0.)]), V::N(t)]);
+                        q
                     }
                     "toCompVec" => {
                         let t = self.n(a, 1, self.t.get())?;
@@ -1844,7 +1867,7 @@ impl<'a> Vm<'a> {
                 let m = self.marks(*c, *l)?;
                 let i = if let ("key", V::S(s)) = (f, self.arg(a, 0)?) { 1 + m.iter().position(|m| m.1 == *s).ok_or("Marker tidak ada")? } else if f == "key" { self.n(a, 0, 1.)? as usize } else { let t = self.n(a, 0, self.t.get())?; 1 + (0..m.len()).min_by(|x, y| (m[*x].0 - t).abs().total_cmp(&(m[*y].0 - t).abs())).unwrap_or(0) };
                 let k = m.get(i.wrapping_sub(1)).ok_or("Marker tidak ada")?;
-                Ok(V::O(Rc::new(RefCell::new([("time".to_string(), V::N(k.0)), ("comment".into(), st(&k.1)), ("name".into(), st(&k.1)), ("duration".into(), V::N(k.2)), ("index".into(), V::N(i as f64))].into_iter().collect()))))
+                Ok(V::O(Rc::new(RefCell::new([("time".to_string(), V::N(k.0)), ("comment".into(), st(&k.1)), ("name".into(), st(&k.1)), ("duration".into(), V::N(k.2)), ("index".into(), V::N(i as f64)), ("chapter".into(), st("")), ("url".into(), st("")), ("frameTarget".into(), st("")), ("cuePointName".into(), st("")), ("eventCuePoint".into(), V::B(false)), ("protectedRegion".into(), V::B(false)), ("label".into(), V::N(k.3)), ("parameters".into(), V::O(Default::default()))].into_iter().collect()))))
             }
             V::N(n) => match f {
                 "toFixed" => Ok(st(format!("{:.*}", self.n(a, 0, 0.)?.clamp(0., 20.) as usize, n))),
@@ -1872,8 +1895,9 @@ impl<'a> Vm<'a> {
         match f {
             "valueAtTime" => self.prop_value(c, l, p, self.n(a, 0, t)?),
             "velocityAtTime" => self.velocity(c, l, p, self.n(a, 0, t)?),
-            "key" | "nearestKey" => {
-                let i = if f == "key" { self.n(a, 0, 1.)? as usize } else { let x = y.local(self.n(a, 0, t)?); 1 + (0..pr.keys.len()).min_by(|i, j| (pr.keys[*i].t - x).abs().total_cmp(&(pr.keys[*j].t - x).abs())).unwrap_or(0) };
+            "key" | "nearestKey" | "nextKey" | "previousKey" => {
+                let x = || Ok::<_, String>(y.local(self.n(a, 0, t)?));
+                let i = if f == "key" { self.n(a, 0, 1.)? as usize } else if f == "nextKey" { let x = x()?; 1 + pr.keys.iter().position(|k| k.t > x + 1e-6).ok_or("Tidak ada keyframe sesudah waktu itu")? } else if f == "previousKey" { let x = x()?; 1 + pr.keys.iter().rposition(|k| k.t < x - 1e-6).ok_or("Tidak ada keyframe sebelum waktu itu")? } else { let x = y.local(self.n(a, 0, t)?); 1 + (0..pr.keys.len()).min_by(|i, j| (pr.keys[*i].t - x).abs().total_cmp(&(pr.keys[*j].t - x).abs())).unwrap_or(0) };
                 let k = pr.keys.get(i.wrapping_sub(1)).ok_or(format!("Keyframe nomor {i} tidak ada"))?;
                 Ok(V::O(Rc::new(RefCell::new([("time".to_string(), V::N(y.to_comp(k.t))), ("value".into(), self.from_value(k.v.clone(), y, &pr.key)), ("index".into(), V::N(i as f64))].into_iter().collect()))))
             }
@@ -2037,13 +2061,45 @@ impl<'a> Vm<'a> {
             "baselineShift" => V::N(raw("baseline")?.num()),
             "leading" => if let Some(v) = m.get("leading_px") { V::N(v.num()) } else { V::N(raw("leading")?.num() / 100. * raw("size")?.num()) },
             "isAllCaps" => V::B(raw("case")?.num() == 1.),
+            "isSmallCaps" => V::B(raw("case")?.num() == 3.),
+            "isFauxBold" => V::B(raw("bold")?.num() > 0.5),
+            "isFauxItalic" => V::B(raw("italic")?.num() > 0.5),
+            "isSuperscript" => V::B(raw("script")?.num() == 1.),
+            "isSubscript" => V::B(raw("script")?.num() == 2.),
+            "horizontalScaling" => V::N(raw("hscale")?.num()),
+            "verticalScaling" => V::N(raw("vscale")?.num()),
+            "isAutoLeading" => V::B(!m.contains_key("leading_px")),
+            "leftMargin" => V::N(raw("ind_l")?.num()),
+            "rightMargin" => V::N(raw("ind_r")?.num()),
+            "firstLineIndent" => V::N(raw("ind_f")?.num()),
+            "spaceBefore" => V::N(raw("sp_b")?.num()),
+            "spaceAfter" => V::N(raw("sp_a")?.num()),
             "justification" => st(["alignLeft", "alignCenter", "alignRight"][(raw("align")?.num().max(0.) as usize).min(2)]),
             "length" | "toString" => return self.member(st(self.text(&V::Style(c, l, p, m.clone()))?), k),
-            _ => V::Nat(k.into(), Some(Box::new(V::Style(c, l, p, m.clone())))),
+            _ if k.starts_with("set") || str_fn(k) => V::Nat(k.into(), Some(Box::new(V::Style(c, l, p, m.clone())))),
+            _ => return Err(format!("Gaya teks tidak punya '{k}'")),
         })
     }
     fn style_set(&self, c: u64, l: u64, p: u64, m: &Rc<BTreeMap<String, Value>>, f: &str, a: &[V]) -> R<V> {
-        if a.len() > 1 { return Err(format!("{f}: gaya untuk sebagian huruf belum didukung")) }
+        if a.len() > 1 {
+            // Gaya untuk sebagian huruf: (nilai, huruf pertama, banyaknya).
+            let one = self.style_set(c, l, p, &Rc::default(), f, &a[..1])?;
+            let V::Style(.., one) = one else { return Err("Gaya teks tidak dikenal".into()) };
+            let mut s = crate::rich::Style::default();
+            for (k, v) in one.iter() {
+                match k.as_str() {
+                    "size" => s.size = Some(v.num()), "font" => s.font = Some(v.text().into()), "fill" => s.fill = Some(v.color()), "stroke" => s.stroke = Some(v.color()), "stroke_width" => s.stroke_width = Some(v.num()), "tracking" => s.tracking = Some(v.num()), "baseline" => s.baseline = Some(v.num()),
+                    "fill_on" => s.fill_on = Some(v.num() > 0.5), "bold" => s.bold = Some(v.num() > 0.5), "italic" => s.italic = Some(v.num() > 0.5), "script" => s.script = Some(v.num() as u8), "hscale" => s.hscale = Some(v.num()), "vscale" => s.vscale = Some(v.num()),
+                    _ => return Err(format!("{f} hanya berlaku untuk seluruh teks")),
+                }
+            }
+            let (from, n) = (self.n(a, 1, 0.)?.max(0.) as usize, self.n(a, 2, 1e9)?.max(0.) as usize);
+            let mut runs = crate::rich::parse(self.style_raw(c, l, m, "runs")?.text());
+            crate::rich::apply(&mut runs, from, from.saturating_add(n), &s);
+            let mut m = (**m).clone();
+            m.insert("runs".into(), Value::Text(crate::rich::write(&runs)));
+            return Ok(V::Style(c, l, p, Rc::new(m)));
+        }
         let v = self.arg(a, 0)?;
         let n = || self.num(&v).map(Value::Num);
         let col = || self.vec(&v).map(|x| Value::Color([x.first().copied().unwrap_or(0.), x.get(1).copied().unwrap_or(0.), x.get(2).copied().unwrap_or(0.), 1.]));
@@ -2062,6 +2118,18 @@ impl<'a> Vm<'a> {
             "setLeading" => ("leading_px", n()?),
             "setAutoLeading" => ("leading", if self.truthy(&v)? { Value::Num(120.) } else { self.style_raw(c, l, m, "leading")? }),
             "setAllCaps" => ("case", on()?),
+            "setSmallCaps" => ("case", Value::Num(if self.truthy(&v)? { 3. } else { 0. })),
+            "setFauxBold" => ("bold", on()?),
+            "setFauxItalic" => ("italic", on()?),
+            "setSuperscript" => ("script", on()?),
+            "setSubscript" => ("script", Value::Num(if self.truthy(&v)? { 2. } else { 0. })),
+            "setHorizontalScaling" => ("hscale", n()?),
+            "setVerticalScaling" => ("vscale", n()?),
+            "setLeftMargin" => ("ind_l", n()?),
+            "setRightMargin" => ("ind_r", n()?),
+            "setFirstLineIndent" => ("ind_f", n()?),
+            "setSpaceBefore" => ("sp_b", n()?),
+            "setSpaceAfter" => ("sp_a", n()?),
             "setJustification" => ("align", Value::Num(match &*self.text(&v)? { "alignLeft" => 0., "alignRight" => 2., _ => 1. })),
             _ => return Err(format!("Gaya teks tidak punya '{f}'")),
         };
@@ -2206,7 +2274,13 @@ impl<'a> Vm<'a> {
 }
 
 /// Fungsi yang dimiliki setiap properti dan boleh dipanggil tanpa menyebut propertinya.
-const PROP_FN: &[&str] = &["wiggle", "temporalWiggle", "smooth", "loopOut", "loopIn", "loopOutDuration", "loopInDuration", "valueAtTime", "velocityAtTime", "speedAtTime", "key", "nearestKey"];
+/// Jalur berkas proyek yang sedang dibuka, untuk `thisProject.fullPath`.
+pub static HOME: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// Fungsi teks yang juga boleh dipanggil pada gaya teks.
+fn str_fn(k: &str) -> bool {
+    matches!(k, "split" | "toUpperCase" | "toLowerCase" | "replace" | "replaceAll" | "slice" | "substring" | "substr" | "charAt" | "charCodeAt" | "indexOf" | "lastIndexOf" | "trim" | "trimStart" | "trimEnd" | "includes" | "startsWith" | "endsWith" | "padStart" | "padEnd" | "repeat" | "concat" | "match" | "search" | "at" | "codePointAt")
+}
+const PROP_FN: &[&str] = &["wiggle", "temporalWiggle", "smooth", "loopOut", "loopIn", "loopOutDuration", "loopInDuration", "valueAtTime", "velocityAtTime", "speedAtTime", "key", "nearestKey", "nextKey", "previousKey"];
 fn int(n: f64) -> i32 {
     if n.is_finite() { n.trunc().rem_euclid(4_294_967_296.) as u32 as i32 } else { 0 }
 }
@@ -2477,5 +2551,40 @@ mod tests {
             let r = hsl_to_rgb(h[0], h[1], h[2]);
             assert!(c.iter().zip(r).all(|(a, b)| (a - b).abs() < 1e-9), "{c:?} {r:?}");
         }
+    }
+}
+#[cfg(test)]
+mod v16_tests {
+    use super::*;
+    use crate::{new_group, Comp, ItemKind, Marker};
+    #[test]
+    fn fungsi_tambahan_ekspresi() {
+        let mut p = Project::default();
+        let mut c = Comp::new(640, 360, 25., 4.);
+        (c.start, c.phase) = (50, -90.);
+        c.markers.push(Marker::at(1., "m"));
+        let mut l = Layer::new("teks", LayerKind::Text, 4., [640., 360.]);
+        l.note = "judul".into();
+        l.three_d = true;
+        l.tr_mut("rotation").set_key(1., Value::Num(10.));
+        l.tr_mut("rotation").set_key(2., Value::Num(20.));
+        let mut k = Layer::new("K", LayerKind::Camera, 4., [640., 360.]);
+        if let Some(q) = k.root.child_mut("camera").and_then(|g| g.prop_mut("zoom")) { q.value = Value::Num(777.) }
+        k.tr_mut("position").value = Value::V3([320., 180., -777.]);
+        c.layers = vec![l, k, Layer::new("L", LayerKind::Light, 4., [640., 360.])];
+        let id = p.add("c", ItemKind::Comp(c), None);
+        let c = p.comp(id).unwrap();
+        let l = &c.layers[0];
+        let _ = new_group("text", [1.; 2]);
+        let go = |s: &str, k: &str| run(s, &Env { proj: &p, comp: c, layer: l, prop: l.root.groups().find_map(|g| g.prop(k)).unwrap(), t: 1.5 }, Value::Num(0.));
+        let n = |s: &str| go(s, "rotation").unwrap_or_else(|e| panic!("{s}: {e}")).num();
+        assert_eq!([n("rotation.nextKey(time).value"), n("rotation.previousKey(time).value"), n("thisComp.layerByComment('judul').index"), n("thisComp.shutterPhase"), n("thisComp.displayStartTime")], [20., 10., 1., -90., 2.]);
+        assert_eq!([n("thisComp.layer('K').cameraOption.zoom"), n("thisComp.layer('L').lightOption.intensity"), n("materialOption.specularIntensity"), n("thisLayer.castsShadows"), n("eval('1+2')*2")], [777., 100., 30., 0., 6.]);
+        assert_eq!([n("thisProject.linearBlending ? 1 : 2"), n("thisComp.marker.key(1).url === '' ? 3 : 4"), n("fromCompVec([10,0])[0] > 1 ? 1 : 0")], [2., 3., 1.]);
+        assert!(go("text.sourceText.style.apaSaja", "rotation").is_err() && go("rotation.nextKey(3)", "rotation").is_err());
+        let st = text_style("text.sourceText.style.setFauxBold(true).setFontSize(20, 0, 2).setHorizontalScaling(50)", &Env { proj: &p, comp: c, layer: l, prop: l.root.child("text").unwrap().prop("text").unwrap(), t: 0. }, Value::Text("abcd".into())).unwrap();
+        assert_eq!((st["bold"].num(), st["hscale"].num()), (1., 50.));
+        let r = crate::rich::parse(st["runs"].text());
+        assert!(r.len() == 1 && (r[0].a, r[0].z, r[0].s.size) == (0, 2, Some(20.)));
     }
 }

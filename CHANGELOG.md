@@ -1,5 +1,43 @@
 # Catatan perubahan
 
+## 1.6.0 (1 Januari 2027)
+Fokus: kekurangan berprioritas tinggi dari audit per item terhadap After Effects.
+
+**Path dan mask**
+- **Titik path dan mask** bisa ditambah, dihapus, diubah jenisnya, dan dipilih beberapa sekaligus; **Free Transform Points**, RotoBezier, Set First Vertex, dan Convert To Bezier Path
+- Mask bisa dikunci dan diberi warna; mode Lighten dan Darken; feather mendatar dan tegak terpisah
+
+**Teks**
+- **Ketik teks langsung di gambar**, lengkap dengan kursor, sorotan, dan kotak teks yang bisa ditarik
+- **Beberapa selector dalam satu animator**: Range, Wiggly, dan Expression, dengan Mode, Units, Smoothness, Ease High, dan Ease Low
+- 17 properti animator baru: Anchor Point, Z Position, Skew, Stroke, Fill Hue/Saturation/Brightness, Line Spacing, Character Offset, dan lainnya
+- Anchor Point Grouping, Grouping Alignment, Fill & Stroke, Inter-Character Blending, serta Path Options lengkap
+
+**Timeline**
+- **Pick whip** untuk parent dan properti; kolom In, Out, Duration, Stretch, Comment, dan Source Name
+- **Transform Box** di Graph Editor, Alt+seret untuk meregangkan keyframe, Mini-Flowchart (Tab), ganti sumber layer, dan dialog Pre-compose lengkap
+- Editor ekspresi dengan nomor baris, warna, saran kata, dan Expression Language Menu
+
+**Shape**
+- **Stroke Taper dan Stroke Wave**, tiga pasang Dash, **Twist**, **Wiggle Transform**, Skew pada grup, dan Blend Mode per isian
+- Warna Fill dan Stroke dipilih dari bilah alat sebelum menggambar
+
+**Render dan impor**
+- **Render Settings dan Output Module** seperti After Effects: kualitas, rentang waktu, frame rate, kanal, crop, resize, penomoran, tindakan sesudah render, dan **templat** yang bisa disimpan
+- **13 format baru**: ProRes 422 HQ/422/LT/Proxy, QuickTime Animation, DNxHR, AVI lossless, urutan JPEG/TIFF/Targa/DPX, MP3, dan AIFF
+- Jeda, perkiraan sisa waktu, urutan antrean yang bisa diubah, pola nama berkas, dan suara saat selesai
+- **Interpret Footage**: alpha premultiplied atau diabaikan, Invert Alpha, pemisahan field, dan Pixel Aspect Ratio
+- **Preferences** sembilan halaman; label dan komentar untuk item Project; Start Timecode, drop-frame, Shutter Phase, dan Preserve saat bersarang
+
+**Efek**
+- **15 efek utama mendapat kendali lengkap**: Hue/Saturation, Glow, Fractal Noise (18 jenis), Turbulent Displace, Audio Spectrum, Black & White, Colorama, Warp Stabilizer, Selective Color, Caustics, Transform, Shatter, Color Grade, Green Screen Pro, dan Particle World
+
+**Kamera, lampu, ekspresi**
+- **Camera Settings** dengan preset lensa 15-200 mm, sudut pandang, dan F-Stop; **Iris Shape** dan Highlight; **Light Settings** dan Falloff
+- Ekspresi: thisProject, colorDepth, layerByComment, nextKey/previousKey, cameraOption, lightOption, materialOption, eval, dan gaya untuk sebagian huruf
+
+Proyek lama terbuka dan tampil sama seperti sebelumnya.
+
 ## 1.5.0 (1 Januari 2027)
 Fokus: seluruh daftar kekurangan dari audit terhadap After Effects dikerjakan dalam satu rilis.
 

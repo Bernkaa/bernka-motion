@@ -118,6 +118,7 @@ impl eframe::App for App {
         let title = format!("{}{} — Bernka Motion", if self.dirty() { "● " } else { "" }, self.path.as_ref().and_then(|p| p.file_stem()).map_or("Tanpa judul".into(), |s| s.to_string_lossy()));
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            if let Ok(mut h) = bm_core::expr::HOME.lock() { *h = self.path.as_ref().map_or(String::new(), |p| p.to_string_lossy().into_owned()) }
             self.title = title;
         }
 
