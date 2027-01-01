@@ -91,7 +91,8 @@ pub fn trace(q: &[[f64; 2]], tol: f64) -> BPath {
         let d = [b[0] - a[0], b[1] - a[1]];
         let l = dist(&d, &[0.; 2]).max(1e-9);
         // Belokan tajam tetap tajam.
-        if (da + db) / l > 1.6 { return BPt::corner(c[0], c[1]) }
+        let turn = ((c[0] - a[0]) * (b[0] - c[0]) + (c[1] - a[1]) * (b[1] - c[1])) / (da * db).max(1e-12);
+        if turn < 0.25 { return BPt::corner(c[0], c[1]) }
         BPt { p: c, i: [-d[0] / l * da / 3., -d[1] / l * da / 3.], o: [d[0] / l * db / 3., d[1] / l * db / 3.] }
     }).collect() }
 }

@@ -303,3 +303,32 @@ fn gradient(ui: &mut Ui, id: egui::Id, t: &str) -> Option<String> {
     });
     out.then(|| gradient_text(&v))
 }
+/// Garis patah tanpa duri: titik yang nyaris berimpit dibuang dan garis diputus di sudut lancip,
+/// karena egui memanjangkan sambungan sudut lancip sampai jauh keluar.
+pub fn polyline(v: Vec<egui::Pos2>, closed: bool, st: Stroke) -> egui::Shape {
+    let mut q: Vec<egui::Pos2> = Vec::with_capacity(v.len() + 1);
+    for p in v { if q.last().map_or(true, |l| l.distance(p) > 0.35) { q.push(p) } }
+    if closed && q.len() > 2 {
+        while q.len() > 2 && q[0].distance(q[q.len() - 1]) < 0.35 { q.pop(); }
+        q.push(q[0]);
+    }
+    let (mut out, mut a) = (vec![], 0);
+    for i in 1..q.len().saturating_sub(1) {
+        if (q[i] - q[i - 1]).normalized().dot((q[i + 1] - q[i]).normalized()) < -0.2 { out.push(egui::Shape::line(q[a..=i].to_vec(), st)); a = i }
+    }
+    if q.len() > a + 1 { out.push(egui::Shape::line(q[a..].to_vec(), st)) }
+    egui::Shape::Vec(out)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn garis_diputus_di_sudut_lancip() {
+        let p = |x: f32, y: f32| egui::pos2(x, y);
+        let n = |s| if let egui::Shape::Vec(v) = s { v.len() } else { 0 };
+        let st = Stroke::new(1f32, EMBER);
+        assert_eq!(n(polyline(vec![p(0., 0.), p(10., 0.), p(10., 10.)], false, st)), 1);
+        assert_eq!(n(polyline(vec![p(0., 0.), p(10., 0.), p(0., 0.5)], false, st)), 2);
+        assert_eq!(n(polyline(vec![p(0., 0.), p(0., 0.)], false, st)), 0);
+    }
+}

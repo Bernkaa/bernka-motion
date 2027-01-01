@@ -60,9 +60,9 @@ impl App {
             let col = if nc == 1 { MINT } else { COLS[k] };
             if let Some(e) = &post {
                 pt.extend(egui::Shape::dashed_line(&line(&raw), Stroke::new(1f32, col.gamma_multiply(0.5)), 4., 4.));
-                pt.add(egui::Shape::line(line(e), Stroke::new(1.8f32, col)));
+                pt.add(crate::widgets::polyline(line(e), false, Stroke::new(1.8f32, col)));
             } else {
-                pt.add(egui::Shape::line(line(&raw), Stroke::new(1.8f32, col)));
+                pt.add(crate::widgets::polyline(line(&raw), false, Stroke::new(1.8f32, col)));
             }
         }
         // Keyframe dan gagang.

@@ -3,7 +3,7 @@ use crate::state::*;
 use crate::theme::*;
 use crate::viewer::Plane;
 use bm_core::{assist, *};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Shape, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Stroke};
 use egui_phosphor::regular as ic;
 use std::time::Instant;
 
@@ -147,7 +147,7 @@ impl App {
     pub fn paint_overlay(&mut self, pt: &egui::Painter, m: Option<Pos2>, to: &dyn Fn([f64; 2]) -> Pos2) {
         if let Some(s) = self.paint.sketch.as_ref() {
             let v: Vec<Pos2> = s.line.iter().map(|q| to(*q)).collect();
-            if v.len() > 1 { pt.add(Shape::line(v, Stroke::new(1.5f32, EMBER))); }
+            if v.len() > 1 { pt.add(crate::widgets::polyline(v, false, Stroke::new(1.5f32, EMBER))); }
         }
         if !is_paint(self.tool) { return }
         let p = self.vproj();
@@ -160,7 +160,7 @@ impl App {
         if let (Some(s), Some(pl)) = (&u.now, &pl) {
             let v: Vec<Pos2> = s.pts.iter().filter_map(|q| pl.fwd(q.0)).map(to).collect();
             let col = match self.tool { Tool::Brush => crate::widgets::to32(u.color), Tool::Eraser => ROSE.gamma_multiply(0.5), Tool::Liquify => SKY.gamma_multiply(0.25), _ => MINT.gamma_multiply(0.45) }.gamma_multiply(u.opacity as f32 / 100.);
-            if v.len() > 1 { pt.add(Shape::line(v, Stroke::new(rad * 2., col))); } else if let Some(o) = v.first() { pt.circle_filled(*o, rad, col); }
+            if v.len() > 1 { pt.add(crate::widgets::polyline(v, false, Stroke::new(rad * 2., col))); } else if let Some(o) = v.first() { pt.circle_filled(*o, rad, col); }
         }
         let cross = |o: Pos2| for (s, c) in [(3f32, Color32::from_black_alpha(160)), (1.5f32, MINT)] { pt.line_segment([o - vec2(8., 0.), o + vec2(8., 0.)], Stroke::new(s, c)); pt.line_segment([o - vec2(0., 8.), o + vec2(0., 8.)], Stroke::new(s, c)); };
         if let (Tool::Clone, Some(pl), Some(s)) = (self.tool, &pl, u.src) {

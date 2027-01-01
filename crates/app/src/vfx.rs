@@ -534,8 +534,8 @@ impl App {
                 if let Some(o) = self.fx_on(l, "fx.roto").and_then(|g| self.outline(c, l, g)) {
                     for v in o.iter() {
                         let v: Vec<Pos2> = v.iter().filter_map(|q| map.fwd(*q)).map(to).collect();
-                        pt.add(Shape::line(v.clone(), Stroke::new(3f32, Color32::from_black_alpha(140))));
-                        pt.add(Shape::line(v, Stroke::new(1.5f32, MINT)));
+                        pt.add(crate::widgets::polyline(v.clone(), false, Stroke::new(3f32, Color32::from_black_alpha(140))));
+                        pt.add(crate::widgets::polyline(v, false, Stroke::new(1.5f32, MINT)));
                     }
                 }
             }

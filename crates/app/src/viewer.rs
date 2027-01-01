@@ -532,7 +532,7 @@ impl App {
             if let Some(b) = self.layer_bounds(id) {
                 let q: Vec<Pos2> = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].iter().filter_map(|k| pl.fwd(*k)).map(to).collect();
                 if q.len() == 4 {
-                    pt.add(egui::Shape::closed_line(q.clone(), Stroke::new(1f32, col)));
+                    pt.add(crate::widgets::polyline(q.clone(), true, Stroke::new(1f32, col)));
                     if self.tool == Tool::Select && !l.lock && self.view.layer.is_none() {
                         for i in 0..4 {
                             for h in [q[i], q[i].lerp(q[(i + 1) % 4], 0.5)] {
@@ -550,7 +550,7 @@ impl App {
                 let f = |v: [f64; 3]| sp.fwd(v).map_or(Pos2::new(-1e4, -1e4), to);
                 let n = (((z - a) * c.fps) as usize).clamp(2, 400);
                 let line: Vec<Pos2> = (0..=n).map(|i| f(pos.at(a + (z - a) * i as f64 / n as f64).v3())).collect();
-                pt.add(egui::Shape::line(line.clone(), Stroke::new(1f32, col)));
+                pt.add(crate::widgets::polyline(line.clone(), false, Stroke::new(1f32, col)));
                 if n < 200 {
                     line.iter().for_each(|q| { pt.circle_filled(*q, 1.6, col); });
                 }
@@ -582,7 +582,7 @@ impl App {
                 let f = |q: [f64; 2]| pl.fwd(xf(q)).map(to);
                 let line: Vec<Pos2> = path.flatten(16).into_iter().filter_map(f).collect();
                 if line.len() > 1 {
-                    pt.add(if path.closed { egui::Shape::closed_line(line, Stroke::new(1.5f32, MINT)) } else { egui::Shape::line(line, Stroke::new(1.5f32, MINT)) });
+                    pt.add(crate::widgets::polyline(line, path.closed, Stroke::new(1.5f32, MINT)));
                 }
                 if active || self.view.pen == Some((id, prop)) {
                     for q in &path.pts {
@@ -725,7 +725,7 @@ impl App {
             let col = if *add { MINT } else { ROSE }.gamma_multiply(0.45);
             let w = (self.fxui.brush * self.view.zoom * 2.).max(2.);
             let pt = ui.painter_at(self.view.area);
-            pt.add(egui::Shape::line(line, Stroke::new(w, col)));
+            pt.add(crate::widgets::polyline(line, false, Stroke::new(w, col)));
         }
         if self.fxui.rec.is_some() { ui.ctx().request_repaint() }
         if r.drag_stopped() {
