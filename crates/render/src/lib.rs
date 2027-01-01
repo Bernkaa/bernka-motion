@@ -8,6 +8,7 @@ pub use fx8::ocio_proc;
 mod fx9;
 mod fx10;
 mod fx11;
+mod fx16;
 pub use fx11::{crypto_hash, trace};
 /// Efek yang ditambahkan di 1.5.
 pub fn is_new(k: &str) -> bool { fx9::NEW.contains(&k) || k.starts_with("fx.ch_") || k.starts_with("fx.vr_") }
@@ -241,6 +242,8 @@ struct Light {
     dir: DVec3,
     cone: (f64, f64),
     radius: f64,
+    /// Falloff: jenis, radius, jarak.
+    fall: [f32; 3],
     /// Gelap dan lebar tepi lembut bayangan; `None` = tidak menjatuhkan bayangan.
     shadow: Option<(f32, f32)>,
 }
@@ -256,6 +259,11 @@ impl Light {
         }
         if self.radius > 0. && self.kind != 3 {
             k *= (1. - (dist / self.radius) as f32).max(0.).powi(2);
+        }
+        if self.fall[0] > 0. && self.kind != 3 {
+            // Penuh sampai Radius, lalu memudar: halus sepanjang Distance, atau menurut kuadrat jaraknya.
+            let (r, d) = (self.fall[1] as f64, (self.fall[2] as f64).max(1.));
+            k *= if dist <= r { 1. } else if self.fall[0] < 1.5 { 1. - buf::smooth(0., 1., ((dist - r) / d).min(1.) as f32) } else { (r.max(1.) / dist).powi(2).min(1.) as f32 };
         }
         (u, k)
     }
@@ -280,7 +288,7 @@ trait Img: Clone {
     fn dim(&self) -> Dim;
     fn half(&self, r: &Renderer) -> Self;
     /// Kabur di luar fokus dengan garis tengah `k` piksel.
-    fn defocus(&self, k: f32) -> Self;
+    fn defocus(&self, k: f32, iris: Option<[f32; 8]>) -> Self;
 }
 impl Img for Arc<Buf> {
     fn dim(&self) -> Dim {
@@ -289,7 +297,8 @@ impl Img for Arc<Buf> {
     fn half(&self, r: &Renderer) -> Self {
         r.cache.half(self)
     }
-    fn defocus(&self, k: f32) -> Self {
+    fn defocus(&self, k: f32, iris: Option<[f32; 8]>) -> Self {
+        if let Some(i) = iris { return Arc::new(lens(&self.pad(k as usize + 2), k, i)) }
         Arc::new(buf::gauss(&self.pad((k * 1.5) as usize + 1), k / 2., k / 2., false))
     }
 }
@@ -555,6 +564,7 @@ impl<'r> Renderer<'r> {
                 dir: m.transform_vector3(DVec3::Z).normalize_or_zero(),
                 cone: ((cone * (1. - p.n("feather") / 100.)).cos(), cone.cos()),
                 radius: p.n("radius"),
+                fall: [p.f("falloff"), p.f("f_radius"), p.f("f_dist")],
                 shadow: (p.b("shadows") && p.i("type") != 0).then(|| (p.f("darkness") / 100., p.f("diffusion"))),
             })
         }).collect()
@@ -711,7 +721,7 @@ impl<'r> Renderer<'r> {
                 let r = (ap * (z - focus).abs() / z * 0.5) as f32 * s;
                 let k = r * src.dim().scale / density(h, a).max(1e-3) as f32;
                 if k > 0.3 {
-                    src = src.defocus(k.min(200.));
+                    src = src.defocus(k.min(200.), sc.cam.iris);
                 }
             }
         }
@@ -1215,6 +1225,37 @@ fn light(q: Px, sc: &Scene, m: &Material, w: DVec3, n: DVec3, me: Option<u64>) -
         }
     }
     [(q[0] * d[0] + sp[0] * q[3]).clamp(0., q[3].max(1.)), (q[1] * d[1] + sp[1] * q[3]).clamp(0., q[3].max(1.)), (q[2] * d[2] + sp[2] * q[3]).clamp(0., q[3].max(1.)), q[3]]
+}
+/// Kabur lensa dengan bentuk bukaan dan sorotan yang membentuk cakram.
+fn lens(b: &Buf, r: f32, q: [f32; 8]) -> Buf {
+    use std::f32::consts::TAU;
+    let [sides, rot, round, asp, fringe, gain, th, sat] = q;
+    let r = r.min(120.);
+    let cnt = ((r * r * 1.1) as usize).clamp(40, 360);
+    let (ax, ay) = (asp.max(0.1).sqrt(), 1. / asp.max(0.1).sqrt());
+    let (rs, rc) = rot.to_radians().sin_cos();
+    let pts: Vec<(i32, i32, f32)> = (0..cnt).map(|i| {
+        let (d, a) = (((i as f32 + 0.5) / cnt as f32).sqrt(), i as f32 * 2.399_963);
+        let w = TAU / sides.max(3.);
+        let k = (w / 2.).cos() / ((a.rem_euclid(w)) - w / 2.).cos();
+        let k = k + (1. - k) * round;
+        let (x, y) = (a.sin() * d * r * k * ax, -a.cos() * d * r * k * ay);
+        // Diffraction Fringe menebalkan tepi cakram.
+        ((x * rc - y * rs).round() as i32, (x * rs + y * rc).round() as i32, 1. + fringe * 4. * buf::smooth(0.75, 1., d))
+    }).collect();
+    b.gen(|x, y| {
+        let (x, y) = (x as i32, y as i32);
+        let (mut a, mut n) = ([0f32; 4], 0f32);
+        for (dx, dy, w) in &pts {
+            let p = b.get(x + dx, y + dy);
+            let hot = if gain > 0. { buf::smooth(th - 0.02, (th + 0.05).max(th), buf::luma(p)) * gain * 12. } else { 0. };
+            let w = w * (1. + hot);
+            let p = if hot > 0. && sat > 0. { let l = buf::luma(p); [l + (p[0] - l) * (1. + sat), l + (p[1] - l) * (1. + sat), l + (p[2] - l) * (1. + sat), p[3]] } else { p };
+            for c in 0..4 { a[c] += p[c].max(0.) * w }
+            n += w;
+        }
+        buf::mul(a, 1. / n)
+    })
 }
 fn corners(b: Dim) -> [[f64; 2]; 4] {
     let s = b.scale as f64;

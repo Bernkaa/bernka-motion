@@ -159,7 +159,7 @@ fn at_px(m: &Buf, b: &Buf, x: f32, y: f32) -> Px {
 // ---------- Gerak kamera footage ----------
 type Key = (u64, i64);
 /// Gerak dari frame sumber `i` ke `i + 1`, dalam koordinat 0..1 terhadap lebar gambar.
-fn motion(cx: &Ctx, i: i64) -> Option<DMat3> {
+pub(crate) fn motion(cx: &Ctx, i: i64) -> Option<DMat3> {
     static C: OnceLock<Mutex<HashMap<Key, Option<DMat3>>>> = OnceLock::new();
     let LayerKind::Item(id) = cx.layer.kind else { return None };
     let f = cx.r.proj.footage(id).filter(|f| f.kind == FootageKind::Video || matches!(f.kind, FootageKind::Sequence { .. }))?;
@@ -192,7 +192,7 @@ fn source_index(cx: &Ctx) -> Option<i64> {
     Some((cx.r.source_time(cx.comp, cx.layer, cx.t) * cx.r.proj.footage(id)?.fps + 1e-3).floor() as i64)
 }
 /// Gambar `b` ditarik lewat `f`: piksel tujuan → piksel asal.
-fn pull(b: &Buf, out: &Buf, clamp: bool, f: impl Fn(f32, f32) -> [f32; 2] + Sync) -> Buf {
+pub(crate) fn pull(b: &Buf, out: &Buf, clamp: bool, f: impl Fn(f32, f32) -> [f32; 2] + Sync) -> Buf {
     let mut o = out.like();
     o.map(|x, y, _| { let q = f(x as f32 + 0.5, y as f32 + 0.5); if clamp { b.sample_clamp(q[0], q[1]) } else { b.sample(q[0], q[1]) } });
     o
@@ -262,7 +262,7 @@ fn liquify(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     pull(&b, &b, false, |x, y| { let d = f.at(x, y); [x + d[0] * a, y + d[1] * a] })
 }
 /// Titik berjarak `st` di sepanjang garis.
-fn along(p: &[[f32; 2]], st: f32) -> Vec<[f32; 2]> {
+pub(crate) fn along(p: &[[f32; 2]], st: f32) -> Vec<[f32; 2]> {
     let mut v = vec![p[0]];
     let mut left = st;
     for w in p.windows(2) {
@@ -273,7 +273,7 @@ fn along(p: &[[f32; 2]], st: f32) -> Vec<[f32; 2]> {
     }
     v
 }
-fn mask_of(p: &Params, cx: &Ctx, k: &str) -> Option<BPath> {
+pub(crate) fn mask_of(p: &Params, cx: &Ctx, k: &str) -> Option<BPath> {
     let n = p.i(k).checked_sub(1)?;
     let g = cx.layer.masks().nth(n)?;
     match (Params { group: g, ..*p }).get("path") { Value::Path(b) if b.pts.len() > 1 => Some(b), _ => None }
@@ -292,7 +292,7 @@ fn scattered(b: &Buf, pairs: &[([f32; 2], [f32; 2])], still: &[[f32; 2]]) -> Fie
     });
     f
 }
-fn inside(v: &[[f32; 2]], x: f32, y: f32) -> bool {
+pub(crate) fn inside(v: &[[f32; 2]], x: f32, y: f32) -> bool {
     let mut c = false;
     for i in 0..v.len() { let (a, b) = (v[i], v[(i + 1) % v.len()]); if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] { c = !c } }
     c
@@ -748,6 +748,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let Some(i) = source_index(cx) else { return b };
             let n = ((p.f("smooth") / 100. * 30.).round() as i64).clamp(1, 60);
             let meth = p.i("method");
+            let still = p.i("result") == 1;
             let (mut sum, mut wt) = (DMat3::IDENTITY, 1f64);
             for sg in [1i64, -1] {
                 let mut h = DMat3::IDENTITY;
@@ -761,12 +762,38 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
                 }
             }
             let mut m = sum * (1. / wt);
+            if still {
+                // No Motion: semua frame disamakan dengan frame tengah klip.
+                let mid = cx.r.proj.footage(if let LayerKind::Item(k) = cx.layer.kind { k } else { 0 }).map_or(i, |f| (f.dur * f.fps / 2.) as i64);
+                let mut h = DMat3::IDENTITY;
+                for k in 0..(mid - i).abs().min(1500) { let Some(q) = motion(cx, if mid > i { i + k } else { i - k - 1 }) else { break }; h = (if mid > i { q } else { q.inverse() }) * h; h *= 1. / h.z_axis.z }
+                m = h;
+            }
             if meth == 0 { let c = DVec2::new(0.5, (sh / sw) as f64 * 0.5); let d = bm_vision::planar::ap(&m, c) - c; m = DMat3::from_translation(d) }
             // `m` = ke mana isi frame ini seharusnya pergi.
             let inv = m.inverse();
-            let z = (p.f("zoom") / 100.).max(0.1);
             let (ed, mid) = (p.i("frame"), [sw / 2., sh / 2.]);
-            pull(&b, &b, ed == 1, |x, y| { let (u, v) = (((x + ox) - mid[0]) / z + mid[0], ((y + oy) - mid[1]) / z + mid[1]); let q = bm_vision::planar::ap(&inv, DVec2::new((u / sw) as f64, (v / sw) as f64)); [q.x as f32 * sw - ox, q.y as f32 * sw - oy] })
+            let mut z = (p.f("zoom") / 100.).max(0.1);
+            if ed == 3 {
+                // Perbesaran terkecil yang menutup seluruh bingkai pada frame-frame di sekitarnya.
+                let need = |z: f32| [[0., 0.], [sw, 0.], [sw, sh], [0., sh]].iter().all(|c| { let q = bm_vision::planar::ap(&inv, DVec2::new((((c[0] - mid[0]) / z + mid[0]) / sw) as f64, (((c[1] - mid[1]) / z + mid[1]) / sw) as f64)); q.x >= -1e-4 && q.x <= 1.0001 && q.y >= -1e-4 && q.y <= (sh / sw) as f64 + 1e-4 });
+                let top = (p.f("max") / 100.).max(1.);
+                let mut a = 1f32;
+                while a < top && !need(a) { a += 0.01 }
+                z = a.min(top) * (z / 1.08).max(1.);
+            }
+            let roll = p.f("rolling") / 100.;
+            let drift = if roll != 0. { motion(cx, i).map(|m| bm_vision::planar::ap(&m, DVec2::new(0.5, (sh / sw) as f64 * 0.5)) - DVec2::new(0.5, (sh / sw) as f64 * 0.5)) } else { None }.unwrap_or(DVec2::ZERO);
+            if ed == 4 { return crate::fx16::synth(b, p, cx, i, &inv, z) }
+            let o = pull(&b, &b, ed == 1, |x, y| { let (u, v) = (((x + ox) - mid[0]) / z + mid[0], ((y + oy) - mid[1]) / z + mid[1]); let q = bm_vision::planar::ap(&inv, DVec2::new((u / sw) as f64, (v / sw) as f64)); let d = drift * ((v / sh - 0.5) * roll) as f64; [(q.x + d.x) as f32 * sw - ox, (q.y + d.y) as f32 * sw - oy] });
+            if ed == 2 {
+                // Crop: bingkai tetap yang selalu terisi, sebesar Additional Scale.
+                let m = (1. - 1. / z.max(1.)) / 2.;
+                let mut o = o;
+                o.map(|x, y, q| { let (u, v) = ((x as f32 + 0.5 + ox) / sw, (y as f32 + 0.5 + oy) / sh); if u < m || v < m || u > 1. - m || v > 1. - m { [0.; 4] } else { q } });
+                return o;
+            }
+            o
         }
         "fx.blobby" => {
             let m = other(cx, p, "layer", s);
@@ -1219,7 +1246,7 @@ fn glowline(o: &mut Buf, a: Vec2, b: Vec2, r: f32, hard: f32, c: Px, op: f32) {
         if v > o.px[i][3] { o.px[i] = mul(c, v) }
     } }
 }
-fn lanczos(b: &Buf, x: f32, y: f32) -> Px {
+pub(crate) fn lanczos(b: &Buf, x: f32, y: f32) -> Px {
     let (x, y) = (x - 0.5, y - 0.5);
     let (i, j) = (x.floor(), y.floor());
     let k = |t: f32| { let t = t.abs(); if t < 1e-5 { 1. } else if t >= 3. { 0. } else { let a = PI * t; 3. * a.sin() * (a / 3.).sin() / (a * a) } };

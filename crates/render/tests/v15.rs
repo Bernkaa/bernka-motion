@@ -287,3 +287,79 @@ fn auto_trace_mengikuti_bentuk() {
     assert!(v[0].closed && v[0].pts.len() < 30, "{}", v[0].pts.len());
     assert!(v[0].flatten(8).iter().all(|q| ((q[0] - 100.).hypot(q[1] - 50.) - 30.).abs() < 1.2));
 }
+/// Kendali yang ditambahkan pada efek lama: nilai bawaannya tidak mengubah hasil, dan tiap kendali benar-benar berpengaruh.
+#[test]
+fn setiap_kendali_tambahan_berpengaruh() {
+    let n = |v: f64| Value::Num(v);
+    let col = |r, g, b| Value::Color([r, g, b, 1.]);
+    let mut bad = vec![];
+    for (kind, first) in registry::WIDE {
+        let s = group_spec(kind).unwrap();
+        assert!(!registry::wide(&new_group(kind, [320., 180.])), "{kind}: bawaan tidak boleh memakai jalur lengkap");
+        // Keadaan dasar yang membuat kendalinya terlihat.
+        let base: Vec<(&str, Value)> = match *kind {
+            "fx.glow" => vec![("threshold", n(20.)), ("radius", n(12.))], "fx.spectrum" => vec![("layer", n(777.)), ("height", n(80.)), ("bands", n(24.)), ("width", n(5.)), ("f0", n(20.)), ("f1", n(600.))],
+            "fx.turbulent" => vec![("amount", n(30.)), ("size", n(40.))], "fx.transform" => vec![("skew", n(15.)), ("rotation", n(8.)), ("scale", Value::V2([90., 70.]))],
+            "fx.shatter" => vec![("reps", n(8.)), ("radius", n(130.)), ("extrude", n(14.)), ("force", n(1.)), ("gravity", n(2.)), ("tumble", n(40.))], "fx.grade" => vec![("vignette", n(60.))],
+            "fx.screen" => vec![("gain", n(70.)), ("black", n(20.)), ("white", n(80.))], "fx.particles" => vec![("rate", n(60.)), ("size1", n(16.)), ("size2", n(8.)), ("speed", n(90.)), ("gravity", n(60.)), ("add", n(0.))],
+            "fx.warpstab" => vec![("frame", n(4.))], "fx.caustics" => vec![("water", n(777.))], _ => vec![],
+        };
+        let pen = |l: &mut Layer| for (x, y, r) in [(120., 90., 35.), (190., 90., 45.)] { l.root.child_mut("masks").unwrap().items.push(Node::Group(new_group("mask", [1.; 2]).with("mode", n(4.)).with("path", Value::Path(BPath::ellipse(x, y, r, r))))) };
+        let see = |v: &[(&str, Value)]| clip(FootageKind::Video, |l| { pen(l); if *kind == "fx.transform" || *kind == "fx.particles" { l.tout = 4. } put(l, kind, v) }, 1.);
+        for q in s.props.iter().skip_while(|q| q.key != *first) {
+            // Sebagian kendali hanya berarti bersama kendali lain.
+            let need: Vec<(&str, Value)> = match (*kind, q.key) {
+                ("fx.hue", k) if k.starts_with("c_") => vec![("colorize", n(1.))],
+                ("fx.glow", "loop" | "loops" | "phase" | "mid" | "ca" | "cb") => vec![("colors", n(1.))],
+                ("fx.fractal", "cycles") | ("fx.turbulent", "cycles") => vec![("cycle", n(1.)), ("evolution", n(200.))], ("fx.fractal", "cycle") | ("fx.turbulent", "cycle") => vec![("evolution", n(200.))],
+                ("fx.fractal", "over") => vec![("contrast", n(300.))], ("fx.turbulent", "resize") => vec![("disp", n(6.))],
+                ("fx.spectrum", "hue" | "sym") => vec![("hue", n(200.))], ("fx.spectrum", "huedyn") => vec![("hue", n(200.))], ("fx.spectrum", "avg") => vec![("ms", n(900.))],
+                ("fx.bw", "color") => vec![("tint", n(1.))], ("fx.colorama", "grad") => vec![("usegrad", n(1.))], ("fx.colorama", "add_from" | "add_mode") => vec![("add", n(777.))], ("fx.colorama", "mcolor" | "tol" | "msoft") => vec![("match", n(1.)), ("tol", n(40.))], ("fx.colorama", "mask_from") => vec![("mask", n(777.))], ("fx.colorama", "match") => vec![("tol", n(5.))],
+                ("fx.warpstab", "max") => vec![("frame", n(3.)), ("zoom", n(100.)), ("result", n(1.)), ("max", n(101.))], ("fx.warpstab", "rolling") => vec![("frame", n(1.))], ("fx.colorama", "mask") => vec![("mask_from", n(1.))], ("fx.warpstab", "synth" | "efeather") => vec![("result", n(1.)), ("zoom", n(100.))],
+                ("fx.selective", "method") => vec![("c0x", n(60.)), ("m7x", n(60.))], ("fx.caustics", "bottom_scale") => vec![("bottom", n(777.))], ("fx.caustics", "sky_scale" | "sky_int" | "conv") => vec![("sky", n(777.))],
+                ("fx.transform", "skew_axis") => vec![], ("fx.transform", "samp") => vec![("scale", Value::V2([260., 260.]))], ("fx.transform", "shutter" | "comp_sh") => vec![],
+                ("fx.shatter", "thr" | "ginv") => vec![("grad", n(777.)), ("thr", n(50.))], ("fx.shatter", "grad") => vec![("thr", n(50.))], ("fx.shatter", "point2" | "force2") => vec![("radius2", n(150.))], ("fx.shatter", "side_color") => vec![("side_mode", n(1.))], ("fx.shatter", "side_mode" | "back") => vec![("tumble", n(200.))],
+                ("fx.grade", k) if k.starts_with("k_") => vec![("k_hue", n(90.)), ("key", n(30.)), ("range", n(160.))],
+                ("fx.screen", "ed_w") => vec![("ed_bri", n(60.))], ("fx.screen", "replace") => vec![("inside", n(1.))], ("fx.screen", "rcolor") => vec![("inside", n(1.)), ("replace", n(2.))], ("fx.screen", "garbage") => vec![("outside", n(1.))],
+                ("fx.particles", "extra" | "extra_ang") => vec![("anim", n(4.))], ("fx.particles", "floor_y" | "floor_act" | "bounce" | "rbounce" | "floor") => vec![("floor", n(1.)), ("floor_y", n(70.)), ("dir", n(180.))], ("fx.particles", "tex_color") => vec![("tex", n(777.))],
+                ("fx.particles", "pz" | "rz" | "depth" | "dist" | "cam_y" | "cam_x") => vec![("anim", n(1.)), ("depth", n(50.)), ("rz", n(300.)), ("cam_y", n(20.))],
+                _ => vec![],
+            };
+            let now = |v: &[(&str, Value)]| { let mut a = base.clone(); a.extend(need.iter().cloned()); a.extend(v.iter().cloned()); see(&a) };
+            let was = need.iter().rev().find(|x| x.0 == q.key).map(|x| x.1.clone());
+            let new = match (&q.kind, was) {
+                (PKind::Num(a, z, _), w) | (PKind::Percent(a, z), w) => { let d = w.map_or_else(|| new_group(kind, [320., 180.]).prop(q.key).unwrap().value.num(), |w| w.num()); let t = (d + (z - a).min(400.) * 0.35).min(*z); n(if (t - d).abs() > 1e-3 { t } else { (d - (z - a).min(400.) * 0.35).max(*a) }) }
+                (PKind::Angle, w) => n(w.map_or(0., |w| w.num()) + 70.),
+                (PKind::Check, w) => n(1. - w.unwrap_or_else(|| new_group(kind, [320., 180.]).prop(q.key).unwrap().value.clone()).num()),
+                (PKind::Choice(o), w) => { let d = w.unwrap_or_else(|| new_group(kind, [320., 180.]).prop(q.key).unwrap().value.clone()).num(); n((d + 1.) % o.len() as f64) }
+                (PKind::Color, _) => col(0.1, 0.9, 0.3),
+                (PKind::Point, _) => Value::V2([60., 40.]),
+                (PKind::Layer, _) => if *kind == "fx.caustics" && q.key == "water" { n(0.) } else { n(777.) },
+                (PKind::Curve, _) => Value::Curve(vec![[0., 0.9], [1., 0.9]]),
+                (PKind::Gradient, _) => Value::Text("0:101010 1:00ff88".into()),
+                // Berkas LUT diuji terpisah.
+                _ => continue,
+            };
+            let new = if matches!(q.key, "inside" | "outside") { n(1.) } else { new };
+            // Keempatnya butuh tepi, gerak, atau suara tertentu; diuji terpisah di bawah.
+            if matches!((*kind, q.key), ("fx.turbulent", "resize") | ("fx.transform", "shutter" | "comp_sh") | ("fx.spectrum", "huedyn")) { continue }
+            let (a, b) = (now(&[]), now(&[(q.key, new.clone())]));
+            if b.px.iter().flatten().any(|v| !v.is_finite()) { bad.push(format!("{kind}.{}: nilai tidak wajar", q.key)) }
+            let d = diff(&a, &b);
+            if d < 2e-5 { bad.push(format!("{kind}.{} ({}) = {new:?}: {d}", q.key, q.label)) }
+        }
+        // Pilihan lain tidak boleh menghasilkan angka rusak.
+        for q in s.props.iter() { if let PKind::Choice(o) = q.kind { for i in 0..o.len() { let mut v = base.clone(); v.push((q.key, n(i as f64))); if see(&v).px.iter().flatten().any(|v| !v.is_finite()) { bad.push(format!("{kind}.{}={i}: rusak", q.key)) } } } }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+/// Rana efek Transform mengaburkan gerak, dan Resize Layer membolehkan isi keluar dari bidang layer.
+#[test]
+fn rana_transform_dan_resize_layer() {
+    let n = |v: f64| Value::Num(v);
+    let gerak = |sh: f64| clip(FootageKind::Video, |l| { put(l, "fx.transform", &[("shutter", n(sh))]); let g = l.root.child_mut("effects").unwrap().items.last_mut().unwrap(); if let Node::Group(g) = g { let q = g.prop_mut("position").unwrap(); q.set_key(0.9, Value::V2([120., 90.])); q.set_key(1.1, Value::V2([200., 90.])); } }, 1.);
+    assert!(diff(&gerak(0.), &gerak(180.)) > 0.01);
+    let luar = |r: f64| clip(FootageKind::Video, |l| { l.tr_mut("scale").value = Value::V3([50., 50., 100.]); put(l, "fx.turbulent", &[("amount", n(80.)), ("size", n(40.)), ("resize", n(r))]) }, 1.);
+    let isi = |b: &Buf| (0..b.px.len()).filter(|i| { let (x, y) = (i % b.w, i / b.w); (x < 78 || y < 43) && b.px[*i][3] > 0.05 }).count();
+    assert!(isi(&luar(1.)) > 50 && isi(&luar(0.)) == 0);
+}

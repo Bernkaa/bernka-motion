@@ -16,10 +16,10 @@ fn lut(l: &[f32], x: f32) -> f32 {
     let i = (f as usize).min(l.len() - 2);
     lerp(l[i], l[i + 1], f - i as f32)
 }
-fn y709(c: [f32; 3]) -> f32 {
+pub(crate) fn y709(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
-fn hue_of(c: [f32; 3]) -> (f32, f32) {
+pub(crate) fn hue_of(c: [f32; 3]) -> (f32, f32) {
     let (mx, mn) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
     let d = mx - mn;
     if d < 1e-5 { return (0., 0.) }
@@ -30,7 +30,7 @@ fn hue_of(c: [f32; 3]) -> (f32, f32) {
 pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     match p.group.kind.as_str() {
         "fx.grade" => grade(b, p),
-        "fx.colorama" => colorama(b, p),
+        "fx.colorama" => colorama(b, p, cx),
         "fx.mesh" => {
             let k: Vec<[f32; 2]> = (0..16).map(|i| p.v2(&format!("p{}{}", i / 4 + 1, i % 4 + 1)).map(|v| v as f32)).collect();
             mesh_warp(&b, &k, cx.size.map(|v| v as f32), p.f("tension") / 100.)
@@ -51,6 +51,11 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
     let file = p.get("file");
     let table = crate::fx::lut3(file.text());
     let lut_a = k("lut");
+    let first = crate::fx::lut3(p.get("input").text());
+    let wave = |s: &str| if let Value::Curve(c) = p.get(s) { if c.iter().all(|q| (q[1] - 0.5).abs() < 1e-6) { None } else { Some(curve_lut(&c)) } } else { None };
+    let (hh, hs, hl, ls, ss) = (wave("hh"), wave("hs"), wave("hl"), wave("ls"), wave("ss"));
+    let (s0, s1, l0, l1) = (k("k_s0"), k("k_s1"), k("k_l0"), k("k_l1"));
+    let (show, kt, kc, kb) = (p.b("k_mask"), k("k_temp"), k("k_con"), p.f("k_blur") * b.scale);
     let (t, g) = (k("temp"), k("tint"));
     let wb = [1. + t * 0.35 + g * 0.1, 1. - g * 0.25, 1. - t * 0.35 + g * 0.1];
     let ex = 2f32.powf(p.f("exposure"));
@@ -62,8 +67,22 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
     let wheel = |s: &str| { let c = p.c(s); let m = (c[0] + c[1] + c[2]) / 3.; let l = m - 0.5; std::array::from_fn::<f32, 3, _>(|i| (c[i] - m) * 0.6 + l * 0.6) };
     let (ws, wm, wl) = (wheel("w_shadow"), wheel("w_mid"), wheel("w_high"));
     let (key, kw, kh, ks, kl) = (p.f("key") / 360., (p.f("range") / 360.).max(0.002), p.f("k_hue") / 360., k("k_sat"), k("k_light"));
-    let hsl_on = kh.abs() > 1e-5 || ks.abs() > 1e-4 || kl.abs() > 1e-4;
-    b.map_rgb(|c0| {
+    let hsl_on = kh.abs() > 1e-5 || ks.abs() > 1e-4 || kl.abs() > 1e-4 || kt != 0. || kc != 0. || show;
+    let key_of = |v: [f32; 3]| {
+        let (h, s) = hue_of(v);
+        let dist = { let d = (h - key).rem_euclid(1.); d.min(1. - d) };
+        let band = |x: f32, a: f32, z: f32| if a <= 0. && z >= 1. { 1. } else { smooth(a - 0.08, a + 0.001, x) * (1. - smooth(z - 0.001, z + 0.08, x)) };
+        (1. - smooth(kw * 0.5, kw, dist)) * smooth(0.02, 0.12, s) * band(s, s0, s1) * band(y709(v), l0, l1)
+    };
+    // Topeng yang diburamkan dihitung dari gambar masukan.
+    let soft = (hsl_on && kb > 0.2).then(|| { let mut m = b.clone(); m.map(|_, _, q| { let u = unmul(q); [key_of([u[0], u[1], u[2]]) * q[3], 0., 0., q[3]] }); gauss(&m, kb / 2., kb / 2., true) });
+    let bw = b.w;
+    b.map(|px, py, q0| {
+        if q0[3] <= 0. { return q0 }
+        let u = unmul(q0);
+        let c0 = [u[0], u[1], u[2]];
+        let c0 = match &first { Some(l) => l.at(c0), None => c0 };
+        let o = (|c0: [f32; 3]| -> [f32; 3] {
         // Eksposur dan keseimbangan putih dihitung di ruang linear seperti cahaya sebenarnya.
         let mut v: [f32; 3] = std::array::from_fn(|i| (c0[i].max(0.).powf(2.2) * ex).powf(1. / 2.2) * wb[i]);
         let y = y709(v).clamp(0., 1.);
@@ -83,12 +102,22 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
         let m = (1. - a - z).max(0.);
         v = std::array::from_fn(|i| v[i] + ws[i] * a + wm[i] * m + wl[i] * z);
         if !plain { v = std::array::from_fn(|i| lut(&c[0], lut(&c[i + 1], v[i]))) }
-        if hsl_on {
+        if hh.is_some() || hs.is_some() || hl.is_some() || ls.is_some() || ss.is_some() {
             let (h, s) = hue_of(v);
-            let dist = { let d = (h - key).rem_euclid(1.); d.min(1. - d) };
-            let w = (1. - smooth(kw * 0.5, kw, dist)) * smooth(0.02, 0.12, s);
+            let (y, on) = (y709(v), smooth(0.01, 0.1, s));
+            let g = |l: &Option<Vec<f32>>, x: f32| l.as_ref().map_or(0., |l| (lut(l, x) - 0.5) * 2.);
+            let (dh, mut ds, dl) = (g(&hh, h) * 0.5 * on, g(&hs, h), g(&hl, h) * on);
+            ds = (1. + ds) * (1. + g(&ls, y)) * (1. + g(&ss, s));
+            v = crate::fx::hsl(v, |x| x[0] = (x[0] + dh as f64).rem_euclid(1.));
+            let y2 = y709(v);
+            v = v.map(|x| ((y2 + (x - y2) * ds) * 2f32.powf(dl)).clamp(0., 1.));
+        }
+        if hsl_on {
+            let w = soft.as_ref().map_or_else(|| key_of(v), |m| m.px[py * bw + px][0]);
+            if show { return [w; 3] }
             if w > 0. {
                 let q = crate::fx::hsl(v, |x| { x[0] = (x[0] + kh as f64).rem_euclid(1.); x[1] *= 1. + ks as f64; x[2] *= 1. + kl as f64 });
+                let q = [q[0] * (1. + kt * 0.35), q[1], q[2] * (1. - kt * 0.35)].map(|x| (x - 0.5) * (1. + kc) + 0.5);
                 v = std::array::from_fn(|i| lerp(v[i], q[i], w));
             }
         }
@@ -101,7 +130,10 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
         if fade > 0. { v = v.map(|x| lerp(x, 0.09 + x * 0.83, fade)) }
         if let Some(t) = &table { let q = Lut::at(t, v); v = std::array::from_fn(|i| lerp(v[i], q[i], lut_a)) }
         v.map(|x| x.clamp(0., 1.))
+        })(c0);
+        premul([o[0], o[1], o[2], 1.], q0[3])
     });
+    if show { return b }
     let sharp = k("sharpen");
     if sharp > 0. {
         let g = gauss(&b, 0.9 * b.scale.max(0.6), 0.9 * b.scale.max(0.6), true);
@@ -110,13 +142,23 @@ fn grade(mut b: Buf, p: &Params) -> Buf {
     let vg = k("vignette");
     if vg != 0. {
         let (w, h) = (b.w as f32, b.h as f32);
+        let (round, mid, fe) = (k("v_round"), k("v_mid") * 1.2 + 0.4, (k("v_feather") * 0.9).max(0.01));
         b.map(|x, y, q| {
-            let r = ((x as f32 + 0.5) / w * 2. - 1.).hypot((y as f32 + 0.5) / h * 2. - 1.);
-            let k = 1. - vg * smooth(0.55, 1.45, r);
+            let (mut u, mut v) = ((x as f32 + 0.5) / w * 2. - 1., (y as f32 + 0.5) / h * 2. - 1.);
+            // Roundness ke arah lingkaran memperhitungkan bentuk bidang; ke arah negatif menjadi kotak.
+            if round > 0. { let m = w.max(h); u = lerp(u, u * w / m, round); v = lerp(v, v * h / m, round) }
+            let pw = 2. + (-round).max(0.) * 10.;
+            let r = if pw > 2. { (u.abs().powf(pw) + v.abs().powf(pw)).powf(1. / pw) } else { u.hypot(v) };
+            let k = 1. - vg * smooth(mid - fe, mid + fe, r);
             [(q[0] * k).min(q[3]), (q[1] * k).min(q[3]), (q[2] * k).min(q[3]), q[3]]
         });
     }
     b
+}
+pub(crate) fn phase_of(q: Px, src: usize) -> f32 {
+    let u = unmul(q);
+    let c = [u[0], u[1], u[2]];
+    match src { 0 => y709(c), 1 => hue_of(c).0, 2 => hue_of(c).1, 3 => c[0], 4 => c[1], 5 => c[2], _ => q[3] }
 }
 pub(crate) fn phase_colors(p: &Params) -> Vec<Px> {
     let own = ["c1", "c2", "c3", "c4"].map(|c| p.c(c));
@@ -130,15 +172,14 @@ pub(crate) fn phase_colors(p: &Params) -> Vec<Px> {
         _ => own.to_vec(),
     }
 }
-fn colorama(mut b: Buf, p: &Params) -> Buf {
+fn colorama(mut b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let (src, shift, rep, pal, bl, step) = (p.i("phase"), p.f("shift") / 360., p.f("cycles"), p.i("palette"), p.f("blend") / 100., p.b("hard"));
     let set = phase_colors(p);
     let n = set.len() as f32;
+    if bm_core::registry::wide(p.group) { return crate::fx16::colorama(b, p, cx) }
     b.map(|_, _, q| {
         if q[3] <= 0. { return q }
-        let u = unmul(q);
-        let c = [u[0], u[1], u[2]];
-        let v = match src { 0 => y709(c), 1 => hue_of(c).0, 2 => hue_of(c).1, 3 => c[0], 4 => c[1], 5 => c[2], _ => q[3] };
+        let v = phase_of(q, src);
         // Nilai 1 berhenti tepat sebelum kembali ke warna pertama.
         let f = (v.clamp(0., 1.) * rep * (1. - 1. / n * (pal != 0) as u32 as f32) + shift).rem_euclid(1.) * n;
         let i = f as usize % set.len();
@@ -196,7 +237,7 @@ pub(crate) fn ink(b: &Buf, path: &tiny_skia::Path, w: f32, off: [f64; 2]) -> Opt
     let st = Stroke { width: w.max(0.05), line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
     let o = vector::stroke(path, &st)?;
     let mut m = Buf::at(b.w, b.h, b.ox, b.oy, b.scale);
-    let d = vector::Draw { path: o, rule: FillRule::Winding, t: Transform::from_translate(off[0] as f32, off[1] as f32), paint: vector::Paint::Solid([1.; 4]), opacity: 1. };
+    let d = vector::Draw { path: o, rule: FillRule::Winding, t: Transform::from_translate(off[0] as f32, off[1] as f32), paint: vector::Paint::Solid([1.; 4]), opacity: 1., mode: bm_core::Blend::Normal };
     vector::paint(&mut m, &d);
     Some(m)
 }
@@ -338,7 +379,7 @@ fn lightning(b: Buf, p: &Params) -> Buf {
         let Some(path) = pb.finish() else { continue };
         let st = Stroke { width: t.w.max(0.7), line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
         let Some(q) = vector::stroke(&path, &st) else { continue };
-        vector::paint(&mut core, &vector::Draw { path: q, rule: FillRule::Winding, t: Transform::identity(), paint: vector::Paint::Solid([1.; 4]), opacity: t.a * (t.w / 0.7).min(1.) });
+        vector::paint(&mut core, &vector::Draw { path: q, rule: FillRule::Winding, t: Transform::identity(), paint: vector::Paint::Solid([1.; 4]), opacity: t.a * (t.w / 0.7).min(1.), mode: bm_core::Blend::Normal });
     }
     let r = p.f("glow") * s;
     let (co, go) = (p.f("opacity") / 100., p.f("glow_op") / 100.);
@@ -370,7 +411,7 @@ struct Piece {
     fade: f32,
 }
 /// Gambar kepingan dengan perspektif. `focal` = jarak kamera dalam piksel layer.
-fn draw_pieces(src: &Buf, back: Option<&Buf>, v: &[Piece], focal: f32, centre: [f32; 2], thick: f32, light: f32, out: &mut Buf) {
+fn draw_pieces(src: &Buf, back: Option<&Buf>, v: &[Piece], focal: f32, centre: [f32; 2], thick: f32, light: f32, side: Option<Px>, out: &mut Buf) {
     let s = src.scale;
     struct Face<'a> { z: f32, q: Vec<[f32; 2]>, inv: Mat3, tex: Option<&'a Buf>, flip: bool, shade: f32, col: Option<Px>, a: f32 }
     let project = |w: Vec3| { let k = focal / (focal + w.z).max(focal * 0.02); [((centre[0] + (w.x - centre[0]) * k) * s) - out.ox as f32, ((centre[1] + (w.y - centre[1]) * k) * s) - out.oy as f32] };
@@ -412,7 +453,7 @@ fn draw_pieces(src: &Buf, back: Option<&Buf>, v: &[Piece], focal: f32, centre: [
                 let outw = { let o = cc - (mid + m * Vec3::Z * thick / 2.); nn * nn.dot(o).signum() };
                 if outw.dot(ec) >= 0. { continue }
                 let t = [(a[0] + b[0]) / 2. * 0.96 + p.c[0] * 0.04, (a[1] + b[1]) / 2. * 0.96 + p.c[1] * 0.04];
-                let col = src.sample(t[0] * s - src.ox as f32, t[1] * s - src.oy as f32);
+                let col = side.unwrap_or_else(|| src.sample(t[0] * s - src.ox as f32, t[1] * s - src.oy as f32));
                 f.push(Face { z: cc.z + 0.005, q: [w0, w1, w2, w3].map(project).to_vec(), inv: Mat3::IDENTITY, tex: None, flip: false, shade: lit(outw) * 0.75, col: Some(col), a: p.fade });
             }
         }
@@ -552,32 +593,82 @@ fn extent(b: &Buf) -> [f32; 4] {
 fn shatter(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let lt = cx.layer.local(cx.t) as f32 - cx.layer.local(cx.layer.tin) as f32;
     let (t, sd) = (lt - p.f("start"), p.n("seed") as u64);
-    if t <= 0. || b.w < 2 || b.h < 2 { return b }
+    let wide = bm_core::registry::wide(p.group);
+    if t <= 0. && !wide || b.w < 2 || b.h < 2 { return b }
+    let t = t.max(0.);
     let e = extent(&b);
     let at = p.v2("point").map(|v| v as f32);
     let (rad, st, tum, gr, spread, depth) = (p.f("radius").max(1.), p.f("force"), p.f("tumble") / 100., p.f("gravity"), p.f("random") / 100., p.f("depth") / 100.);
     let (vis, speed) = (p.f("viscosity"), p.f("wave").max(1.));
-    let v: Vec<Piece> = tiles(p.i("pattern"), e[0], e[1], e[2], e[3], p.f("reps"), sd).into_iter().enumerate().map(|(i, poly)| {
+    let (at2, rad2, st2, gd) = (p.v2("point2").map(|v| v as f32), p.f("radius2"), p.f("force2"), { let a = p.f("gdir").to_radians(); (a.sin(), -a.cos()) });
+    let (gate, thr, ginv, mass) = (crate::fx::other(cx, p, "grad", b.scale), p.f("thr") / 100., p.b("ginv"), p.f("massvar") / 100.);
+    let pdir = p.f("pdir").to_radians();
+    let all = if pdir == 0. { tiles(p.i("pattern"), e[0], e[1], e[2], e[3], p.f("reps"), sd) } else {
+        // Pola diputar: petak dibuat di bidang yang lebih besar, diputar, lalu dipotong tepi gambar.
+        let (mx, my, r) = ((e[0] + e[2]) / 2., (e[1] + e[3]) / 2., (e[2] - e[0]).hypot(e[3] - e[1]) / 2.);
+        let (sn, cs) = pdir.sin_cos();
+        tiles(p.i("pattern"), mx - r, my - r, mx + r, my + r, p.f("reps"), sd).into_iter().map(|q| {
+            let mut q: Vec<[f32; 2]> = q.into_iter().map(|v| { let (x, y) = (v[0] - mx, v[1] - my); [mx + x * cs - y * sn, my + x * sn + y * cs] }).collect();
+            for (n, d) in [([1., 0.], e[2]), ([-1., 0.], -e[0]), ([0., 1.], e[3]), ([0., -1.], -e[1])] { q = clip(&q, n, d) }
+            q
+        }).filter(|q| q.len() > 2).collect()
+    };
+    let v: Vec<Piece> = all.into_iter().enumerate().map(|(i, poly)| {
         let c = centroid(&poly);
         let r = |k: u64| rnd(sd ^ hash(i as u64), k) as f32;
         let d = [c[0] - at[0], c[1] - at[1]];
         let l = d[0].hypot(d[1]);
         // Gelombang kejut merambat dari titik benturan; di luar jangkauan kepingan tetap diam.
         let age = if l > rad { 0. } else { (t - l / speed).max(0.) };
+        // Gaya kedua dan peta pemicu.
+        let d2 = [c[0] - at2[0], c[1] - at2[1]];
+        let l2 = d2[0].hypot(d2[1]);
+        let age2 = if l2 > rad2 { 0. } else { (t - l2 / speed).max(0.) };
+        let held = gate.as_ref().is_some_and(|m| { let q = m.sample_clamp(c[0] * m.scale - m.ox as f32, c[1] * m.scale - m.oy as f32); let v = luma(q); (if ginv { 1. - v } else { v }) < thr });
+        let (age, age2) = if held { (0., 0.) } else { (age, age2) };
+        let heavy = if wide { 1. / (1. + (r(9) - 0.5) * mass) } else { 1. };
         let g = if vis > 1e-3 { (1. - (-vis * age).exp()) / vis } else { age };
         let k = st * 160. * (1. - l / rad * 0.6) * (1. - spread * 0.6 * r(1));
         let (ux, uy) = if l > 1e-3 { (d[0] / l, d[1] / l) } else { (0., 0.) };
         let j = |n: u64| (r(n) - 0.5) * spread * 1.4;
-        let q = Vec3::new((ux * 0.9 + j(2)) * k * g, (uy * 0.9 + j(3)) * k * g + gr * 180. * age * age / 2., -(0.7 + 0.8 * r(4)) * k * g * depth);
+        let fall = gr * 180. * age.max(age2).powi(2) / 2.;
+        let mut q = Vec3::new((ux * 0.9 + j(2)) * k * g, (uy * 0.9 + j(3)) * k * g, -(0.7 + 0.8 * r(4)) * k * g * depth) * heavy;
+        if age2 > 0. {
+            let g = if vis > 1e-3 { (1. - (-vis * age2).exp()) / vis } else { age2 };
+            let k = st2 * 160. * (1. - l2 / rad2 * 0.6) * (1. - spread * 0.6 * r(1)) * heavy;
+            q += Vec3::new((d2[0] / l2.max(1e-3) * 0.9 + j(2)) * k * g, (d2[1] / l2.max(1e-3) * 0.9 + j(3)) * k * g, -(0.7 + 0.8 * r(4)) * k * g * depth);
+        }
+        q += Vec3::new(gd.0 * fall, gd.1 * fall, 0.);
+        let age = age.max(age2);
         let ax = Vec3::new(r(5) - 0.5 + uy, r(6) - 0.5 - ux, (r(7) - 0.5) * 0.7).normalize_or(Vec3::X);
-        Piece { poly, c, rot: Mat3::from_axis_angle(ax, age * tum * 7. * (0.4 + r(8))), pos: q, back: true, fade: 1. }
+        Piece { poly, c, rot: Mat3::from_axis_angle(ax, age * tum * 7. * (0.4 + r(8))), pos: q, back: true, fade: if wide { let moving = age > 0.; match p.i("render") { 1 if moving => 0., 2 if !moving => 0., _ => if moving { p.f("op") / 100. } else { 1. } } } else { 1. } }
     }).collect();
     let s = b.scale;
     // Kanvas keluaran mencakup ruang jatuhnya kepingan.
     let m = (((e[2] - e[0]).max(e[3] - e[1]) * 0.8 * s) as usize).min(1500);
     let mut o = b.pad(m).like();
-    let f = (e[2] - e[0]).max(e[3] - e[1]) * 1.4;
-    draw_pieces(&b, None, &v, f, [(e[0] + e[2]) / 2., (e[1] + e[3]) / 2.], p.f("extrude"), p.f("light") / 100., &mut o);
+    let big = (e[2] - e[0]).max(e[3] - e[1]);
+    let f = big * if wide { p.f("focal") } else { 1.4 };
+    let mid = [(e[0] + e[2]) / 2., (e[1] + e[3]) / 2.];
+    let mut v = v;
+    let ang = ["cam_x", "cam_y", "cam_z"].map(|k| p.f(k).to_radians());
+    let dolly = (p.f("dolly") / 100. - 1.) * f;
+    if ang != [0.; 3] || dolly != 0. {
+        // Kamera berputar mengelilingi tengah layer: sama dengan memutar semua kepingan ke arah sebaliknya.
+        let r = Mat3::from_euler(glam::EulerRot::YXZ, -ang[1], ang[0], ang[2]);
+        let m = Vec3::new(mid[0], mid[1], 0.);
+        for p in &mut v { let c = Vec3::new(p.c[0], p.c[1], 0.); p.pos = m + r * (c + p.pos - m) + Vec3::Z * dolly - c; p.rot = r * p.rot; }
+    }
+    if p.i("view") > 0 {
+        let pr = |w: Vec3| { let k = f / (f + w.z).max(f * 0.02); [(mid[0] + (w.x - mid[0]) * k) * s - o.ox as f32, (mid[1] + (w.y - mid[1]) * k) * s - o.oy as f32] };
+        let mut l = vec![];
+        for q in &v { let c = Vec3::new(q.c[0], q.c[1], 0.); let w: Vec<_> = q.poly.iter().map(|a| pr(q.rot * (Vec3::new(a[0], a[1], 0.) - c) + c + q.pos)).collect(); for i in 0..w.len() { l.push((w[i], w[(i + 1) % w.len()], 0.6, [0.85, 0.9, 1., 1.])) } }
+        if p.i("view") == 2 { for (at, r, c) in [(at, rad, [1., 0.55, 0.2, 1.]), (at2, rad2, [0.3, 0.9, 0.7, 1.])] { let q = |i: usize| { let a = i as f32 / 48. * std::f32::consts::TAU; pr(Vec3::new(at[0] + r * a.cos(), at[1] + r * a.sin(), 0.)) }; if r > 0. { for i in 0..48 { l.push((q(i), q(i + 1), 0.8, c)) } } } }
+        crate::fx3::lines(&mut o, &l, false);
+        return o;
+    }
+    let back = crate::fx::other(cx, p, "back", s).map(|m| { let mut k = b.like(); k.map(|x, y, _| m.sample((x as f32 + 0.5 + b.ox as f32) * m.scale / s - m.ox as f32, (y as f32 + 0.5 + b.oy as f32) * m.scale / s - m.oy as f32)); k });
+    draw_pieces(&b, back.as_ref(), &v, f, mid, p.f("extrude"), p.f("light") / 100., (p.i("side_mode") == 1).then(|| p.c("side_color")), &mut o);
     o
 }
 fn cards(b: Buf, p: &Params, cx: &Ctx) -> Buf {
@@ -614,12 +705,12 @@ fn cards(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let f = z[0].max(z[1]) * 1.6;
         let ctr = [z[0] / 2., z[1] / 2.];
         let li = p.f("light") / 100.;
-        draw_pieces(&b, None, &all, f, ctr, 0., li, &mut o);
+        draw_pieces(&b, None, &all, f, ctr, 0., li, None, &mut o);
         all = rear.into_iter().map(|mut q| { let hor = (q.rot * Vec3::X).x > 0.; q.rot *= if hor { Mat3::from_rotation_x(PI) } else { Mat3::from_rotation_y(PI) }; q }).collect();
-        draw_pieces(k, None, &all, f, ctr, 0., li, &mut o);
+        draw_pieces(k, None, &all, f, ctr, 0., li, None, &mut o);
         return o;
     }
-    draw_pieces(&b, None, &v, z[0].max(z[1]) * 1.6, [z[0] / 2., z[1] / 2.], 0., p.f("light") / 100., &mut o);
+    draw_pieces(&b, None, &v, z[0].max(z[1]) * 1.6, [z[0] / 2., z[1] / 2.], 0., p.f("light") / 100., None, &mut o);
     o
 }
 

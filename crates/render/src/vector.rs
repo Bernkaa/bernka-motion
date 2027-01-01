@@ -95,6 +95,8 @@ pub struct Draw {
     pub t: Transform,
     pub paint: Paint,
     pub opacity: f32,
+    /// Cara warnanya dicampur dengan isian di bawahnya.
+    pub mode: bm_core::Blend,
 }
 
 fn shape_paths(p: &Params) -> Option<Vec<BPath>> {
@@ -356,22 +358,45 @@ pub fn round(paths: &[BPath], r: f64) -> Vec<BPath> {
 
 fn modify(p: &Params, paths: &mut Vec<BPath>) {
     match p.group.kind.as_str() {
-        "shape.offset" => *paths = offset(paths, p.n("amount"), p.i("join"), p.n("miter")),
+        "shape.offset" => {
+            let n = p.n("copies").clamp(1., 100.).round() as usize;
+            *paths = if n > 1 { (0..n).flat_map(|i| offset(paths, p.n("amount") * (i as f64 + 1. + p.n("copy_offset")), p.i("join"), p.n("miter"))).collect() } else { offset(paths, p.n("amount"), p.i("join"), p.n("miter")) }
+        }
+        "shape.twist" => {
+            let (a, c) = (p.n("angle").to_radians(), p.v2("center"));
+            let far = paths.iter().flat_map(|b| &b.pts).map(|q| (q.p[0] - c[0]).hypot(q.p[1] - c[1])).fold(1e-6, f64::max);
+            let f = |q: [f64; 2]| { let d = [q[0] - c[0], q[1] - c[1]]; let (s, k) = (a * (1. - d[0].hypot(d[1]) / far)).sin_cos(); [c[0] + d[0] * k - d[1] * s, c[1] + d[0] * s + d[1] * k] };
+            for b in paths.iter_mut() { *b = BPath { pts: b.flatten(16).into_iter().map(|q| { let q = f(q); BPt::corner(q[0], q[1]) }).collect(), closed: b.closed } }
+        }
+        "shape.wigtf" => {
+            let (sp, co, seed) = (p.n("speed"), p.n("corr") / 100., p.n("seed") as u32);
+            let t = p.layer.local(p.t) * sp + p.n("tphase") / 360.;
+            let (an, pos, sc, rot) = (p.v2("anchor"), p.v2("position"), p.v2("scale"), p.f("rotation"));
+            for (k, b) in paths.iter_mut().enumerate() {
+                // Correlation 100% = semua path bergerak bersama.
+                let r = |n: u32| (noise3((k as f64 * (1. - co) * 3.7 + p.n("sphase") / 360.) as f32, n as f32 * 13.1, t as f32, seed) * 1.6).clamp(-1., 1.);
+                let m = Transform::from_translate(-an[0] as f32, -an[1] as f32).post_scale(1. + sc[0] as f32 / 100. * r(1), 1. + sc[1] as f32 / 100. * r(2)).post_concat(Transform::from_rotate(rot * r(3))).post_translate(an[0] as f32 + pos[0] as f32 * r(4), an[1] as f32 + pos[1] as f32 * r(5));
+                *b = xform(b, m);
+            }
+        }
         "shape.round" => *paths = round(paths, p.n("radius")),
         "shape.trim" => *paths = trim(paths, p.n("start") / 100., p.n("end") / 100., p.n("offset") / 360., p.i("mode") == 1),
         "shape.wiggle" => {
             let (sz, det, seed) = (p.n("size"), p.n("detail").clamp(1., 50.) as usize, p.n("seed") as u32);
-            let z = (p.layer.local(p.t) * p.n("speed")) as f32;
+            let z = (p.layer.local(p.t) * p.n("speed") + p.n("tphase") / 360.) as f32;
+            // Correlation menyatukan gerak titik yang berdekatan.
+            let (co, sph, smooth) = ((1. - p.f("corr") / 100.) * 2., p.f("sphase") / 360., p.i("points") == 1);
             for (k, b) in paths.iter_mut().enumerate() {
                 let mut pts = b.flatten(det);
                 if b.closed && pts.len() < 3 {
                     continue;
                 }
                 for (i, q) in pts.iter_mut().enumerate() {
-                    q[0] += noise3(i as f32 * 1.7, k as f32 * 9.1, z, seed) as f64 * sz;
-                    q[1] += noise3(i as f32 * 1.7 + 50., k as f32 * 9.1, z, seed ^ 77) as f64 * sz;
+                    q[0] += noise3(i as f32 * 1.7 * co + sph, k as f32 * 9.1, z, seed) as f64 * sz;
+                    q[1] += noise3(i as f32 * 1.7 * co + sph + 50., k as f32 * 9.1, z, seed ^ 77) as f64 * sz;
                 }
                 *b = BPath { pts: pts.iter().map(|q| BPt::corner(q[0], q[1])).collect(), closed: b.closed };
+                if smooth { bm_core::pathop::rotobezier(b) }
             }
         }
         "shape.zigzag" => {
@@ -433,10 +458,17 @@ fn gradient(p: &Params) -> Paint {
     stops.sort_by(|a, b| a.0.total_cmp(&b.0));
     Paint::Grad { radial: p.i("type") == 1, a: f("start"), b: f("end"), stops: std::sync::Arc::new(stops) }
 }
+/// Kemiringan `skew` derajat sepanjang sumbu `axis`.
+pub fn lean2(skew: f32, axis: f32) -> Transform {
+    if skew == 0. { return Transform::identity() }
+    Transform::from_rotate(-axis).post_concat(Transform::from_row(1., 0., -skew.clamp(-85., 85.).to_radians().tan(), 1., 0., 0.)).post_concat(Transform::from_rotate(axis))
+}
+fn mode_of(p: &Params) -> bm_core::Blend { bm_core::Blend::ALL.get(p.i("blend")).map_or(bm_core::Blend::Normal, |b| b.0) }
 pub fn tf2(p: &Params) -> Transform {
     let (a, o, s) = (p.v2("anchor"), p.v2("position"), p.v2("scale"));
     Transform::from_translate(-a[0] as f32, -a[1] as f32)
         .post_scale(s[0] as f32 / 100., s[1] as f32 / 100.)
+        .post_concat(lean2(p.f("skew"), p.f("skew_axis")))
         .post_concat(Transform::from_rotate(p.f("rotation")))
         .post_translate(o[0] as f32, o[1] as f32)
 }
@@ -445,7 +477,7 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
     let (mut paths, mut draws): (Vec<BPath>, Vec<Draw>) = (vec![], vec![]);
     // Awal tiap operan Merge Paths: satu bentuk, atau satu grup dengan semua lubangnya.
     let mut parts: Vec<usize> = vec![];
-    let mut own = (Transform::identity(), 1f32);
+    let mut own = (Transform::identity(), 1f32, bm_core::Blend::Normal);
     for n in &g.items {
         let Node::Group(c) = n else { continue };
         if !c.enabled {
@@ -453,7 +485,7 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
         }
         let p = Params { group: c, ..*base };
         match c.kind.as_str() {
-            "shape.transform" => own = (tf2(&p), p.f("opacity") / 100.),
+            "shape.transform" => own = (tf2(&p), p.f("opacity") / 100., mode_of(&p)),
             "shape.group" => {
                 let (a, b) = walk(base, c);
                 parts.push(paths.len());
@@ -472,7 +504,8 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
                         gradient(&p)
                     };
                     let rule = if p.i("rule") == 1 { FillRule::EvenOdd } else { FillRule::Winding };
-                    draws.push(Draw { path, rule, t: Transform::identity(), paint, opacity: p.f("opacity") / 100. });
+                    draws.push(Draw { path, rule, t: Transform::identity(), paint, opacity: p.f("opacity") / 100., mode: mode_of(&p) });
+                    if p.i("comp") == 1 { draws.rotate_right(1) }
                 }
             }
             "shape.stroke" | "shape.gstroke" => {
@@ -485,11 +518,13 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
                             miter_limit: p.f("miter").max(1.),
                             line_cap: [LineCap::Butt, LineCap::Round, LineCap::Square][p.i("cap").min(2)],
                             line_join: [LineJoin::Miter, LineJoin::Round, LineJoin::Bevel][p.i("join").min(2)],
-                            dash: if d > 0. { StrokeDash::new(vec![d, gap.max(0.01)], p.f("dash_offset")) } else { None },
+                            dash: if d > 0. { let mut v = vec![d, gap.max(0.01)]; for (a, b) in [("dash2", "gap2"), ("dash3", "gap3")] { if p.f(a) > 0. || p.f(b) > 0. { v.extend([p.f(a).max(0.01), p.f(b).max(0.01)]) } } StrokeDash::new(v, p.f("dash_offset")) } else { None },
                         };
-                        if let Some(path) = stroke(&path, &st) {
+                        let shaped = Shaped::of(&p);
+                        if let Some(path) = match &shaped { Some(k) => k.build(&paths, &st), None => stroke(&path, &st) } {
                             let paint = if c.kind == "shape.stroke" { Paint::Solid(p.c("color")) } else { gradient(&p) };
-                            draws.push(Draw { path, rule: FillRule::Winding, t: Transform::identity(), paint, opacity: p.f("opacity") / 100. });
+                            draws.push(Draw { path, rule: FillRule::Winding, t: Transform::identity(), paint, opacity: p.f("opacity") / 100., mode: mode_of(&p) });
+                            if p.i("comp") == 1 { draws.rotate_right(1) }
                         }
                     }
                 }
@@ -499,7 +534,10 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
                 let (off, a, pos, sc, rot) = (p.n("offset"), p.v2("anchor"), p.v2("position"), p.v2("scale"), p.n("rotation"));
                 let (o0, o1) = (p.f("start_opacity") / 100., p.f("end_opacity") / 100.);
                 let (sp, sd) = (std::mem::take(&mut paths), std::mem::take(&mut draws));
-                for i in 0..n.ceil() as usize {
+                let mut v: Vec<usize> = (0..n.ceil() as usize).collect();
+                // Composite Above: salinan berikutnya di depan yang sebelumnya.
+                if p.i("comp") == 1 { v.reverse() }
+                for i in v {
                     let k = i as f64 + off;
                     let t = Transform::from_translate(-a[0] as f32, -a[1] as f32)
                         .post_scale((sc[0] / 100.).abs().powf(k) as f32, (sc[1] / 100.).abs().powf(k) as f32)
@@ -533,8 +571,68 @@ fn walk(base: &Params, g: &Group) -> (Vec<BPath>, Vec<Draw>) {
     for d in &mut draws {
         d.t = d.t.post_concat(own.0);
         d.opacity *= own.1;
+        if own.2 != bm_core::Blend::Normal && d.mode == bm_core::Blend::Normal { d.mode = own.2 }
     }
     (paths, draws)
+}
+/// Stroke Taper dan Stroke Wave: lebar garis berubah di sepanjang path.
+struct Shaped { len: [f32; 2], wid: [f32; 2], ease: [f32; 2], px: bool, amp: f32, cycles: f32, wave_px: bool, phase: f32, dash: Vec<f32>, dash_off: f32 }
+impl Shaped {
+    fn of(p: &Params) -> Option<Shaped> {
+        let f = |k: &str| p.f(k);
+        let (len, amp) = ([f("t_start"), f("t_end")], f("w_amount") / 100.);
+        if len == [0.; 2] && amp == 0. { return None }
+        let px = p.i("t_units") == 1;
+        Some(Shaped { len: if px { len } else { len.map(|v| v / 100.) }, wid: [f("t_sw") / 100., f("t_ew") / 100.], ease: [f("t_se") / 100., f("t_ee") / 100.], px, amp, cycles: f("w_len").max(0.1), wave_px: p.i("w_units") == 0, phase: f("w_phase") / 360., dash: [("dash", "gap"), ("dash2", "gap2"), ("dash3", "gap3")].iter().filter(|(a, _)| f(a) > 0.).flat_map(|(a, b)| [f(a), f(b).max(0.01)]).collect(), dash_off: f("dash_offset") })
+    }
+    fn width(&self, d: f32, all: f32) -> f32 {
+        let mut k = 1f32;
+        for i in 0..2 {
+            let l = if self.px { self.len[i] } else { self.len[i] * all };
+            let x = if i == 0 { d } else { all - d };
+            if l > 1e-3 && x < l { let u = (x / l).clamp(0., 1.); let u = u + (u * u * (3. - 2. * u) - u) * self.ease[i]; k = k.min(self.wid[i] + (1. - self.wid[i]) * u) }
+        }
+        if self.amp > 0. { let c = if self.wave_px { d / self.cycles } else { d / all.max(1e-3) * self.cycles }; k *= 1. - self.amp * (0.5 - 0.5 * ((c + self.phase) * std::f32::consts::TAU).cos()) }
+        k.max(0.)
+    }
+    fn build(&self, paths: &[BPath], st: &Stroke) -> Option<Path> {
+        let mut o = PathBuilder::new();
+        for b in paths {
+            let mut v = poly(b);
+            if b.closed { if let Some(q) = v.first().copied() { v.push(q) } }
+            if v.len() < 2 { continue }
+            let mut at = vec![0f32];
+            for w in v.windows(2) { at.push(at[at.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) as f32) }
+            let all = at[at.len() - 1];
+            // Langkah cukup rapat untuk mengikuti perubahan lebarnya.
+            let step = (st.width * 0.35).clamp(1., 6.).min(if self.amp > 0. && self.wave_px { self.cycles / 10. } else if self.amp > 0. { all / self.cycles / 10. } else { 6. }).max(all / 4000.).max(0.25);
+            let n = (all / step).ceil().max(2.) as usize;
+            let pt = |d: f32| { let i = at.partition_point(|x| *x < d).clamp(1, at.len() - 1); let f = ((d - at[i - 1]) / (at[i] - at[i - 1]).max(1e-6)) as f64; [(v[i - 1][0] + (v[i][0] - v[i - 1][0]) * f) as f32, (v[i - 1][1] + (v[i][1] - v[i - 1][1]) * f) as f32] };
+            let dash = st.dash.is_some();
+            let (pat, off) = (&self.dash, self.dash_off);
+            let sum: f32 = pat.iter().sum();
+            let on = |d: f32| { if !dash || sum <= 0. { return true } let mut x = (d + off).rem_euclid(sum); for (i, l) in pat.iter().enumerate() { if x < *l { return i % 2 == 0 } x -= l } true };
+            let q: Vec<([f32; 2], f32, bool)> = (0..=n).map(|i| { let d = all * i as f32 / n as f32; (pt(d), self.width(d, all) * st.width / 2., on(d)) }).collect();
+            for (i, w) in q.windows(2).enumerate() {
+                let ((a, ra, oa), (z, rz, oz)) = (w[0], w[1]);
+                if !oa || !oz { continue }
+                let (dx, dy) = (z[0] - a[0], z[1] - a[1]);
+                let l = dx.hypot(dy);
+                if l < 1e-6 { continue }
+                let (nx, ny) = (-dy / l, dx / l);
+                o.move_to(a[0] + nx * ra, a[1] + ny * ra);
+                o.line_to(a[0] - nx * ra, a[1] - ny * ra);
+                o.line_to(z[0] - nx * rz, z[1] - ny * rz);
+                o.line_to(z[0] + nx * rz, z[1] + ny * rz);
+                o.close();
+                // Sambungan bulat; ujung rata tidak diberi bulatan.
+                let end = !b.closed && i == 0;
+                if ra > 0.15 && (!end || st.line_cap == LineCap::Round) { o.push_circle(a[0], a[1], ra) }
+                if i + 2 == q.len() && rz > 0.15 && !b.closed && st.line_cap == LineCap::Round { o.push_circle(z[0], z[1], rz) }
+            }
+        }
+        o.finish()
+    }
 }
 pub fn stroke(path: &Path, st: &Stroke) -> Option<Path> {
     match &st.dash {
@@ -599,7 +697,7 @@ pub fn paint(out: &mut Buf, d: &Draw) {
                     premul(c, k)
                 }
             };
-            *p = over(s, *p);
+            *p = if d.mode == bm_core::Blend::Normal { over(s, *p) } else { crate::blend::blend(d.mode, *p, s, 0.5) };
         }
     });
 }

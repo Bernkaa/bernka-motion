@@ -585,7 +585,7 @@ impl<'r> Renderer<'r> {
         Some((b, z))
     }
 }
-static NONE: Scene = Scene { cam: CameraView { view: DMat4::IDENTITY, zoom: 1., center: [0.; 2], pos: DVec3::ZERO, dof: None }, lights: vec![], cast: None };
+static NONE: Scene = Scene { cam: CameraView { view: DMat4::IDENTITY, zoom: 1., center: [0.; 2], pos: DVec3::ZERO, dof: None, iris: None }, lights: vec![], cast: None };
 
 fn shade_px(q: &Surf, p: DVec3, n: Vec3, v: Vec3, sc: &Scene, me: Option<u64>, env: Option<&mesh::Env>) -> Vec3 {
     if q.unlit {

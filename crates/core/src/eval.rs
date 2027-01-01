@@ -148,6 +148,8 @@ pub struct CameraView {
     pub pos: DVec3,
     /// (jarak fokus, bukaan) bila depth of field aktif.
     pub dof: Option<(f64, f64)>,
+    /// Bentuk bukaan: (jumlah sisi, putaran, kebulatan, aspek, rumbai, gain, ambang, saturasi). Kosong = kabur halus.
+    pub iris: Option<[f32; 8]>,
 }
 impl CameraView {
     /// Titik dunia → piksel komposisi; `None` bila di belakang kamera.
@@ -165,7 +167,7 @@ pub fn camera_view(p: &Project, c: &Comp, t: f64) -> CameraView {
         let pos = DVec3::from_array(e.pos);
         let [r, d, f] = e.axes.map(DVec3::from_array);
         let rot = DMat4::from_cols(r.extend(0.), d.extend(0.), f.extend(0.), glam::DVec4::W);
-        return CameraView { view: rot.transpose() * DMat4::from_translation(-pos), zoom: e.zoom, center: [c.w as f64 / 2., c.h as f64 / 2.], pos, dof: None };
+        return CameraView { view: rot.transpose() * DMat4::from_translation(-pos), zoom: e.zoom, center: [c.w as f64 / 2., c.h as f64 / 2.], pos, dof: None, iris: None };
     }
     active_camera(p, c, t)
 }
@@ -180,12 +182,14 @@ pub fn active_camera(p: &Project, c: &Comp, t: f64) -> CameraView {
         if let Some(g) = l.root.child("camera") {
             let g = Params { proj: p, comp: c, layer: l, group: g, t };
             let dof = g.b("dof").then(|| (g.n("focus"), g.n("aperture") * g.n("blur_level") / 100.));
-            return CameraView { view, zoom: g.n("zoom").max(1.), center, pos, dof };
+            // Fast Rectangle memakai empat sisi; sisanya mengikuti nama segi banyaknya.
+            let iris = (g.i("iris") > 0).then(|| [[0., 4., 3., 4., 5., 6., 7., 8., 9., 10.][g.i("iris").min(9)], g.f("iris_rot"), g.f("iris_round") / 100., g.f("iris_aspect"), g.f("iris_fringe") / 100., g.f("hl_gain") / 100., g.f("hl_th") / 255., g.f("hl_sat") / 100.]);
+            return CameraView { view, zoom: g.n("zoom").max(1.), center, pos, dof, iris };
         }
     }
     let z = default_zoom(c);
     let pos = DVec3::new(center[0], center[1], -z);
-    CameraView { view: DMat4::from_translation(-pos), zoom: z, center, pos, dof: None }
+    CameraView { view: DMat4::from_translation(-pos), zoom: z, center, pos, dof: None, iris: None }
 }
 
 /// Titik lokal layer → piksel komposisi.

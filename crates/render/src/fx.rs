@@ -45,11 +45,11 @@ pub(crate) fn rot2(x: f32, y: f32, a: f32) -> (f32, f32) {
     (x * c - y * s, x * s + y * c)
 }
 /// Arah kompas: 0° = atas, searah jarum jam.
-fn compass(deg: f32) -> (f32, f32) {
+pub(crate) fn compass(deg: f32) -> (f32, f32) {
     let a = deg.to_radians();
     (a.sin(), -a.cos())
 }
-fn fbm(x: f32, y: f32, z: f32, oct: f32, sub: f32, seed: u32, ty: usize) -> f32 {
+pub(crate) fn fbm(x: f32, y: f32, z: f32, oct: f32, sub: f32, seed: u32, ty: usize) -> f32 {
     let (mut s, mut a, mut f, mut w) = (0., 1., 1., 0.);
     let n = oct.clamp(1., 12.);
     for i in 0..n.ceil() as u32 {
@@ -62,6 +62,12 @@ fn fbm(x: f32, y: f32, z: f32, oct: f32, sub: f32, seed: u32, ty: usize) -> f32 
         f *= 2.03;
     }
     s / w
+}
+/// Nilai yang kembali tepat ke awal setelah `c` satuan evolusi.
+pub(crate) fn looped(c: f32, e: f32, f: impl Fn(f32) -> f32) -> f32 {
+    let t = e.rem_euclid(c);
+    let k = t / c;
+    f(t) * (1. - k) + f(t - c) * k
 }
 /// Tumpuk warna generator di atas (atau ganti) isi buffer.
 fn compose(b: &mut Buf, over_src: bool, f: impl Fn(f32, f32) -> Px + Sync) {
@@ -121,7 +127,7 @@ pub(crate) fn hsl(c: [f32; 3], f: impl Fn(&mut [f64; 3])) -> [f32; 3] {
     hsl_to_rgb(h[0], h[1].clamp(0., 1.), h[2].clamp(0., 1.)).map(|v| v as f32)
 }
 /// Jarak ke tepi alpha: >0 melebar, <0 menyusut. Dipakai choker dan outline.
-fn spread(b: &Buf, r: f32) -> Buf {
+pub(crate) fn spread(b: &Buf, r: f32) -> Buf {
     // Dilasi lingkaran dipisah menjadi beberapa langkah kotak + diagonal kecil.
     // Hanya alpha yang dihitung, dan petak yang seluruh sekitarnya seragam dilewati: biasanya sebagian besar bidang.
     const Z: usize = 32;
@@ -323,8 +329,21 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         }
         "fx.hue" => {
             let (h, sa, l, col) = (p.n("hue") / 360., p.n("sat") / 100., p.n("light") / 100., p.b("colorize"));
+            let (ch, cs, cl) = (p.n("c_hue") / 360., p.n("c_sat") / 50., p.n("c_light") / 100.);
+            let band: Vec<[f64; 3]> = (0..6).map(|i| [p.n(&format!("h{i}")) / 360., p.n(&format!("s{i}")) / 100., p.n(&format!("l{i}")) / 100.]).collect();
+            let some = band.iter().flatten().any(|v| v.abs() > 1e-6);
             b.map_rgb(|c| hsl(c, |v| {
-                if col { v[0] = h.rem_euclid(1.); v[1] = (sa + 1.) / 2. } else { v[0] = (v[0] + h).rem_euclid(1.); v[1] *= if sa > 0. { 1. + sa * 3. } else { 1. + sa } }
+                if some && !col {
+                    // Bobot segitiga antara dua warna terdekat, seperti rentang 60° di roda warna.
+                    let x = v[0].rem_euclid(1.) * 6.;
+                    let (i, f) = (x as usize % 6, x.fract());
+                    let q: [f64; 3] = std::array::from_fn(|k| band[i][k] * (1. - f) + band[(i + 1) % 6][k] * f);
+                    let on = (v[1] * 8.).min(1.);
+                    v[0] += q[0] * on;
+                    v[1] *= if q[1] > 0. { 1. + q[1] * 3. } else { 1. + q[1] };
+                    v[2] = if q[2] > 0. { v[2] + (1. - v[2]) * q[2] * on } else { v[2] * (1. + q[2] * on) };
+                }
+                if col { v[0] = (h + ch).rem_euclid(1.); v[1] = ((sa + 1.) / 2. * cs).clamp(0., 1.); v[2] = if cl > 0. { v[2] + (1. - v[2]) * cl } else { v[2] * (1. + cl) } } else { v[0] = (v[0] + h).rem_euclid(1.); v[1] *= if sa > 0. { 1. + sa * 3. } else { 1. + sa } }
                 v[2] = if l > 0. { v[2] + (1. - v[2]) * l } else { v[2] * (1. + l) };
             }));
             b
@@ -376,7 +395,16 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         }
         "fx.bw" => {
             let k = [p.f("r") / 100., p.f("g") / 100., p.f("b") / 100.];
-            b.map_rgb(|c| [(c[0] * k[0] + c[1] * k[1] + c[2] * k[2]).clamp(0., 1.); 3]);
+            let (yy, cc, mm) = (p.f("yy") / 100., p.f("cc") / 100., p.f("mm") / 100.);
+            let tint = p.b("tint").then(|| { let c = p.c("color"); rgb_to_hsl(c[0] as f64, c[1] as f64, c[2] as f64) });
+            b.map_rgb(|c| {
+                // Bagian warna sekunder: selisih nilai tengah dan terkecil.
+                let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+                let mid = c[0] + c[1] + c[2] - lo - hi;
+                let two = if c[2] <= c[0] && c[2] <= c[1] { yy } else if c[0] <= c[1] { cc } else { mm };
+                let v = (c[0] * k[0] + c[1] * k[1] + c[2] * k[2] + (mid - lo) * two).clamp(0., 1.);
+                match &tint { Some(h) => hsl_to_rgb(h[0], h[1], v as f64).map(|v| v as f32), None => [v; 3] }
+            });
             b
         }
         "fx.mixer" => {
@@ -406,18 +434,36 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         }
         // ---------- Distort ----------
         "fx.transform" => {
-            let (a, o, sc) = (p.v2("anchor"), p.v2("position"), p.v2("scale"));
+            let sh = if p.b("comp_sh") { cx.comp.shutter } else { p.n("shutter") };
+            if sh > 0. {
+                // Beberapa saat selama rana terbuka digabung menjadi satu.
+                const N: usize = 12;
+                let g = { let mut g = p.group.clone(); for k in ["comp_sh", "shutter"] { if let Some(q) = g.prop_mut(k) { q.keys.clear(); q.expr = None; q.value = Value::Num(0.) } } g };
+                let at = |i: usize| raw(b.clone(), &Params { group: &g, t: p.t + ((i as f64 + 0.5) / N as f64 - 0.5) * sh / 360. / cx.comp.fps, ..*p }, cx);
+                let v: Vec<Buf> = (0..N).map(at).collect();
+                let (x0, y0) = (v.iter().map(|b| b.ox).min().unwrap_or(0), v.iter().map(|b| b.oy).min().unwrap_or(0));
+                let (x1, y1) = (v.iter().map(|b| b.ox + b.w as i32).max().unwrap_or(1), v.iter().map(|b| b.oy + b.h as i32).max().unwrap_or(1));
+                let mut o = Buf::at((x1 - x0).max(1) as usize, (y1 - y0).max(1) as usize, x0, y0, s);
+                for b in &v { let (dx, dy, w) = ((b.ox - x0) as usize, (b.oy - y0) as usize, o.w); for y in 0..b.h { for x in 0..b.w { let q = b.px[y * b.w + x]; let d = &mut o.px[(y + dy) * w + x + dx]; for c in 0..4 { d[c] += q[c] / N as f32 } } } }
+                return o;
+            }
+            let (a, o, mut sc) = (p.v2("anchor"), p.v2("position"), p.v2("scale"));
+            if p.b("uniform") { sc[1] = sc[0] }
+            let (ax, cubic) = (p.f("skew_axis").to_radians(), p.i("samp") == 1);
             let (sx, sy) = (sc[0] as f32 / 100., sc[1] as f32 / 100.);
             let (sk, r, op) = (p.f("skew").to_radians().tan(), p.f("rotation").to_radians(), p.f("opacity") / 100.);
             if sx.abs() < 1e-5 || sy.abs() < 1e-5 { return b.like() }
             let (a, o) = (b.to_px(a), b.to_px(o));
-            let fw = |x: f32, y: f32| { let (x, y) = ((x - a[0]) * sx, (y - a[1]) * sy); let (x, y) = rot2(x + y * sk, y, r); [x + o[0], y + o[1]] };
+            let fw = |x: f32, y: f32| { let (x, y) = ((x - a[0]) * sx, (y - a[1]) * sy); let (x, y) = rot2(x, y, -ax); let (x, y) = rot2(x + y * sk, y, ax); let (x, y) = rot2(x, y, r); [x + o[0], y + o[1]] };
             let (w, h) = (b.w as f32, b.h as f32);
             let out = fit_buf(&b, &[fw(0., 0.), fw(w, 0.), fw(0., h), fw(w, h)]);
             let (ddx, ddy) = ((out.ox - b.ox) as f32, (out.oy - b.oy) as f32);
             out.gen(|x, y| {
                 let (x, y) = rot2(x + ddx - o[0], y + ddy - o[1], -r);
-                mul(b.sample((x - y * sk) / sx + a[0], y / sy + a[1]), op)
+                let (x, y) = rot2(x, y, -ax);
+                let (x, y) = rot2(x - y * sk, y, ax);
+                let (x, y) = (x / sx + a[0], y / sy + a[1]);
+                mul(if cubic { crate::fx11::lanczos(&b, x, y) } else { b.sample(x, y) }, op)
             })
         }
         "fx.corner" => {
@@ -487,7 +533,40 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.turbulent" => {
             let (a, z, n) = (p.f("amount") * s, (p.f("size") * s).max(1.), p.f("complexity"));
             let (e, o, sd) = (p.f("evolution") / 90., p.v2("offset"), p.n("seed") as u32);
-            b = b.pad(pad_for(a.abs()));
+            let (disp, pin, cyc) = (p.i("disp"), p.i("pin"), p.b("cycle").then(|| p.f("cycles").max(1.).round() * 4.));
+            let rim = b.like();
+            if p.b("resize") && pin != 1 { b = b.pad(pad_for(a.abs())) }
+            if disp > 0 || pin > 0 || cyc.is_some() {
+                let (z, n) = if (3..6).contains(&disp) { (z * 1.6, n.min(1.)) } else { (z, n) };
+                let (ox, oy) = (b.ox as f32 - o[0] as f32 * s, b.oy as f32 - o[1] as f32 * s);
+                let (l, t, r, d) = ((rim.ox - b.ox) as f32, (rim.oy - b.oy) as f32, (rim.ox - b.ox) as f32 + rim.w as f32, (rim.oy - b.oy) as f32 + rim.h as f32);
+                let f = |u: f32, v: f32, sd: u32| match cyc { Some(c) => looped(c, e, |e| fbm(u, v, e, n, 0.5, sd, 0)), None => fbm(u, v, e, n, 0.5, sd, 0) };
+                let m = (a.abs() * 1.5).max(1.);
+                return b.gen(|x, y| {
+                    let (u, v) = ((x + ox) / z, (y + oy) / z);
+                    let (mut dx, mut dy) = match disp {
+                        // Bulge mendorong menjauhi puncak, Twist memutar mengelilinginya: turunan bidang yang sama.
+                        1 | 2 | 4 | 5 => { let h = 0.05; let g = [(f(u + h, v, sd) - f(u - h, v, sd)) / (2. * h), (f(u, v + h, sd) - f(u, v - h, sd)) / (2. * h)]; if disp % 3 == 1 { (g[0] * 0.5, g[1] * 0.5) } else { (-g[1] * 0.5, g[0] * 0.5) } }
+                        6 => (0., f(u + 31.7, v + 11.3, sd ^ 0xabc)),
+                        7 => (f(u, v, sd), 0.),
+                        8 => (f(v * 1.7, 3.3, sd), f(u * 1.7, 9.1, sd ^ 0xabc)),
+                        _ => (f(u, v, sd), f(u + 31.7, v + 11.3, sd ^ 0xabc)),
+                    };
+                    let (near_x, near_y) = (((x - l).min(r - x) / m).clamp(0., 1.), ((y - t).min(d - y) / m).clamp(0., 1.));
+                    let one = |v: f32| (v / m).clamp(0., 1.);
+                    match pin {
+                        1 => { dx *= near_x.min(near_y); dy *= near_x.min(near_y) }
+                        2 => dx *= near_x,
+                        3 => dy *= near_y,
+                        4 | 8 => { dx *= one(x - l); if pin == 8 { dy *= one(x - l) } }
+                        5 | 9 => { dx *= one(r - x); if pin == 9 { dy *= one(r - x) } }
+                        6 | 10 => { dy *= one(y - t); if pin == 10 { dx *= one(y - t) } }
+                        7 | 11 => { dy *= one(d - y); if pin == 11 { dx *= one(d - y) } }
+                        _ => {}
+                    }
+                    b.sample(x + dx * a, y + dy * a)
+                });
+            }
             let (ox, oy) = (b.ox as f32 - o[0] as f32 * s, b.oy as f32 - o[1] as f32 * s);
             b.gen(|x, y| {
                 let (u, v) = ((x + ox) / z, (y + oy) / z);
@@ -716,6 +795,7 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let vals = if spec { audio_bands(cx, p) } else { audio_wave(cx, p) };
             if !p.b("over") { b.px.iter_mut().for_each(|q| *q = [0.; 4]) }
             if vals.is_empty() { return b }
+            if spec && bm_core::registry::wide(p.group) { return crate::fx16::spectrum(b, p, cx, &vals) }
             let (c1, c2) = if spec { (p.c("c1"), p.c("c2")) } else { (p.c("color"), p.c("color")) };
             let mode = if spec { p.i("mode") } else { 1 };
             let n = vals.len();
@@ -775,9 +855,13 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             if sh.abs() > 0.05 { a = spread(&a, sh) }
             if so > 0.05 { a = gauss(&a, so / 2., so / 2., true) }
             let w = b.w;
+            let full = bm_core::registry::wide(p.group);
+            if full { crate::fx16::screen_matte(&b, &mut a, &k, p, cx) }
+            let post = full.then(|| crate::fx16::screen_color(p, &a));
             b.map(|x, y, q| {
                 let i = y * w + x;
                 let v = a.px[i][3];
+                if let (Some(f), 0) = (&post, view) { let v = v * q[3]; let c = f(i, k.color[i], unmul(q), k.alpha[i]); return [c[0] * v, c[1] * v, c[2] * v, v] }
                 match view {
                     1 => [v, v, v, 1.],
                     // Hitam = layar, putih = objek, abu-abu = campuran.
@@ -824,6 +908,7 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let (n, sub, ev, sd, o) = (p.f("complexity"), p.f("sub") / 100., p.f("evolution") / 90., p.n("seed") as u32, p.f("opacity") / 100.);
             let (sx, sy) = (z * (st[0] as f32 / 100.).max(0.001), z * (st[1] as f32 / 100.).max(0.001));
             let (ox, oy) = (b.ox as f32 - of[0] as f32 * s, b.oy as f32 - of[1] as f32 * s);
+            if bm_core::registry::wide(p.group) || ty > 2 { return crate::fx16::fractal(b, p) }
             // Oktaf di bawah satu piksel hanya menambah bising dan waktu.
             let n = n.min((sx.min(sy).max(1.)).log2() + 1.5).max(1.);
             b.map(|x, y, q| {
@@ -871,6 +956,7 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             })
         }
         // ---------- Simulasi ----------
+        "fx.particles" if bm_core::registry::wide(p.group) => crate::fx16::particles(b, p, cx, lt),
         "fx.particles" => particles(b, p, cx, lt),
         "fx.snow" => {
             let (rain, n, sp, z, wi, o, sd) = (p.i("type") == 1, p.n("amount") as u64, p.f("speed"), p.f("size") * s, p.f("wind") * s, p.f("opacity") / 100., p.n("seed") as u64);
@@ -895,6 +981,7 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.glow" => {
             let (th, r, k) = (p.f("threshold") / 100., p.f("radius") * s, p.f("intensity"));
             let tint = p.b("tint").then(|| p.c("color"));
+            if bm_core::registry::wide(p.group) { return crate::fx16::glow(b, p) }
             b = b.pad(pad_for(r * 2.));
             let mut g = b.clone();
             g.map(|_, _, q| {
@@ -1350,7 +1437,7 @@ pub(crate) fn fit(b: crate::Dim, q: &[[f32; 2]]) -> crate::Dim {
     let (x1, y1) = (f(0, f32::max, f32::MIN).min(lim).ceil(), f(1, f32::max, f32::MIN).min(lim).ceil());
     crate::Dim { w: (x1 - x0 + 2.).max(1.) as usize, h: (y1 - y0 + 2.).max(1.) as usize, ox: b.ox + x0 as i32 - 1, oy: b.oy + y0 as i32 - 1, scale: b.scale }
 }
-fn fit_buf(b: &Buf, q: &[[f32; 2]]) -> Buf {
+pub(crate) fn fit_buf(b: &Buf, q: &[[f32; 2]]) -> Buf {
     let d = fit(crate::Dim::of(b), q);
     Buf::at(d.w, d.h, d.ox, d.oy, d.scale)
 }
@@ -1504,6 +1591,16 @@ fn audio_window(cx: &Ctx, p: &Params, n: usize, centre: bool) -> Option<(Vec<f32
 }
 fn audio_bands(cx: &Ctx, p: &Params) -> Vec<f32> {
     const N: usize = 4096;
+    // Jendela tetap pangkat dua; suara yang lebih panjang dipotong beberapa jendela lalu diambil puncak atau rata-ratanya.
+    let len = ((p.f("ms") / 1000. * 44_100.) as usize).clamp(N, N * 32);
+    let (off, avg) = (p.n("aoff") / 1000., p.b("avg"));
+    if len > N + 64 || off != 0. {
+        let q = { let mut g = p.group.clone(); for (k, v) in [("ms", 93.), ("aoff", 0.)] { if let Some(q) = g.prop_mut(k) { q.keys.clear(); q.expr = None; q.value = Value::Num(v) } } g };
+        let k = (len / N).max(1);
+        let v: Vec<Vec<f32>> = (0..k).map(|i| audio_bands(&Ctx { t: cx.t + off + ((i as f64 + 0.5) / k as f64 - 0.5) * len as f64 / 44_100., ..*cx }, &Params { group: &q, ..*p })).filter(|v| !v.is_empty()).collect();
+        let Some(f) = v.first() else { return vec![] };
+        return (0..f.len()).map(|i| if avg { v.iter().map(|w| w[i]).sum::<f32>() / v.len() as f32 } else { v.iter().map(|w| w[i]).fold(0., f32::max) }).collect();
+    }
     let Some((mut v, rate)) = audio_window(cx, p, N, true) else { return vec![] };
     for (i, x) in v.iter_mut().enumerate() { *x *= 0.5 - 0.5 * (TAU * i as f32 / (N - 1) as f32).cos() }
     let m = fft_mag(&v);

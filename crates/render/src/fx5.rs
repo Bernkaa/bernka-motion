@@ -400,6 +400,27 @@ fn strip(mut b: Buf, p: &Params) -> Buf {
 }
 fn selective(mut b: Buf, p: &Params) -> Buf {
     let v: Vec<[f32; 3]> = (0..6).map(|i| [p.f(&format!("h{i}")) / 360., p.f(&format!("s{i}")) / 100., p.f(&format!("l{i}")) / 100.]).collect();
+    let ink: Vec<[f32; 4]> = (0..9).map(|i| ["c", "m", "y", "k"].map(|c| p.f(&format!("{c}{i}x")) / 100.)).collect();
+    if ink.iter().flatten().any(|v| v.abs() > 1e-4) {
+        let abs = p.i("method") == 1;
+        b.map_rgb(|c| {
+            let c = c.map(|v| v.clamp(0., 1.));
+            let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+            let mid = c[0] + c[1] + c[2] - lo - hi;
+            let mut w = [0f32; 9];
+            // Primer menurut kanal terbesar, sekunder menurut kanal terkecil.
+            w[if hi == c[0] { 0 } else if hi == c[1] { 2 } else { 4 }] = hi - mid;
+            w[if lo == c[2] { 1 } else if lo == c[0] { 3 } else { 5 }] = mid - lo;
+            w[6] = ((lo - 0.5) * 2.).max(0.);
+            w[7] = 1. - ((hi - 0.5).abs() + (lo - 0.5).abs());
+            w[8] = ((0.5 - hi) * 2.).max(0.);
+            std::array::from_fn(|i| {
+                let ink_now = 1. - c[i];
+                let d: f32 = ink.iter().zip(w).map(|(q, w)| { let k = q[3]; let a = (-1. - q[i]) * k - q[i]; (a * if abs { 1. } else { ink_now }).clamp(-c[i], ink_now) * w.max(0.) }).sum();
+                (c[i] + d).clamp(0., 1.)
+            })
+        });
+    }
     if v.iter().flatten().all(|v| v.abs() < 1e-4) { return b }
     let w = lerp(0.085, 0.165, p.f("soft") / 100.);
     b.map_rgb(|c| {
@@ -445,6 +466,7 @@ fn coarse(o: &Buf, f: impl Fn(f32, f32) -> Px + Sync) -> (Buf, f32) {
     (g, 1. / s)
 }
 fn caustics(b: Buf, p: &Params, cx: &Ctx, lt: f64) -> Buf {
+    if let Some(w) = crate::fx::other(cx, p, "water", b.scale) { return crate::fx16::water(b, p, cx, &w) }
     let over_ = p.b("over");
     let mut o = canvas(b, cx);
     let (x0, y0, u) = org(&o);

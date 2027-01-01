@@ -164,11 +164,38 @@ fn selector(shape: usize, s: f64, e: f64, i: usize, n: usize) -> f64 {
 
 struct Anim<'a> {
     p: Params<'a>,
+    /// Selector tambahan di dalam animator ini.
+    more: Vec<Anim<'a>>,
     order: Vec<usize>,
     unit: Vec<Option<usize>>,
     n: usize,
 }
 
+/// Selector lengkap: Units, Smoothness, Ease High dan Ease Low. Hasilnya 0..1 sebelum dikalikan Amount.
+fn range(p: &Params, u: usize, n: usize) -> f64 {
+    let index = p.i("units") == 1;
+    let k = if index { n as f64 } else { 100. };
+    let (s, e, o) = (p.n("start") / k, p.n("end") / k, p.n("offset") / k);
+    let shape = p.i("shape");
+    let mut w = selector(shape, s + o, e + o, u, n);
+    let smooth = p.n("smooth") / 100.;
+    if shape == 0 && smooth < 1. {
+        // Tanpa kehalusan, huruf menyala atau mati sekaligus.
+        let hard = if w >= 0.5 { 1. } else { 0. };
+        w = if smooth <= 0. { hard } else { ((w - 0.5) / smooth + 0.5).clamp(0., 1.) };
+    }
+    let (hi, lo) = (p.n("ease_hi") / 100., p.n("ease_lo") / 100.);
+    if (hi, lo) != (0., 0.) && shape > 0 {
+        // Kurva Hermite dengan kemiringan ujung diatur Ease: 100 = mendatar, -100 = curam.
+        let (a, b) = (1. - lo, 1. - hi);
+        let (t, t2, t3) = (w, w * w, w * w * w);
+        w = ((t3 - 2. * t2 + t) * a + (-2. * t3 + 3. * t2) + (t3 - t2) * b).clamp(0., 1.);
+    }
+    w
+}
+fn combine(mode: usize, a: f64, b: f64) -> f64 {
+    match mode { 0 => (a + b).min(1.), 1 => (a - b).max(-1.), 2 => a * b, 3 => a.min(b), 4 => a.max(b), _ => (a - b).abs() }
+}
 /// Garis luar semua huruf setelah animator, untuk dijadikan benda 3D.
 pub fn draws(tp: &Params, animators: Option<&bm_core::Group>) -> Option<Vec<Draw>> {
     let (mut a, soft) = layout(tp, animators, None)?;
@@ -381,7 +408,7 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Ve
         let r = match cur { 1 => tiny_skia::Rect::from_xywh(size * 0.05, -h, (size * 0.06).max(1.), h * 1.1), 2 => tiny_skia::Rect::from_xywh(size * 0.05, size * 0.06, w, (size * 0.07).max(1.)), _ => tiny_skia::Rect::from_xywh(size * 0.05, -h, w, h) };
         if let Some(r) = r { gl.push(Glyph { path: Some(PathBuilder::from_rect(r)), x: caret.1, y: row_y.get(caret.0).copied().unwrap_or(0.), adv: track, line: caret.0, word, space: false, src: usize::MAX, st: 0, gid: None, fit: Transform::identity() }) }
     }
-    let anims: Vec<Anim> = animators.into_iter().flat_map(|g| g.groups()).filter(|g| g.enabled).map(|g| {
+    fn plan<'a>(g: &'a bm_core::Group, tp: &Params<'a>, gl: &[Glyph]) -> Anim<'a> {
         let p = Params { group: g, ..*tp };
         let based = p.i("based");
         let mut ids: Vec<usize> = vec![];
@@ -401,23 +428,43 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Ve
                 order.swap(i, (hash(s ^ hash(i as u64)) % (i as u64 + 1)) as usize);
             }
         }
-        Anim { p, order, unit, n }
-    }).collect();
+        Anim { p, more: g.groups().filter(|s| s.enabled && s.kind.starts_with("sel.")).map(|s| plan(s, tp, gl)).collect(), order, unit, n }
+    }
+    let anims: Vec<Anim> = animators.into_iter().flat_map(|g| g.groups()).filter(|g| g.enabled).map(|g| plan(g, tp, &gl)).collect();
     // Bobot tiap animator per glyph.
     let weights: Vec<Vec<f32>> = anims.iter().map(|a| {
-        let (o, shape, s, e, wg) = (a.p.n("offset") / 100., a.p.i("shape"), a.p.n("start") / 100., a.p.n("end") / 100., a.p.n("wiggle"));
+        let wg = a.p.n("wiggle");
+        let first = a.p.i("mode");
         // Ekspresi pada Amount dihitung untuk tiap huruf, seperti Expression Selector.
         let ex = a.p.group.prop("amount").and_then(|q| q.expr.as_deref().filter(|_| q.expr_on));
         let (each, own) = (ex.is_some_and(|s| ["textIndex", "textTotal", "selectorValue"].iter().any(|k| s.contains(k))), ex.is_some_and(|s| s.contains("selectorValue")));
         let all = if each { 1. } else { a.p.n("amount") / 100. };
         let one: Vec<f32> = (0..a.n).map(|u| {
-            let w = selector(shape, s + o, e + o, a.order[u], a.n);
+            let w = range(&a.p, a.order[u], a.n);
             let amt = if each { bm_core::expr::with_text(a.order[u] + 1, a.n, w * 100., || a.p.n("amount")) / 100. } else { all };
             let mut w = if own { amt } else { w * amt };
             if wg > 0. { w *= noise1(a.p.layer.local(a.p.t) * wg, hash(u as u64 ^ 0x5eed)) * 1.4 }
+            // Mode selector pertama: Subtract membalik pilihannya.
+            if first == 1 { w = all - w }
             w as f32
         }).collect();
-        a.unit.iter().map(|u| u.map_or(0., |u| one[u])).collect()
+        let mut out: Vec<f32> = a.unit.iter().map(|u| u.map_or(0., |u| one[u])).collect();
+        for m in &a.more {
+            let p = &m.p;
+            let lt = p.layer.local(p.t);
+            let v: Vec<f64> = (0..m.n).map(|u| match p.group.kind.as_str() {
+                "sel.wiggly" => {
+                    let co = 1. - p.n("corr") / 100.;
+                    let k = noise1(lt * p.n("speed") + p.n("tphase") / 360. + (u as f64 * co * 0.9) + p.n("sphase") / 360., hash(p.n("seed") as u64 ^ 0x77)) * 0.5 + 0.5;
+                    (p.n("min") + (p.n("max") - p.n("min")) * k) / 100.
+                }
+                "sel.expr" => bm_core::expr::with_text(m.order[u] + 1, m.n, 100., || p.n("amount")) / 100.,
+                _ => range(p, m.order[u], m.n) * p.n("amount") / 100.,
+            }).collect();
+            let mode = if p.group.kind == "sel.expr" { 2 } else { p.i("mode") };
+            for (o, u) in out.iter_mut().zip(&m.unit) { *o = combine(mode, *o as f64, u.map_or(0., |u| v[u])) as f32 }
+        }
+        out
     }).collect();
     let weight = |a: usize, i: usize| weights[a][i];
     // Tracking animator menggeser glyph sesudahnya, lalu tiap baris diratakan.
@@ -481,7 +528,20 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Ve
         }
         _ => None,
     });
+    let track_path = track_path.map(|(mut q, c, z)| { if tp.b("path_rev") { q.reverse(); let l = c[c.len() - 1]; let c = c.iter().rev().map(|v| l - v).collect(); (q, c, z) } else { (q, c, z) } });
     let poff = tp.n("path_offset") / 100.;
+    let (perp, force, m0, m1) = (tp.b("path_perp"), tp.b("path_force"), tp.n("path_first"), tp.n("path_last"));
+    // Titik putar: pusat kata, baris, atau seluruh teks.
+    let (grp, ga) = (tp.i("group"), tp.v2("galign"));
+    let pivot = |i: usize, own: [f32; 2]| -> [f32; 2] {
+        if grp == 0 { return own }
+        let g = &gl[i];
+        let same = |q: &Glyph| match grp { 1 => q.word == g.word && q.line == g.line && !q.space, 2 => q.line == g.line, _ => true };
+        let (mut a, mut z, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for q in gl.iter().filter(|q| same(q)) { let x = q.x + start_x(q.line); a = a.min(x); z = z.max(x + q.adv); y0 = y0.min(q.y); y1 = y1.max(q.y) }
+        if z < a { return own }
+        [(a + z) / 2., (y0 + y1) / 2.]
+    };
     let along = |d: f64| -> ([f32; 2], f32, bool) {
         let Some((q, c, closed)) = &track_path else { return ([0.; 2], 0., true) };
         let len = c[c.len() - 1];
@@ -508,11 +568,13 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Ve
             let z = [0.; 2];
             let b = bm_core::BPath { closed: true, pts: vec![q(x0 + r, y0, [-e, 0.], z), q(x0 + w - r, y0, z, [e, 0.]), q(x0 + w, y0 + r, [0., -e], z), q(x0 + w, y0 + h - r, z, [0., e]), q(x0 + w - r, y0 + h, [e, 0.], z), q(x0 + r, y0 + h, z, [-e, 0.]), q(x0, y0 + h - r, [0., e], z), q(x0, y0 + r, z, [0., -e])] };
             if let Some(path) = crate::vector::to_skia(&[b]) {
-                plain.push(Draw { path, rule: FillRule::Winding, t: Transform::identity(), paint: Paint::Solid(tp.c("box_color")), opacity: show(l) });
+                plain.push(Draw { path, rule: FillRule::Winding, t: Transform::identity(), paint: Paint::Solid(tp.c("box_color")), opacity: show(l), mode: bm_core::Blend::Normal });
             }
         }
     }
     let mut soft: Vec<(Vec<Draw>, f32)> = vec![];
+    let (lines_from, mut is_line) = (plain.len(), vec![]);
+    let inter = bm_core::Blend::ALL.get(tp.i("blend")).map_or(bm_core::Blend::Normal, |b| b.0);
     for (i, g) in gl.iter().enumerate() {
         let Some(path) = &g.path else { continue };
         if over(g.line) { continue }
@@ -520,6 +582,8 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Ve
         let shift = start_x(g.line);
         let mut tilt = [0f32; 2];
         let mut heavy = 0f32;
+        let (mut anc, mut depth, mut sk, mut ska) = ([0f32; 2], 0f32, 0f32, 0f32);
+        let (mut scol, mut sw, mut sop, mut fop, mut hsb, mut shift_c, mut val) = (look.stroke, look.sw, 1f32, 1f32, [0f32; 3], 0f32, None);
         let (mut pos, mut s, mut r, mut op, mut bl, mut col) = ([g.x + shift, g.y - look.base], [1f32; 2], 0., 1., 0., look.fill);
         for (k, a) in anims.iter().enumerate() {
             let w = weight(k, i);
@@ -539,6 +603,20 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Ve
             tilt[1] += a.p.f("rotation_y") * w;
             op *= (1. + (a.p.f("opacity") / 100. - 1.) * w).clamp(0., 1.);
             bl += a.p.f("blur") * w.abs();
+            let (q, l) = (a.p.v2("anchor"), a.p.v2("line"));
+            anc = [anc[0] + q[0] as f32 * w, anc[1] + q[1] as f32 * w];
+            pos[0] += l[0] as f32 * w * g.line as f32;
+            pos[1] += l[1] as f32 * w * g.line as f32;
+            depth += a.p.f("z") * w;
+            sk += a.p.f("skew") * w;
+            ska += a.p.f("skew_axis") * w;
+            if a.p.b("st_on") { scol = crate::buf::mix(scol, a.p.c("st_color"), w.clamp(0., 1.)) }
+            sw = (sw + a.p.f("st_width") * w).max(0.);
+            sop *= (1. + (a.p.f("st_op") / 100. - 1.) * w).clamp(0., 1.);
+            fop *= (1. + (a.p.f("f_op") / 100. - 1.) * w).clamp(0., 1.);
+            for (i, k) in ["f_hue", "f_sat", "f_bri"].iter().enumerate() { hsb[i] += a.p.f(k) * w }
+            shift_c += a.p.f("chr_off") * w;
+            if a.p.n("chr_val") > 0. && w > 0.5 { val = char::from_u32(a.p.n("chr_val") as u32) }
             if a.p.b("color_on") {
                 col = crate::buf::mix(col, a.p.c("color"), w.clamp(0., 1.));
             }
@@ -550,33 +628,73 @@ fn layout(tp: &Params, animators: Option<&bm_core::Group>, probe: Option<&mut Ve
         // Animator Weight membentuk ulang huruf font variabel.
         let mold = if heavy.abs() > 0.5 { g.gid.and_then(|id| { let mut o = Outline(PathBuilder::new()); look.face(heavy)?.outline_glyph(id, &mut o)?; o.0.finish()?.transform(g.fit) }) } else { None };
         let path = mold.as_ref().unwrap_or(path);
+        // Character Offset dan Character Value menukar hurufnya; lebar barisnya tetap.
+        let other = if shift_c.abs() >= 0.5 || val.is_some() {
+            source_char(&source, g.src).and_then(|c| {
+                let full = anims.iter().any(|a| a.p.i("chr_range") == 1);
+                let c = slide(val.unwrap_or(c), shift_c.round() as i64, full);
+                let f = &faces[g.st];
+                let id = f.glyph_index(c)?;
+                let mut o = Outline(PathBuilder::new());
+                f.outline_glyph(id, &mut o)?;
+                let dx = (g.adv - if g.st == 0 { track } else { look.track } - f.glyph_hor_advance(id).unwrap_or(0) as f32 * g.fit.sx) / 2.;
+                o.0.finish()?.transform(g.fit.post_translate(dx, 0.))
+            })
+        } else { None };
+        let path = other.as_ref().unwrap_or(path);
+        if hsb != [0.; 3] { let c = crate::fx::hsl([col[0], col[1], col[2]], |h| { h[0] = (h[0] + hsb[0] as f64 / 360.).rem_euclid(1.); h[1] *= 1. + hsb[1] as f64 / 100.; h[2] = (h[2] + hsb[2] as f64 / 200.).clamp(0., 1.) }); col = [c[0], c[1], c[2], col[3]] }
         let bent = if tilt == [0.; 2] { None } else { match lean(path, [cx, -size * 0.35], tilt, size * 5.) { Some(p) => Some(p), None => continue } };
         let path = bent.as_ref().unwrap_or(path);
-        let t = Transform::from_translate(-cx, 0.).post_scale(s[0], s[1]).post_concat(Transform::from_rotate(r)).post_translate(cx + pos[0], pos[1]);
+        // Jarak ke kamera mengecilkan huruf ke arah titik tengah teks.
+        let zk = if depth != 0. { let f = size * 12.; f / (f + depth).max(f * 0.05) } else { 1. };
+        let home = [g.x + shift, g.y - look.base];
+        let pv = pivot(i, [home[0] + cx, home[1]]);
+        let pv = [pv[0] - home[0] + ga[0] as f32 / 100. * size + anc[0], pv[1] - home[1] + ga[1] as f32 / 100. * size + anc[1]];
+        let simple = sk == 0. && zk == 1. && grp == 0 && ga == [0.; 2] && anc == [0.; 2];
+        let t = if simple { Transform::from_translate(-cx, 0.).post_scale(s[0], s[1]).post_concat(Transform::from_rotate(r)).post_translate(cx + pos[0], pos[1]) } else {
+            let t = Transform::from_translate(-pv[0], -pv[1]).post_scale(s[0], s[1]).post_concat(crate::vector::lean2(sk, ska)).post_concat(Transform::from_rotate(r)).post_translate(pv[0] - anc[0] + pos[0], pv[1] - anc[1] + pos[1]);
+            if zk != 1. { t.post_scale(zk, zk) } else { t }
+        };
         let t = if track_path.is_some() {
             let len = track_path.as_ref().map_or(0., |p| p.1[p.1.len() - 1]);
             // Rata tengah berpusat di awal lintasan (puncak elips) untuk path tertutup, di tengah untuk garis.
             let start = match (al, track_path.as_ref().is_some_and(|p| p.2)) { (1, false) => 0.5, (2, false) => 1., _ => 0. } + poff;
-            let (o, ang, ok) = along(start * len + (g.x + shift + cx) as f64);
+            let (o, ang, ok) = if force {
+                // Force Alignment: huruf dibagi rata dari First Margin sampai Last Margin.
+                let (a, z) = gl.iter().filter(|q| q.line == g.line).fold((f32::MAX, f32::MIN), |m, q| (m.0.min(q.x), m.1.max(q.x + q.adv)));
+                let u = ((g.x + cx - a) / (z - a).max(1e-3)) as f64;
+                along(m0 + (len - m0 + m1) * u + poff * len)
+            } else { along(start * len + (g.x + shift + cx) as f64 + match al { 0 => m0, 1 => (m0 + m1) / 2., _ => m1 }) };
+            let ang = if perp { ang } else { 0. };
             if !ok { continue }
             Transform::from_translate(-cx, 0.).post_scale(s[0], s[1]).post_concat(Transform::from_rotate(r)).post_translate(pos[0] - g.x - shift, pos[1]).post_concat(Transform::from_rotate(ang)).post_translate(o[0], o[1])
         } else { t };
         let mut d = vec![];
-        if look.sw > 0. {
-            if let Some(q) = stroke(path, &Stroke { width: look.sw, line_join: LineJoin::Round, ..Default::default() }) {
-                d.push(Draw { path: q, rule: FillRule::Winding, t, paint: Paint::Solid(look.stroke), opacity: op });
+        if sw > 0. && sop > 0. {
+            if let Some(q) = stroke(path, &Stroke { width: sw, line_join: LineJoin::Round, ..Default::default() }) {
+                d.push(Draw { path: q, rule: FillRule::Winding, t, paint: Paint::Solid(scol), opacity: op * sop, mode: bm_core::Blend::Normal });
             }
         }
         if look.bold && look.fill_on {
-            if let Some(q) = stroke(path, &Stroke { width: look.size * 0.035, line_join: LineJoin::Round, ..Default::default() }) { d.push(Draw { path: q, rule: FillRule::Winding, t, paint: Paint::Solid(col), opacity: op }) }
+            if let Some(q) = stroke(path, &Stroke { width: look.size * 0.035, line_join: LineJoin::Round, ..Default::default() }) { d.push(Draw { path: q, rule: FillRule::Winding, t, paint: Paint::Solid(col), opacity: op, mode: bm_core::Blend::Normal }) }
         }
         if look.fill_on {
-            d.push(Draw { path: path.clone(), rule: FillRule::Winding, t, paint: Paint::Solid(col), opacity: op });
+            d.push(Draw { path: path.clone(), rule: FillRule::Winding, t, paint: Paint::Solid(col), opacity: op * fop, mode: bm_core::Blend::Normal });
         }
-        if bl > 0.05 { soft.push((d, bl)) } else { plain.extend(d) }
+        if inter != bm_core::Blend::Normal { for q in &mut d { q.mode = inter } }
+        if bl > 0.05 { soft.push((d, bl)) } else { let n = d.len(); let has = sw > 0. && sop > 0.; is_line.extend((0..n).map(|k| k == 0 && has)); plain.extend(d) }
     }
+    // All Fills Over All Strokes dan sebaliknya: urutannya dipisah untuk seluruh teks.
+    let fs = tp.i("fs");
+    if fs > 0 { let n = plain.len() - lines_from.min(plain.len()); let tail = plain.split_off(plain.len() - n); let (a, b): (Vec<_>, Vec<_>) = tail.into_iter().zip(is_line).partition(|d| d.1 == (fs == 1)); plain.extend(a.into_iter().chain(b).map(|d| d.0)) }
     if orient > 0 { for d in plain.iter_mut().chain(soft.iter_mut().flat_map(|s| s.0.iter_mut())) { d.t = d.t.post_concat(Transform::from_rotate(90.)) } }
     Some((plain, soft))
+}
+fn source_char(s: &str, i: usize) -> Option<char> { s.chars().nth(i).filter(|c| !c.is_whitespace()) }
+/// Geser huruf `n` langkah; huruf besar, kecil, dan angka tetap di kelompoknya kecuali `full`.
+fn slide(c: char, n: i64, full: bool) -> char {
+    let turn = |a: u32, k: i64| char::from_u32(a + (c as i64 - a as i64 + n).rem_euclid(k) as u32).unwrap_or(c);
+    if full { char::from_u32((c as i64 + n).clamp(33, 0xffff) as u32).unwrap_or(c) } else if c.is_ascii_uppercase() { turn('A' as u32, 26) } else if c.is_ascii_lowercase() { turn('a' as u32, 26) } else if c.is_ascii_digit() { turn('0' as u32, 10) } else { c }
 }
 /// Putar satu huruf di ruang 3D pada pusatnya, dilihat dengan perspektif. `None` bila hurufnya tepat menyamping.
 fn lean(p: &Path, c: [f32; 2], deg: [f32; 2], f: f32) -> Option<Path> {

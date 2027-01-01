@@ -441,7 +441,7 @@ impl Img for (GImg, &Gpu) {
         let d = Dim { w: (s.w + rx as usize).div_ceil(2), h: (s.h + ry as usize).div_ceil(2), ox: nx, oy: ny, scale: s.scale / 2. };
         (self.1.map("separuh", "let i = i32(x) * 2 - i32(P[0]); let j = i32(y) * 2 - i32(P[1]); return (at(i, j) + at(i + 1, j) + at(i, j + 1) + at(i + 1, j + 1)) * 0.25;", s, None, d, &[rx as f32, ry as f32]), self.1)
     }
-    fn defocus(&self, k: f32) -> Self {
+    fn defocus(&self, k: f32, _: Option<[f32; 8]>) -> Self {
         (self.1.gauss(&self.1.pad(&self.0, (k * 1.5) as usize + 1), k / 2., k / 2., false), self.1)
     }
 }
@@ -557,6 +557,8 @@ impl<'r> Renderer<'r> {
     fn gcomp(&self, g: &'r Gpu, c: &Comp, t: f64, s: f32, depth: u32) -> Option<GImg> {
         // Pilihan ini hanya dikenal jalur CPU.
         if c.layers.iter().any(|l| l.quality != 0 || l.bicubic || l.keep) { return None }
+        // Bentuk iris dan Falloff dihitung di CPU.
+        if c.layers.iter().any(|l| { let on = |g: &str, k: &str| l.root.child(g).and_then(|g| g.prop(k)).is_some_and(|p| p.animated() || p.expr.is_some() || p.value.num() != 0.); l.kind == LayerKind::Camera && on("camera", "iris") || l.kind == LayerKind::Light && on("light", "falloff") }) { return None }
         let (w, h) = Self::comp_size(c, s);
         if !g.fits(w, h) || g.dead.load(Relaxed) {
             return None;
@@ -848,6 +850,7 @@ pub const SUPPORTED: &[&str] = &[
 /// Setiap cabang mengikuti cabang bernama sama di `fx.rs`.
 fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
     use std::f32::consts::{PI, TAU};
+    if bm_core::registry::wide(p.group) { return None }
     let (s, k) = (b.scale, p.group.kind.as_str());
     let lt = cx.layer.local(cx.t);
     let pad_for = |v: f32| v.clamp(0., 1500.).ceil() as usize;

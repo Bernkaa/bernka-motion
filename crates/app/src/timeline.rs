@@ -639,7 +639,7 @@ impl App {
             if mini(ui, e, id.with("on"), ic::EYE, g.enabled, "Nyalakan") { self.group_edit(l.id, g.uid, "Nyalakan grup", |g| g.enabled = !g.enabled) }
             resp.context_menu(|ui| self.group_menu(ui, l.id, g));
         }
-        if matches!(g.kind.as_str(), "contents" | "shape.group" | "animators") {
+        if matches!(g.kind.as_str(), "contents" | "shape.group" | "animators" | "animator") {
             let b = Rect::from_min_size(pos2(lx - 38., r.top()), vec2(30., ROW));
             let br = ui.interact(b, id.with("add"), Sense::click()).on_hover_text("Add");
             ui.painter().text(b.center(), Align2::CENTER_CENTER, ic::PLUS_CIRCLE, sans(14.), if br.hovered() { EMBER } else { MUTED });
@@ -651,7 +651,23 @@ impl App {
         }
     }
     pub fn add_menu(&mut self, ui: &mut Ui, layer: u64, g: &Group) {
-        let kinds: Vec<&str> = if g.kind == "animators" { vec!["animator"] } else { bm_core::registry::GROUPS.iter().filter(|s| s.cat == "Shape").map(|s| s.kind).collect() };
+        if g.kind == "animator" {
+            ui.menu_button("Property", |ui| for (k, v) in ANIM_MORE {
+                let (Some(s), Some(p)) = (prop_spec("animator", k), g.prop(k)) else { continue };
+                if p.animated() || changed(g, p, [1.; 2]) { continue }
+                if ui.button(s.label).clicked() {
+                    self.group_edit(layer, g.uid, "Add Animator Property", |g| if let Some(p) = g.prop_mut(k) { p.value = match p.value { Value::V2(_) => Value::V2([0., *v]), _ => Value::Num(*v) } });
+                    self.tl.open.insert(g.uid);
+                    ui.close_menu();
+                }
+            });
+            ui.menu_button("Selector", |ui| self.add_kinds(ui, layer, g));
+            return;
+        }
+        self.add_kinds(ui, layer, g)
+    }
+    fn add_kinds(&mut self, ui: &mut Ui, layer: u64, g: &Group) {
+        let kinds: Vec<&str> = if g.kind == "animators" { vec!["animator"] } else if g.kind == "animator" { vec!["sel.range", "sel.wiggly", "sel.expr"] } else { bm_core::registry::GROUPS.iter().filter(|s| s.cat == "Shape").map(|s| s.kind).collect() };
         for k in kinds {
             let Some(s) = group_spec(k) else { continue };
             if ui.button(s.label).clicked() {
@@ -663,7 +679,7 @@ impl App {
                 let shape = matches!(k, "shape.rect" | "shape.ellipse" | "shape.star" | "shape.path" | "shape.group");
                 self.edit_layers("Add", false, &[layer], |l| if let Some(g) = l.root.find_group_mut(gu) {
                     let at = if shape { 0 } else { g.items.iter().position(|n| matches!(n, Node::Group(g) if matches!(g.kind.as_str(), "shape.fill" | "shape.gfill" | "shape.stroke" | "shape.gstroke" | "shape.transform"))).unwrap_or(g.items.len()) };
-                    let at = if k == "animator" { g.items.len() } else if k == "shape.repeater" { g.items.iter().position(|n| matches!(n, Node::Group(g) if g.kind == "shape.transform")).unwrap_or(g.items.len()) } else { at };
+                    let at = if k == "animator" || k.starts_with("sel.") { g.items.len() } else if k == "shape.repeater" { g.items.iter().position(|n| matches!(n, Node::Group(g) if g.kind == "shape.transform")).unwrap_or(g.items.len()) } else { at };
                     g.items.insert(at, Node::Group(n.clone()))
                 });
                 self.tl.open.extend([gu, nu]);
@@ -1012,7 +1028,7 @@ pub fn label(g: &Group, p: &Prop) -> &'static str {
     prop_spec(&g.kind, &p.key).map_or("?", |s| s.label)
 }
 pub fn removable(k: &str) -> bool {
-    k == "mask" || k == "pin" || k == "animator" || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("paint.") || k.starts_with("liq.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || (k.starts_with("shape.") && k != "shape.transform")
+    k == "mask" || k == "pin" || k == "animator" || k.starts_with("sel.") || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("paint.") || k.starts_with("liq.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || (k.starts_with("shape.") && k != "shape.transform")
 }
 /// Sembunyikan properti yang tidak berpengaruh pada layer 2D.
 /// Ekspresi yang menunjuk ke properti ini.
@@ -1024,6 +1040,10 @@ pub fn link(l: &Layer, g: &Group, q: &Prop) -> String {
 fn changed(g: &Group, p: &Prop, size: [f64; 2]) -> bool {
     new_group(&g.kind, size).prop(&p.key).is_some_and(|d| if g.kind == "transform" && p.key == "position" { let (a, b) = (p.value.v3(), size); (a[0] - b[0] / 2.).abs() > 0.05 || (a[1] - b[1] / 2.).abs() > 0.05 || a[2] != 0. } else { d.value != p.value })
 }
+/// Kendali animator yang selalu tampil; yang lain ditambahkan lewat tombol Add.
+const ANIM_BASE: &[&str] = &["based", "shape", "start", "end", "offset", "amount", "random", "seed", "wiggle", "position", "scale", "rotation", "opacity", "mode", "units", "smooth", "ease_hi", "ease_lo"];
+/// Isi menu Add > Property pada animator: kunci dan nilai awalnya.
+const ANIM_MORE: &[(&str, f64)] = &[("anchor", 10.), ("z", 200.), ("skew", 20.), ("skew_axis", 45.), ("rotation_x", 90.), ("rotation_y", 90.), ("tracking", 100.), ("line", 20.), ("blur", 10.), ("color_on", 1.), ("f_op", 0.), ("f_hue", 90.), ("f_sat", 50.), ("f_bri", 50.), ("st_on", 1.), ("st_width", 4.), ("st_op", 0.), ("chr_off", 1.), ("chr_val", 42.), ("wght", 200.)];
 pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
     match g.kind.as_str() {
         "transform" => match p.key.as_str() {
@@ -1038,6 +1058,15 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
         "mesh" => { let s = g.prop("shape").map_or(0., |p| p.value.num()); match p.key.as_str() { "tube" => s == 4., "round" => s == 1. || s == 2., "detail" => s != 6., _ => true } }
         "remap" => l.remap,
         "fx.camtrack" => false,
+        // Kendali lanjutan tampil bila induknya menyala atau nilainya sudah diubah.
+        "animator" => ANIM_BASE.contains(&p.key.as_str()) || p.animated() || p.expr.is_some() || changed(g, p, [1.; 2]) || match p.key.as_str() { "st_color" => g.prop("st_on").is_some_and(|q| q.value.num() > 0.5), "chr_range" => ["chr_off", "chr_val"].iter().any(|k| g.prop(k).is_some_and(|q| q.animated() || q.value.num() != 0.)), _ => false },
+        "text" if p.key.starts_with("path_") => g.prop("on_path").is_some_and(|q| q.value.num() > 0.5),
+        "camera" if p.key.starts_with("iris") || p.key.starts_with("hl_") => { let n = |k: &str| g.prop(k).map_or(0., |p| p.value.num()); n("dof") > 0.5 && (p.key == "iris" || n("iris") > 0.) }
+        "light" if p.key == "f_radius" || p.key == "f_dist" => { let f = g.prop("falloff").map_or(0., |q| q.value.num()); f > 0. && (p.key == "f_radius" || f < 1.5) }
+        "shape.stroke" | "shape.gstroke" => {
+            let n = |k: &str| g.prop(k).map_or(0., |p| if p.animated() { 1. } else { p.value.num() });
+            match p.key.as_str() { "gap" | "dash_offset" | "dash2" | "gap2" => n("dash") > 0., "dash3" | "gap3" => n("dash2") > 0., "t_sw" | "t_se" => n("t_start") > 0., "t_ew" | "t_ee" => n("t_end") > 0., "w_units" | "w_len" | "w_phase" => n("w_amount") > 0., _ => true }
+        }
         // Gaya bawaan tidak berlaku lagi setelah elemennya disusun sendiri.
         "fx.flares" if p.key == "style" => !g.groups().any(|x| x.kind.starts_with("flare.") || x.kind.starts_with("paint.") || x.kind.starts_with("liq.")),
         "fx.flares" => { let s = g.prop("source").map_or(0., |p| p.value.num()); let n = g.prop("extra").map_or(0., |p| p.value.num()); let at = |i: f64| s == 0. && n >= i; match p.key.as_str() { "center" | "extra" => s == 0., "spot_level" | "spots" => s == 2., "p2" | "b2" => at(1.), "p3" | "b3" => at(2.), "p4" | "b4" => at(3.), "p5" | "b5" => at(4.), _ => true } }
