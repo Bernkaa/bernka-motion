@@ -365,6 +365,8 @@ impl App {
                     let s = q.to_lowercase();
                     let mut v: Vec<(String, String, Result<cmds::Cmd, &str>)> = cmds::ALL.iter().filter(|c| self.enabled(c.0) && format!("{} {}", c.1, c.2).to_lowercase().contains(&s)).map(|c| (format!("{}: {}", c.1.replace('>', " > "), c.2), cmds::shortcut(c.0, ctx), Ok(c.0))).collect();
                     if !s.is_empty() { v.extend(bm_core::registry::effects().filter(|e| bm_core::registry::matches(e, &s)).map(|e| (format!("Effect: {}", e.label), e.cat.into(), Err(e.kind)))) }
+                    // Nama yang persis cocok lebih dulu daripada yang cocok lewat kata kunci.
+                    if !s.is_empty() { v.sort_by_key(|(n, ..)| { let n = n.rsplit([':', '>']).next().unwrap_or(n).trim().to_lowercase(); if n == s { 0 } else if n.starts_with(&s) { 1 } else if n.contains(&s) { 2 } else { 3 } }) }
                     ui.input(|i| { if i.key_pressed(Key::ArrowDown) { *sel += 1 } if i.key_pressed(Key::ArrowUp) { *sel = sel.saturating_sub(1) } });
                     *sel = (*sel).min(v.len().saturating_sub(1));
                     egui::ScrollArea::vertical().max_height(320.).show(ui, |ui| for (i, (n, k, c)) in v.iter().enumerate() {
