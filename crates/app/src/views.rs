@@ -244,7 +244,7 @@ impl App {
         let line = |a: DVec3, b: DVec3, s: Stroke| if let (Some(a), Some(b)) = (f(a), f(b)) { pt.line_segment([a, b], s); };
         for l in c.layers.iter().filter(|l| l.is_3d() && l.active(t) && l.visible) {
             let on = self.sel.contains(&l.id);
-            let col = LABELS[l.color as usize % 10].gamma_multiply(if on { 1.4 } else { 0.8 });
+            let col = LABELS[l.color as usize % 16].gamma_multiply(if on { 1.4 } else { 0.8 });
             let m = layer_matrix(p, c, l, t);
             let o = m.transform_point3(DVec3::ZERO);
             match l.kind {

@@ -9,6 +9,10 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke,
 pub enum GDrag {
     Key { i: usize, comp: usize, orig: Prop },
     Handle { i: usize, out: bool },
+    /// Kotak pilih di layar.
+    Mar(Pos2, Vec<KeySel>),
+    /// Transform Box: sisi yang ditarik (-1, 0, 1), (0, 0) = memindahkan. Batas waktu dan nilai semula.
+    Xf { orig: Prop, idx: Vec<usize>, t: [f64; 2], v: [f64; 2], side: [i8; 2], at: [f64; 2] },
     /// Kecepatan di keyframe: geser naik turun, atau gagangnya untuk pengaruh. `both` = masuk dan keluar bersama.
     Speed { i: usize, out: bool, arm: bool, both: bool, k: f64, sp: f64, x: [f64; 2] },
 }
@@ -113,6 +117,22 @@ impl App {
                 hit.push((o, GDrag::Key { i, comp: ci, orig: q.clone() }));
             }
         } }
+        // Transform Box mengelilingi keyframe terpilih.
+        let idx: Vec<usize> = q.keys.iter().enumerate().filter(|(_, k)| self.keys.iter().any(|s| s.prop == q.uid && s.t == us(k.t))).map(|x| x.0).collect();
+        let mut boxed = None;
+        if idx.len() > 1 && !speed {
+            let vs = idx.iter().flat_map(|i| q.keys[*i].v.comps().into_iter().take(nc)).fold((f64::MAX, f64::MIN), |r, v| (r.0.min(v), r.1.max(v)));
+            let (a, z) = (q.keys[idx[0]].t, q.keys[idx[idx.len() - 1]].t);
+            let (x0, x1) = { let (a, b) = (x_of(l.to_comp(a)), x_of(l.to_comp(z))); (a.min(b), a.max(b)) };
+            let b = Rect::from_min_max(pos2(x0, y_of(vs.1)), pos2(x1, y_of(vs.0))).expand(9.);
+            pt.rect(b, 0., Color32::from_white_alpha(8), Stroke::new(1f32, TEXT.gamma_multiply(0.7)));
+            for (sx, sy) in [(-1i8, -1i8), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                let o = pos2([b.left(), b.center().x, b.right()][(sx + 1) as usize], [b.top(), b.center().y, b.bottom()][(sy + 1) as usize]);
+                pt.rect(Rect::from_center_size(o, vec2(7., 7.)), 0., BG, Stroke::new(1.5f32, TEXT));
+                hit.push((o, GDrag::Xf { orig: q.clone(), idx: idx.clone(), t: [a, z], v: [vs.0, vs.1], side: [if l.stretch < 0. { -sx } else { sx }, -sy], at: [0.; 2] }));
+            }
+            boxed = Some((b, GDrag::Xf { orig: q.clone(), idx: idx.clone(), t: [a, z], v: [vs.0, vs.1], side: [0, 0], at: [0.; 2] }));
+        }
         let press = ui.input(|i| i.pointer.press_origin());
         let near = |m: Pos2| hit.iter().filter(|h| h.0.distance(m) < 10.).min_by(|a, b| a.0.distance(m).total_cmp(&b.0.distance(m))).map(|h| h.1.clone());
         let pick = |s: &mut App, i: usize, add: bool| { if !add { s.keys.clear() } s.keys.push(KeySel { layer: l.id, prop: q.uid, t: us(q.keys[i].t) }) };
@@ -123,6 +143,10 @@ impl App {
         bg.context_menu(|ui| self.key_menu(ui));
         if bg.drag_started() {
             self.tl.gdrag = press.and_then(near);
+            // Menarik salah satu dari beberapa keyframe terpilih memindahkan semuanya.
+            if let (Some(GDrag::Key { i, .. }), Some(b)) = (&self.tl.gdrag, &boxed) { if idx.contains(i) { self.tl.gdrag = Some(b.1.clone()) } }
+            if self.tl.gdrag.is_none() { if let Some(m) = press { self.tl.gdrag = Some(match &boxed { Some((b, d)) if b.contains(m) => d.clone(), _ => GDrag::Mar(m, if shift { self.keys.clone() } else { vec![] }) }) } }
+            if let (Some(GDrag::Xf { at, .. }), Some(m)) = (&mut self.tl.gdrag, press) { *at = [l.local(t_of(m.x)), v_of(m.y)] }
             if let Some(GDrag::Key { i, .. } | GDrag::Speed { i, .. }) = &self.tl.gdrag { pick(self, *i, false) }
         }
         if let (true, Some(d), Some(m)) = (bg.dragged(), self.tl.gdrag.clone(), bg.interact_pointer_pos()) {
@@ -140,6 +164,31 @@ impl App {
                     let nv = orig.keys[i].v.with_comps(&cs);
                     self.edit_prop("Edit Value Graph", true, l.id, q.uid, |p, _| if let Some(k) = p.keys.get_mut(i) { k.t = nt; k.v = nv });
                     self.keys = vec![KeySel { layer: l.id, prop: q.uid, t: us(nt) }];
+                }
+                GDrag::Mar(a, old) => {
+                    let b = Rect::from_two_pos(a, m);
+                    pt.rect(b, 0., EMBER.gamma_multiply(0.12), Stroke::new(1f32, EMBER));
+                    self.keys = old;
+                    for (o, h) in &hit { if let GDrag::Key { i, .. } | GDrag::Speed { i, .. } = h { let k = KeySel { layer: l.id, prop: q.uid, t: us(q.keys[*i].t) }; if b.contains(*o) && !self.keys.contains(&k) { self.keys.push(k) } } }
+                }
+                GDrag::Xf { orig, idx, t, v, side, at } => {
+                    let (nt, nv) = (l.local(c.snap(t_of(m.x))), v_of(m.y));
+                    let ctrl = ui.input(|i| i.modifiers.command);
+                    // Ctrl menskalakan dari tengah.
+                    let f = |s: i8, r: [f64; 2], x: f64| { let (e, p) = if s > 0 { (r[1], r[0]) } else { (r[0], r[1]) }; let p = if ctrl { (r[0] + r[1]) / 2. } else { p }; if s == 0 || (e - p).abs() < 1e-9 { (0., 1.) } else { (p, (x - p) / (e - p)) } };
+                    let ((pt0, kt), (pv, kv)) = (f(side[0], t, nt), f(side[1], v, nv));
+                    let mut d = if side == [0, 0] { [c.snap(l.to_comp(nt)) - c.snap(l.to_comp(at[0])), nv - at[1]] } else { [0.; 2] };
+                    if shift && side == [0, 0] { let p = (m - press.unwrap_or(m)).abs(); if p.x > p.y { d[1] = 0. } else { d[0] = 0. } }
+                    let d = [d[0] * 100. / l.stretch, d[1]];
+                    let fd = 1. / c.fps * (100. / l.stretch).abs();
+                    if kt.abs() * (t[1] - t[0]) < fd * (idx.len() - 1) as f64 * 0.5 { return }
+                    let mut np = orig.clone();
+                    let mut moved: Vec<Key> = idx.iter().map(|i| { let mut k = orig.keys[*i].clone(); k.t = l.local(c.snap(l.to_comp(pt0 + (k.t - pt0) * kt + d[0]))); let mut cs = k.v.comps(); for x in cs.iter_mut().take(nc) { *x = pv + (*x - pv) * kv + d[1] } k.v = k.v.with_comps(&cs); if kt < 0. { std::mem::swap(&mut k.hin, &mut k.hout) } k }).collect();
+                    moved.sort_by(|a, b| a.t.total_cmp(&b.t));
+                    np.keys = orig.keys.iter().enumerate().filter(|(i, k)| !idx.contains(i) && !moved.iter().any(|m| (m.t - k.t).abs() < fd * 0.5)).map(|x| x.1.clone()).chain(moved.iter().cloned()).collect();
+                    np.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+                    self.keys = moved.iter().map(|k| KeySel { layer: l.id, prop: q.uid, t: us(k.t) }).collect();
+                    self.edit_prop("Transform Keyframes", true, l.id, q.uid, |p, _| p.keys = np.keys);
                 }
                 GDrag::Speed { i, out, arm, both, k, sp, x } => {
                     let t = q.keys[i].t;

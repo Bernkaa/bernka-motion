@@ -122,6 +122,60 @@ pub fn precompose(p: &mut Project, cid: u64, ids: &[u64], name: &str) -> Option<
     c.layers.insert(top.min(c.layers.len()), l);
     Some((nid, lid))
 }
+/// Ganti isi sebuah layer: animasi, mask, efek, dan waktunya tetap.
+pub fn replace_source(p: &mut Project, cid: u64, id: u64, item: u64) -> bool {
+    if p.contains(item, cid) { return false }
+    let Some(size) = p.item_size(item).map(|s| s.0) else { return false };
+    let Some(c) = p.comp(cid) else { return false };
+    let Some(old) = c.layer(id) else { return false };
+    let (was, name) = (p.layer_size(c, old), match old.kind { LayerKind::Item(i) => p.item(i).map(|i| i.name.clone()), _ => None });
+    let new = p.item(item).map_or(String::new(), |i| i.name.clone());
+    let Some(l) = p.comp_mut(cid).and_then(|c| c.layer_mut(id)) else { return false };
+    if !matches!(l.kind, LayerKind::Item(_)) {
+        // Kerangka grupnya mengikuti jenis layer baru; grup yang sama dipindahkan utuh.
+        let mut n = Layer::new("", LayerKind::Item(item), 1., size);
+        for k in ["transform", "masks", "effects", "material", "audio", "remap"] { if let (Some(a), Some(b)) = (n.root.child_mut(k), l.root.child(k)) { *a = b.clone() } }
+        l.root = n.root;
+    }
+    l.kind = LayerKind::Item(item);
+    if name.is_none_or(|n| n == l.name) { l.name = new }
+    // Titik jangkar di tengah tetap di tengah isi yang baru.
+    let a = l.tr_mut("anchor");
+    let v = a.value.v3();
+    if !a.animated() && (v[0] - was[0] / 2.).abs() < 0.6 && (v[1] - was[1] / 2.).abs() < 0.6 && size[0] > 0. { a.value = Value::V3([size[0] / 2., size[1] / 2., v[2]]) }
+    true
+}
+/// Pre-compose "Leave all attributes": hanya isi layernya yang pindah ke komposisi baru.
+pub fn precompose_leave(p: &mut Project, cid: u64, id: u64, name: &str) -> Option<u64> {
+    let folder = p.item(cid)?.folder;
+    let c = p.comp(cid)?;
+    let l = c.layer(id)?;
+    if !matches!(l.kind, LayerKind::Item(_) | LayerKind::Solid) { return None }
+    let size = p.layer_size(c, l);
+    let dur = match l.kind { LayerKind::Item(i) => p.item_size(i).map(|s| s.1).filter(|d| *d > 0.), _ => None }.unwrap_or(c.dur.max(l.local(l.tout)));
+    let mut n = Layer::new(&l.name, l.kind.clone(), dur, size);
+    if let (Some(a), Some(b)) = (n.root.child_mut("source"), l.root.child("source")) { *a = b.clone() }
+    n.tr_mut("anchor").value = Value::V3([size[0] / 2., size[1] / 2., 0.]);
+    n.tr_mut("position").value = Value::V3([size[0] / 2., size[1] / 2., 0.]);
+    n.frame_blend = l.frame_blend;
+    let mut nc = Comp::new(size[0].round().clamp(1., 30000.) as u32, size[1].round().clamp(1., 30000.) as u32, c.fps, dur);
+    (nc.shutter, nc.mb_samples) = (c.shutter, c.mb_samples);
+    nc.layers.push(n);
+    let keep = l.name.clone();
+    let nid = p.add(name, ItemKind::Comp(nc), folder);
+    replace_source(p, cid, id, nid);
+    if let Some(l) = p.comp_mut(cid).and_then(|c| c.layer_mut(id)) { l.name = if name.is_empty() { keep } else { name.into() } }
+    Some(nid)
+}
+/// Pangkas komposisi hasil pre-compose ke rentang layer yang dipindahkan, tanpa mengubah hasilnya.
+pub fn precomp_span(p: &mut Project, cid: u64, nid: u64, lid: u64) {
+    let Some(c) = p.comp(nid) else { return };
+    let (a, z) = c.layers.iter().fold((f64::MAX, f64::MIN), |r, l| (r.0.min(l.tin), r.1.max(l.tout)));
+    let (a, z) = (c.snap(a.max(0.)), c.snap(z.min(c.dur)));
+    if z <= a { return }
+    if let Some(c) = p.comp_mut(nid) { for l in &mut c.layers { l.shift(-a) } c.dur = z - a; c.work = (0., z - a); }
+    if let Some(l) = p.comp_mut(cid).and_then(|c| c.layer_mut(lid)) { (l.start, l.tin, l.tout) = (a, a, z) }
+}
 /// Hapus item proyek beserta semua layer yang memakainya.
 pub fn delete_items(p: &mut Project, ids: &[u64]) {
     let mut all = ids.to_vec();

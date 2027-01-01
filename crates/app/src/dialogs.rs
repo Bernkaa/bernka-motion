@@ -386,8 +386,8 @@ impl App {
                 let mut save = false;
                 let p = self.proj.clone();
                 let Some((c, l, g, q)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| { let l = c.layer(*layer)?; let (g, q) = l.root.find_prop(*prop)?; Some((c, l, g, q)) }) else { return };
-                keep &= window(ctx, &format!("Expression: {} / {}", l.name, crate::timeline::label(g, q)), 560., |ui| {
-                    let r = ui.add(egui::TextEdit::multiline(src).code_editor().desired_rows(9).desired_width(f32::INFINITY));
+                keep &= window(ctx, &format!("Expression: {} / {}", l.name, crate::timeline::label(g, q)), 640., |ui| {
+                    let r = self.expr_editor(ui, src);
                     if ui.memory(|m| m.focused().is_none()) { r.request_focus() }
                     let mut t = q.clone();
                     t.expr = Some(src.clone());
@@ -404,7 +404,7 @@ impl App {
                         ui.menu_button("Expression Examples", |ui| for (n, e) in [("Goyang acak", "wiggle(2, 30)"), ("Ulangi keyframe", "loopOut(\"cycle\")"), ("Ulangi bolak-balik", "loopOut(\"pingpong\")"), ("Berputar terus", "value + time * 90"), ("Ikuti layer dengan jeda", "thisComp.layer(1).transform.position.valueAtTime(time - 0.2)"), ("Dari Slider Control", "effect(\"Slider Control\")(\"Slider\")"), ("Petakan rentang", "linear(time, 0, 2, 0, 100)"), ("Penghitung angka", "Math.round(linear(time, 0, 3, 0, 1000)).toString()"), ("Pegas setelah keyframe", "var n = nearestKey(time).index;\nif (key(n).time > time) n--;\nif (n < 1) value;\nelse {\n  var t = time - key(n).time;\n  var v = velocityAtTime(key(n).time - 0.001);\n  add(value, mul(v, 0.08 * Math.sin(3 * t * 6.283) / Math.exp(5 * t)));\n}")] {
                             if ui.button(n).clicked() { *src = e.into(); *err = None; ui.close_menu() }
                         });
-                        ui.label(RichText::new("Sintaks JavaScript. Contoh lengkap ada di panduan.").small().color(MUTED));
+                        self.expr_menus(ui, &p, c, l, r.id, src);
                     });
                 });
                 if save {
@@ -413,19 +413,27 @@ impl App {
                     keep = false;
                 }
             }
-            Dialog::Precomp { name } => {
+            Dialog::Precomp { name, leave, span, open } => {
+                let one = self.sel.len() == 1 && self.sel.first().and_then(|i| self.layer(*i)).is_some_and(|l| matches!(l.kind, LayerKind::Item(_) | LayerKind::Solid));
+                if !one { *leave = false }
                 let mut ok = false;
-                keep &= window(ctx, "Pre-compose", 320., |ui| {
+                keep &= window(ctx, "Pre-compose", 430., |ui| {
                     ui.label(format!("{} layer akan dipindahkan ke komposisi baru.", self.sel.len()));
                     ui.text_edit_singleline(name).request_focus();
+                    ui.add_space(6.);
+                    ui.add_enabled_ui(one, |ui| ui.radio_value(leave, true, "Leave all attributes in this composition").on_hover_text("Hanya isi layernya yang pindah. Animasi, mask, dan efek tetap di sini."));
+                    ui.radio_value(leave, false, "Move all attributes into the new composition").on_hover_text("Animasi, mask, dan efek ikut pindah ke komposisi baru.");
+                    ui.add_enabled(!*leave, egui::Checkbox::new(span, "Adjust composition duration to the time span of the selected layers"));
+                    ui.checkbox(open, "Open New Composition");
                     ui.add_space(6.);
                     ok = ui.add(primary("Pre-compose")).clicked() || enter;
                 });
                 if ok && !name.trim().is_empty() {
                     let (cid, ids, n) = (self.comp.unwrap_or(0), self.sel.clone(), name.trim().to_string());
                     let mut r = None;
-                    self.edit("Pre-compose", false, |p| r = ops::precompose(p, cid, &ids, &n));
-                    if let Some((_, l)) = r { self.select(l, false) }
+                    let (lv, sp, op) = (*leave, *span, *open);
+                    self.edit("Pre-compose", false, |p| r = if lv { ops::precompose_leave(p, cid, ids[0], &n).map(|i| (i, ids[0])) } else { let r = ops::precompose(p, cid, &ids, &n); if let (true, Some((i, l))) = (sp, r) { ops::precomp_span(p, cid, i, l) } r });
+                    if let Some((i, l)) = r { self.select(l, false); if op { self.open_comp(i) } }
                     keep = false;
                 }
             }
@@ -492,6 +500,7 @@ impl App {
                 if r == 2 { bm_media::backup::retire(&backup_dir(), f) }
                 keep = r == 0;
             }
+            Dialog::Mini => { let mut done = enter; keep &= window(ctx, "Composition Mini-Flowchart", 480., |ui| done |= self.mini_flow(ui)); keep &= !done }
             Dialog::Keys(e) => { let rec = e.rec.is_some(); let open = window(ctx, "Keyboard Shortcuts", 520., |ui| self.keys_dialog(ui, e)); keep &= open || rec }
             Dialog::About => keep &= window(ctx, "About Bernka Motion", 360., |ui| {
                 ui.heading("Bernka Motion");

@@ -526,7 +526,7 @@ impl App {
         let t = self.time;
         for id in self.sel.clone() {
             let Some(l) = c.layer(id) else { continue };
-            let col = LABELS[l.color as usize % 10].gamma_multiply(1.4);
+            let col = LABELS[l.color as usize % 16].gamma_multiply(1.4);
             let pl = Plane::new(p, c, l, t);
             if matches!(l.kind, LayerKind::Camera | LayerKind::Light) {
                 if l.kind == LayerKind::Light {
@@ -1150,7 +1150,7 @@ impl App {
     /// Shape baru: masuk ke shape layer terpilih atau layer baru.
     pub fn add_shape(&mut self, g: Group, at: [f64; 2]) {
         let name = g.name.replace(" Path", "");
-        let (tr, fill, stroke) = (new_group("shape.transform", [1., 1.]), new_group("shape.fill", [1., 1.]), new_group("shape.stroke", [1., 1.]).with("width", Value::Num(0.)));
+        let (tr, fill, stroke) = (new_group("shape.transform", [1., 1.]), { let mut f = new_group("shape.fill", [1., 1.]); match self.prefs.shape_fill { Some(c) => f = f.with("color", Value::Color(c)), None => f.enabled = false } f }, { let mut s = new_group("shape.stroke", [1., 1.]).with("width", Value::Num(if self.prefs.shape_stroke.is_some() { self.prefs.shape_width } else { 0. })); if let Some(c) = self.prefs.shape_stroke { s = s.with("color", Value::Color(c)) } s });
         let mut gr = new_group("shape.group", [1., 1.]).push(g).push(stroke).push(fill).push(tr);
         gr.name = name.clone();
         let uid = gr.uid;

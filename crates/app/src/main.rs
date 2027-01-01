@@ -21,6 +21,7 @@ mod footage;
 mod markers;
 mod menus;
 mod timeline;
+mod tlx;
 mod typo;
 mod update;
 mod vfx;

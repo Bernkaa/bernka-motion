@@ -30,7 +30,8 @@ fn drag<'a>(v: &'a mut f64, k: PKind, animated: bool) -> impl egui::Widget + 'a 
         PKind::Size => (0., 3e4, 1., "", 1),
         _ => (-1e6, 1e6, 1., "", 1),
     };
-    DragValue::new(v).range(lo..=hi).speed(sp).suffix(suf).max_decimals(dec).min_decimals(0)
+    // Shift mempercepat sepuluh kali seperti di After Effects; egui sendiri memperlambatnya sepuluh kali.
+    move |ui: &mut Ui| { let sp = if ui.input(|i| i.modifiers.shift_only()) { sp * 100. } else { sp }; ui.add(DragValue::new(v).range(lo..=hi).speed(sp).suffix(suf).max_decimals(dec).min_decimals(0)) }
 }
 pub fn to32(c: [f64; 4]) -> Color32 {
     let f = |v: f64| (v.clamp(0., 1.) * 255.).round() as u8;

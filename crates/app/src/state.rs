@@ -78,12 +78,18 @@ pub struct Prefs {
     pub keys: crate::space::Saved,
     /// Dekode video di kartu grafis.
     pub hw: bool,
+    /// Kolom timeline yang tampil (lihat `tlx`).
+    pub cols: u32,
+    /// Fill, stroke, dan tebal stroke untuk shape berikutnya; `None` = mati.
+    pub shape_fill: Option<[f64; 4]>,
+    pub shape_stroke: Option<[f64; 4]>,
+    pub shape_width: f64,
     /// Gaya teks terakhir, dipakai layer teks berikutnya.
     pub last_text: Option<bm_core::rich::Style>,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false, last_text: None }
+        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false, last_text: None, cols: 0, shape_fill: Some([0.95, 0.55, 0.25, 1.]), shape_stroke: None, shape_width: 6. }
     }
 }
 pub fn config_dir() -> PathBuf {
@@ -145,7 +151,7 @@ pub enum Dialog {
     Versions,
     Palette { q: String, sel: usize },
     Expr { layer: u64, prop: u64, src: String, err: Option<String> },
-    Precomp { name: String },
+    Precomp { name: String, leave: bool, span: bool, open: bool },
     SavePreset { name: String, what: bm_core::preset::Parts },
     Plugins,
     Update,
@@ -155,6 +161,7 @@ pub enum Dialog {
     Unsaved(After),
     Recover(PathBuf),
     About,
+    Mini,
     Keys(crate::space::KeyEdit),
     Caption { cues: Vec<bm_core::caption::Cue>, opt: bm_core::caption::Options },
     Reformat { pick: [bool; 4] },
@@ -266,6 +273,8 @@ pub struct App {
     pub view: crate::viewer::View,
     pub tl: crate::timeline::Timeline,
     pub last_autosave: f64,
+    /// Komposisi yang dibuka sebelum ini.
+    pub was: Option<u64>,
     pub focus_text: bool,
     /// Huruf yang disorot di Source Text: (layer, awal, akhir).
     pub text_sel: Option<(u64, usize, usize)>,
@@ -309,7 +318,7 @@ impl App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, look: 1, looks: Default::default(), look_last: 1, span: (0., 0.), play_from: 0., warm: false, only_audio: false, scrub: None, last_touch: 0., waves: Default::default(), snaps: Default::default(), full: false, paste_how: 0, shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
             audio: AudioOut::new(), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
-            last_autosave: 0., focus_text: false, text_sel: None, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), adapted: false, swapped: false, play_tab: false, alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
+            last_autosave: 0., was: None, focus_text: false, text_sel: None, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), adapted: false, swapped: false, play_tab: false, alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         a.load_mine();
         a.find_plugins();
@@ -443,6 +452,7 @@ impl App {
             self.tabs.push(id);
         }
         if self.comp != Some(id) {
+            self.was = self.comp;
             self.comp = Some(id);
             self.sel.clear();
             self.keys.clear();

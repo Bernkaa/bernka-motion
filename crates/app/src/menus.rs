@@ -25,7 +25,7 @@ pub enum Tool {
     Space(String),
     Rename { item: bool, id: u64, s: String },
 }
-const LABEL_NAMES: [&str; 10] = ["None", "Aqua", "Red", "Orange", "Fuchsia", "Sandstone", "Green", "Yellow", "Blue", "Sea Foam"];
+const LABEL_NAMES: [&str; 16] = ["None", "Aqua", "Red", "Orange", "Fuchsia", "Sandstone", "Green", "Yellow", "Blue", "Sea Foam", "Pink", "Lavender", "Peach", "Brown", "Cyan", "Dark Green"];
 /// Gaya layer dan efek yang mengerjakannya.
 const STYLES: &[(&str, &str, &[(&str, f64)])] = &[
     ("Drop Shadow", "fx.shadow", &[]), ("Inner Shadow", "fx.innershadow", &[]), ("Outer Glow", "fx.shadow", &[("dist", 0.), ("soft", 40.), ("opacity", 75.)]), ("Inner Glow", "fx.innerglow", &[]),
@@ -248,6 +248,11 @@ impl App {
             LabelGroup | LayerSet | NewMask | SwLock | SwShy | SwVideo | SwHide | SwAudio | SwSolo | SwFx | SwBlur | SwAdj | ResetTr | FitW | FitH | OrientOff | OrientPath | OrientCam | Stretch | GuideLayer | NextBlend | PrevBlend | Front | Back => some,
             FxNone => self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| l.effects().next().is_some()),
             MaskReset | MaskInv | MaskDel | MaskNone | LockMasks | UnlockMasks => mask(),
+            ImportMany | ColSwitch | ColParent | Space1 | Space2 | Space3 => true,
+            ReplaceSrc => some && self.items.iter().any(|i| self.proj.item_size(*i).is_some()),
+            EditOrig => foot() || self.layer_footage().is_some(),
+            StretchIn | StretchOut | TlOpen | TlTop | CastShadow => some,
+            KeysPrev | KeysNext | KeysEqual => !self.keys.is_empty(),
             MaskLock => mask() && self.group.is_some(),
             RotoBez | PathClosed | FirstVertex | ReversePath | ConvertVert | FreePath => self.has_act(),
             ToBezier => self.on(|l| l.kind == LayerKind::Shape),
@@ -266,7 +271,7 @@ impl App {
     fn layer_footage(&self) -> Option<u64> {
         self.sel.iter().filter_map(|i| self.layer(*i)).find_map(|l| match l.kind { LayerKind::Item(i) if self.proj.footage(i).is_some() => Some(i), _ => None })
     }
-    fn target_footage(&self) -> Vec<u64> {
+    pub fn target_footage(&self) -> Vec<u64> {
         let v: Vec<u64> = self.items.iter().copied().filter(|i| self.proj.footage(*i).is_some()).collect();
         if v.is_empty() { self.layer_footage().into_iter().collect() } else { v }
     }
@@ -452,6 +457,8 @@ impl App {
                 });
                 if c == MaskDel { self.group = None }
             }
+            ImportMany => self.run(Import, ctx),
+            ReplaceSrc | EditOrig | MiniFlow | LastComp | StretchIn | StretchOut | SelNext | SelPrev | KeysPrev | KeysNext | KeysEqual | ColSwitch | ColParent | TlOpen | TlTop | PrevEdge | NextEdge | Space1 | Space2 | Space3 | CloseTab | CastShadow => self.tl_cmd(c, ctx),
             MaskLock | LockMasks | UnlockMasks | RotoBez | PathClosed | FirstVertex | ReversePath | ConvertVert | FreePath | ToBezier => self.path_cmd(c),
             MaskNone => { self.edit_layers("Remove All Masks", false, &ids, |l| if let Some(m) = l.root.child_mut("masks") { m.items.clear() }); self.group = None }
             SwLock => self.toggle("Lock Layer", |l| &mut l.lock),

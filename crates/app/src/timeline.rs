@@ -32,10 +32,17 @@ pub struct Timeline {
     marquee: Option<Pos2>,
     pub(crate) gdrag: Option<crate::graph::GDrag>,
     reorder: Option<(u64, usize)>,
+    /// Shift + huruf menambah properti yang tampil.
+    pub add: bool,
+    /// Gulir supaya layer ini berada di atas.
+    pub top: Option<u64>,
+    pub whip: Option<crate::tlx::Whip>,
+    /// Baris yang bisa menerima pick whip: (tempat, layer, properti).
+    pub drops: Vec<(Rect, u64, Option<u64>)>,
 }
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { pps: 60., off: 0., fit: true, left: 560., open: HashSet::new(), reveal: None, graph: false, speed: false, shy: false, search: String::new(), snap: true, find: false, lock_marks: false, rename: None, drag: None, marquee: None, gdrag: None, reorder: None }
+        Timeline { pps: 60., off: 0., fit: true, left: 560., open: HashSet::new(), reveal: None, graph: false, speed: false, shy: false, search: String::new(), snap: true, find: false, lock_marks: false, rename: None, drag: None, marquee: None, gdrag: None, add: false, top: None, whip: None, drops: vec![], reorder: None }
     }
 }
 #[derive(Clone, PartialEq)]
@@ -51,6 +58,7 @@ pub enum Reveal {
     Only(Vec<u64>),
     /// LL: gelombang suara.
     Wave,
+    Many(Vec<Reveal>),
 }
 #[derive(Clone)]
 enum TDrag {
@@ -77,12 +85,12 @@ impl App {
             let open = self.tl.open.contains(&l.id);
             if let Some(r) = self.tl.reveal.as_ref().filter(|_| open && q.is_empty()) {
                 l.root.visit(&mut |g, p| {
-                    let ok = match r { Reveal::Keys(k) => g.kind == "transform" && k.iter().any(|k| p.key == *k || bm_core::anim::SPLIT.contains(&p.key.as_str()) && *k == "position") || (g.kind == "mask" && k.contains(&g.kind.as_str())), Reveal::Animated => p.animated() || p.expr.is_some(), Reveal::Exprs => p.expr.is_some(), Reveal::In(v) => v.iter().any(|x| g.kind == x.0 && (x.1 == "*" || p.key == x.1)), Reveal::Only(v) => v.contains(&p.uid), Reveal::Wave => false, Reveal::Modified => p.animated() || p.expr.is_some() || changed(g, p, comp) };
+                    let ok = match_reveal(r, g, p, comp);
                     if ok && visible_prop(l, g, p) {
                         sub.push(Row::Prop(l, g, p, 1));
                     }
                 });
-                if *r == Reveal::Wave && has_sound(&self.proj, l) { sub.extend((0..3).map(|i| Row::Wave(l, i, 1))) }
+                if (*r == Reveal::Wave || matches!(r, Reveal::Many(v) if v.contains(&Reveal::Wave))) && has_sound(&self.proj, l) { sub.extend((0..3).map(|i| Row::Wave(l, i, 1))) }
             } else if !q.is_empty() {
                 l.root.visit(&mut |g, p| {
                     if visible_prop(l, g, p) && (label(g, p).to_lowercase().contains(&q) || g.name.to_lowercase().contains(&q)) {
@@ -132,8 +140,9 @@ impl App {
             return;
         };
         let Some(c) = p.comp(cid) else { return };
+        self.tl.drops.clear();
         let full = ui.available_rect_before_wrap();
-        self.tl.left = self.tl.left.clamp(380., (full.width() - 200.).max(380.));
+        self.tl.left = self.tl.left.clamp(Cols::need(self.prefs.cols).max(380.), (full.width() - 200.).max(Cols::need(self.prefs.cols).max(380.)));
         let lx = full.left() + self.tl.left;
         let tw = (full.right() - lx - 14.).max(50.);
         if self.tl.fit {
@@ -176,6 +185,7 @@ impl App {
         let mut hits: Vec<(Rect, KeySel)> = vec![];
         let sa = egui::ScrollArea::vertical().id_salt("tl").auto_shrink([false, false]);
         let sa = if ui.input(|i| i.modifiers.alt) { sa.enable_scrolling(false) } else { sa };
+        let sa = match self.tl.top.take().and_then(|t| rows.iter().position(|r| matches!(r, Row::Layer(_, l) if l.id == t))) { Some(i) => sa.vertical_scroll_offset(i as f32 * ROW), None => sa };
         sa.show_viewport(&mut b, |ui, vp| {
             ui.set_height(rows.len() as f32 * ROW + 60.);
             let top = ui.max_rect().top();
@@ -190,6 +200,7 @@ impl App {
                 let sel = self.sel.contains(&l.id);
                 let fill = match r { Row::Layer(..) if sel => HOVER, Row::Layer(..) => RAISED, _ => PANEL };
                 ui.painter().rect_filled(rr.shrink2(vec2(0., 0.5)), 0., fill);
+                match r { Row::Layer(_, l) => self.tl.drops.push((rr.intersect(body), l.id, None)), Row::Prop(l, _, q, _) => self.tl.drops.push((rr.intersect(body), l.id, Some(q.uid))), _ => {} }
                 match r {
                     Row::Layer(n, l) => self.layer_row(ui, &p, c, *n, l, rr, lx, &x_of, &t_of, graph),
                     Row::Wave(l, n, d) => {
@@ -264,10 +275,12 @@ impl App {
         let x = x_of(self.time);
         pt.vline(x, head.top() + 22. ..=body.bottom(), Stroke::new(1.5f32, EMBER));
         ui.painter().vline(lx, full.top()..=full.bottom(), Stroke::new(1f32, LINE));
+        self.whip_end(ui, &p, c);
         // Jatuhkan item dari panel Project.
         if let Some(it) = egui::DragAndDrop::payload::<u64>(ui.ctx()) {
             if ui.input(|i| i.pointer.any_released()) && ui.input(|i| i.pointer.hover_pos()).is_some_and(|m| body.contains(m)) {
-                self.insert_item(*it);
+                let on = ui.input(|i| i.pointer.hover_pos()).and_then(|m| self.tl.drops.iter().find(|d| d.0.contains(m)).map(|d| d.1));
+                match on.filter(|_| ui.input(|i| i.modifiers.alt)) { Some(l) => { let v = if self.sel.contains(&l) { self.sel.clone() } else { vec![l] }; self.replace_src(&v, *it) } None => self.insert_item(*it) }
                 egui::DragAndDrop::clear_payload(ui.ctx());
             }
         }
@@ -295,7 +308,7 @@ impl App {
             }
         });
     }
-    fn close_tab(&mut self, id: u64) {
+    pub fn close_tab(&mut self, id: u64) {
         self.tabs.retain(|t| *t != id);
         if self.comp == Some(id) {
             self.comp = None;
@@ -326,11 +339,16 @@ impl App {
         }
         // Judul kolom.
         let y = r.top() + 44.;
-        let pt = ui.painter();
-        let col = Cols::new(r.left(), lx);
-        for (x, s) in [(col.name + 24., "Layer Name"), (col.sw, "Switches"), (col.mode, "Mode"), (col.matte, "Track Matte"), (col.parent, "Parent & Link")] {
-            pt.text(pos2(x, y), Align2::LEFT_CENTER, s, sans(11.), MUTED);
+        let pt = ui.painter().clone();
+        let col = Cols::new(r.left(), lx, self.prefs.cols);
+        let src = self.prefs.cols & crate::tlx::SOURCE > 0;
+        for (x, s, on) in [(col.name + 24., if src { "Source Name" } else { "Layer Name" }, true), (col.sw, "Switches", col.has_sw), (col.mode, "Mode", col.has_mode), (col.matte, "Track Matte", col.has_mode), (col.parent, "Parent & Link", col.has_par)] {
+            if on { pt.text(pos2(x, y), Align2::LEFT_CENTER, s, sans(11.), MUTED); }
         }
+        for (b, x, _) in &col.extra { pt.text(pos2(*x + 4., y), Align2::LEFT_CENTER, crate::tlx::col_name(*b), sans(11.), MUTED); }
+        let hr = ui.interact(Rect::from_min_max(pos2(r.left(), y - 11.), pos2(lx - 4., y + 11.)), ui.id().with("cols"), Sense::click());
+        hr.context_menu(|ui| self.cols_menu(ui));
+        if hr.clicked() && hr.interact_pointer_pos().is_some_and(|m| m.x > col.name + 20. && m.x < col.sw - 4.) { self.prefs.cols ^= crate::tlx::SOURCE; self.prefs.save() }
         // Penggaris waktu.
         let ru = Rect::from_min_max(pos2(lx, r.top()), r.max);
         let resp = ui.interact(ru, ui.id().with("ruler"), Sense::click_and_drag());
@@ -394,7 +412,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn layer_row(&mut self, ui: &mut Ui, p: &Project, c: &Comp, n: usize, l: &Layer, r: Rect, lx: f32, x_of: &dyn Fn(f64) -> f32, t_of: &dyn Fn(f32) -> f64, graph: bool) {
         let id = ui.id().with(("ly", l.id));
-        let col = Cols::new(r.left(), lx);
+        let col = Cols::new(r.left(), lx, self.prefs.cols);
         let cell = |x: f32, w: f32| Rect::from_min_size(pos2(x, r.top()), vec2(w, ROW));
         let mut tog: Option<(&str, fn(&mut Layer))> = None;
         if mini(ui, cell(col.eye, 18.), id.with(1), if l.visible { ic::EYE } else { ic::EYE_CLOSED }, l.visible, "Video") { tog = Some(("Toggle Video", |l| l.visible = !l.visible)) }
@@ -410,7 +428,7 @@ impl App {
         }
         let chip = Rect::from_center_size(pos2(col.name + 23., r.center().y), vec2(9., 9.));
         let cr = ui.interact(chip.expand(3.), id.with("chip"), Sense::click());
-        ui.painter().rect_filled(chip, 2., LABELS[l.color as usize % 10]);
+        ui.painter().rect_filled(chip, 2., LABELS[l.color as usize % 16]);
         egui::popup::popup_below_widget(ui, id.with("cp"), &cr, egui::PopupCloseBehavior::CloseOnClick, |ui| {
             ui.horizontal(|ui| for (i, k) in LABELS.iter().enumerate() {
                 let (b, resp) = ui.allocate_exact_size(vec2(16., 16.), Sense::click());
@@ -435,7 +453,8 @@ impl App {
             let pt = ui.painter_at(nr);
             pt.text(nr.left_center(), Align2::LEFT_CENTER, format!("{}", n + 1), mono(10.), MUTED);
             pt.text(nr.left_center() + vec2(20., 0.), Align2::LEFT_CENTER, ico, sans(13.), MUTED);
-            pt.text(nr.left_center() + vec2(38., 0.), Align2::LEFT_CENTER, &l.name, sans(13.), if l.visible { TEXT } else { MUTED });
+            let src = match l.kind { LayerKind::Item(i) if self.prefs.cols & crate::tlx::SOURCE > 0 => p.item(i).map(|i| i.name.as_str()), _ => None };
+            pt.text(nr.left_center() + vec2(38., 0.), Align2::LEFT_CENTER, src.unwrap_or(&l.name), sans(13.), if l.visible { TEXT } else { MUTED });
             if resp.drag_started() { self.tl.reorder = Some((l.id, n)) }
             self.pick(ui, &resp, c, l.id);
             if resp.double_clicked() { self.tl.rename = Some((l.id, l.name.clone(), true)) }
@@ -453,14 +472,14 @@ impl App {
             (14, ic::CUBE, l.three_d, "3D Layer", |l| l.three_d = !l.three_d),
         ] {
             let show = match k { 10 => true, 15 => matches!(l.kind, LayerKind::Item(i) if p.comp(i).is_some()), 14 => vis || l.kind == LayerKind::Null, 11 => l.effects().next().is_some(), 13 => vis && l.kind != LayerKind::Text, _ => vis };
-            if show && mini(ui, cell(x, 18.), id.with(k), i, on, tip) { tog = Some((tip, f)) }
+            if col.has_sw && show && mini(ui, cell(x, 18.), id.with(k), i, on, tip) { tog = Some((tip, f)) }
             x += 18.;
         }
         if let Some((n, f)) = tog {
             let ids = self.target(l.id);
             if n != "3D Layer" || !self.keep_3d(&ids) { self.edit_layers(n, false, &ids, f) }
         }
-        if vis && !l.adjustment || l.adjustment {
+        if col.has_mode && (vis || l.adjustment) {
             let mut m = l.blend;
             self.combo(ui, cell(col.mode, col.matte - col.mode - 4.), id.with("mode"), l.blend.label(), |ui| for (b, n) in Blend::ALL {
                 if ui.selectable_label(m == *b, *n).clicked() { m = *b }
@@ -485,11 +504,13 @@ impl App {
                 self.edit_comp("Track Matte", false, |c| { if let Some(l) = c.layer_mut(me) { l.matte = nm } if let Some(h) = hide.and_then(|h| c.layer_mut(h)) { h.visible = false } });
             }
         }
+        self.extra_cells(ui, p, c, l, r, &col);
         let mut np = l.parent;
-        self.combo(ui, cell(col.parent, lx - col.parent - 6.), id.with("par"), l.parent.and_then(|x| c.layer(x)).map_or("-", |x| &x.name), |ui| {
+        if col.has_par { self.whip_icon(ui, cell(col.parent, 16.), id.with("whip"), crate::tlx::Whip { layer: l.id, prop: None, from: pos2(col.parent + 8., r.center().y) }) }
+        if col.has_par { self.combo(ui, cell(col.parent + 16., col.par_w - 20.), id.with("par"), l.parent.and_then(|x| c.layer(x)).map_or("-", |x| &x.name), |ui| {
             if ui.selectable_label(np.is_none(), "None").clicked() { np = None }
             for x in c.layers.iter().filter(|x| c.can_parent(l.id, x.id)) { if ui.selectable_label(np == Some(x.id), &x.name).clicked() { np = Some(x.id) } }
-        });
+        }) }
         if np != l.parent {
             let (cid, t, ids) = (self.comp.unwrap_or(0), self.time, self.target(l.id));
             self.edit("Parent Layer", false, |p| for i in ids { ops::set_parent(p, cid, i, np, t); });
@@ -499,7 +520,7 @@ impl App {
         let tr = Rect::from_min_max(pos2(lx, r.top()), r.max).intersect(ui.clip_rect());
         let pt = ui.painter_at(tr);
         let bar = Rect::from_min_max(pos2(x_of(l.tin), r.top() + 3.), pos2(x_of(l.tout), r.bottom() - 3.));
-        let k = LABELS[l.color as usize % 10];
+        let k = LABELS[l.color as usize % 16];
         let sel = self.sel.contains(&l.id);
         pt.rect(bar, 3., k.gamma_multiply(if !l.visible { 0.3 } else if sel { 0.95 } else { 0.62 }), if sel { Stroke::new(1f32, TEXT) } else { Stroke::NONE });
         if self.prefs.play.wave && l.audio && has_sound(p, l) {
@@ -681,7 +702,7 @@ impl App {
         let sel = self.prop == Some((l.id, q.uid));
         let nx = r.left() + 74. + d as f32 * 14.;
         let id = ui.id().with(("pr", q.uid));
-        let nr = Rect::from_min_max(pos2(nx, r.top()), pos2(nx + 170., r.bottom()));
+        let nr = Rect::from_min_max(pos2(nx, r.top()), pos2(nx + 156., r.bottom()));
         let resp = ui.interact(nr, id, Sense::click());
         if sel { ui.painter().rect_filled(Rect::from_min_max(pos2(nx, r.top() + 1.), pos2(lx - 2., r.bottom() - 1.)), 3., EMBER_DIM.gamma_multiply(0.6)); }
         self.key_controls(ui, c, l, q, Rect::from_min_size(pos2(x, r.top()), vec2(70., ROW)));
@@ -693,7 +714,8 @@ impl App {
             self.keys = q.keys.iter().map(|k| KeySel { layer: l.id, prop: q.uid, t: us(k.t) }).collect();
         }
         resp.context_menu(|ui| self.prop_menu(ui, l, q));
-        let vr = Rect::from_min_max(pos2(nx + 172., r.top() + 2.), pos2(lx - 4., r.bottom() - 2.));
+        self.whip_icon(ui, Rect::from_min_size(pos2(nx + 156., r.top()), vec2(16., ROW)), id.with("whip"), crate::tlx::Whip { layer: l.id, prop: Some(q.uid), from: pos2(nx + 164., r.center().y) });
+        let vr = Rect::from_min_max(pos2(nx + 174., r.top() + 2.), pos2(lx - 4., r.bottom() - 2.));
         if vr.width() < 20. { return }
         let mut u = ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(vr).layout(egui::Layout::left_to_right(egui::Align::Center)));
         u.set_clip_rect(vr.intersect(ui.clip_rect()));
@@ -738,6 +760,8 @@ impl App {
         let lt = l.local(self.time);
         let cell = |i: f32| Rect::from_min_size(pos2(r.left() + i * 17., r.top()), vec2(17., r.height()));
         if mini(ui, cell(0.), id.with(0), ic::TIMER, q.animated(), if q.animated() { "Remove All Keyframes" } else { "Add Keyframe (Stopwatch)" }) {
+            // Alt+klik menambah atau membuang ekspresi.
+            if ui.input(|i| i.modifiers.alt) { if q.expr.is_some() { self.edit_prop("Remove Expression", false, l.id, q.uid, |p, _| p.expr = None) } else { self.open_expr(l, q) } return }
             self.edit_prop("Toggle Stopwatch", false, l.id, q.uid, |p, t| if p.animated() { p.value = p.at(t); p.keys.clear() } else { let v = p.value.clone(); p.set_key(t, v); });
             self.prop = Some((l.id, q.uid));
         }
@@ -796,7 +820,8 @@ impl App {
             if r.width() <= 0. || r.height() <= 0. { continue }
             let resp = ui.interact(r, ui.id().with(("key", k.prop, k.t)), Sense::click_and_drag());
             let pick = |s: &mut Self| if !s.keys.contains(k) { if !md.shift && !md.command { s.keys.clear() } s.keys.push(*k); s.prop = Some((k.layer, k.prop)); if !s.sel.contains(&k.layer) { s.sel = vec![k.layer] } };
-            if resp.clicked() { if (md.shift || md.command) && self.keys.contains(k) { self.keys.retain(|x| x != k) } else { if !md.shift { self.keys.clear() } pick(self) } }
+            if resp.clicked() && md.command { pick(self); self.key_cycle(md.alt); continue }
+            if resp.clicked() { if md.shift && self.keys.contains(k) { self.keys.retain(|x| x != k) } else { if !md.shift { self.keys.clear() } pick(self) } }
             if resp.double_clicked() { self.seek(c.layer(k.layer).map_or(0., |l| l.to_comp(k.t as f64 / 1e6))) }
             if resp.secondary_clicked() { pick(self) }
             resp.context_menu(|ui| self.key_menu(ui));
@@ -811,8 +836,7 @@ impl App {
             if let (Some(m), true) = (m, down) {
                 let t = t_of(m.x);
                 let t = if md.shift { self.snap_time(c, t, &[]) } else { t };
-                let d = c.snap(t - t0);
-                self.move_keys(&orig, d);
+                if md.alt { self.stretch_keys(&orig, c, t0, c.snap(t)) } else { let d = c.snap(t - t0); self.move_keys(&orig, d) }
             } else {
                 self.tl.drag = None;
             }
@@ -842,7 +866,7 @@ impl App {
         v
     }
     /// Geser keyframe terpilih sebanyak `d` detik komposisi dari keadaan asal.
-    fn move_keys(&mut self, orig: &[(u64, u64, Vec<Key>, Vec<i64>)], d: f64) {
+    pub fn move_keys(&mut self, orig: &[(u64, u64, Vec<Key>, Vec<i64>)], d: f64) {
         let mut sel = vec![];
         self.edit_comp("Move Keyframes", true, |c| for (l, p, keys, ts) in orig {
             let Some(ly) = c.layer_mut(*l) else { continue };
@@ -921,21 +945,48 @@ impl App {
     }
 }
 
-struct Cols {
+/// Apakah properti ini termasuk yang diminta tampil.
+fn match_reveal(r: &Reveal, g: &Group, p: &Prop, comp: [f64; 2]) -> bool {
+    match r {
+        Reveal::Keys(k) => g.kind == "transform" && k.iter().any(|k| p.key == *k || bm_core::anim::SPLIT.contains(&p.key.as_str()) && *k == "position") || (g.kind == "mask" && k.contains(&g.kind.as_str())),
+        Reveal::Animated => p.animated() || p.expr.is_some(),
+        Reveal::Exprs => p.expr.is_some(),
+        Reveal::In(v) => v.iter().any(|x| g.kind == x.0 && (x.1 == "*" || p.key == x.1)),
+        Reveal::Only(v) => v.contains(&p.uid),
+        Reveal::Wave => false,
+        Reveal::Modified => p.animated() || p.expr.is_some() || changed(g, p, comp),
+        Reveal::Many(v) => v.iter().any(|r| match_reveal(r, g, p, comp)),
+    }
+}
+pub struct Cols {
     eye: f32,
     name: f32,
     sw: f32,
     mode: f32,
     matte: f32,
     parent: f32,
+    par_w: f32,
+    has_sw: bool,
+    has_mode: bool,
+    has_par: bool,
+    /// Kolom tambahan: (bit, letak, lebar).
+    pub extra: Vec<(u32, f32, f32)>,
 }
 impl Cols {
-    fn new(l: f32, lx: f32) -> Cols {
-        let parent = lx - 78.;
-        let matte = parent - 66.;
-        let mode = matte - 80.;
-        Cols { eye: l + 2., name: l + 76., sw: mode - 112., mode, matte, parent }
+    pub fn new(l: f32, lx: f32, f: u32) -> Cols {
+        use crate::tlx::*;
+        let mut x = lx;
+        let mut extra = vec![];
+        for b in EXTRA.iter().rev().filter(|b| f & **b > 0) { let w = if *b == COMMENT { 110. } else { 62. }; x -= w; extra.push((*b, x, w)) }
+        let (has_sw, has_mode, has_par) = (f & NO_SWITCH == 0, f & NO_MODE == 0, f & NO_PARENT == 0);
+        let par_w = if has_par { 92. } else { 0. };
+        let parent = x - par_w;
+        let matte = parent - if has_mode { 66. } else { 0. };
+        let mode = matte - if has_mode { 80. } else { 0. };
+        Cols { eye: l + 2., name: l + 76., sw: mode - if has_sw { 112. } else { 0. }, mode, matte, parent, par_w, has_sw, has_mode, has_par, extra }
     }
+    /// Lebar paling kecil supaya nama layer tetap terbaca.
+    pub fn need(f: u32) -> f32 { let c = Cols::new(0., 0., f); 76. + 130. - c.sw }
 }
 fn key_shape(p: &egui::Painter, o: Pos2, a: Interp, b: Interp, c: Color32) {
     let r = 5.;

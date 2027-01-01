@@ -308,6 +308,9 @@ pub struct Layer {
     pub color: u8,
     #[serde(default)]
     pub markers: Vec<Marker>,
+    /// Komentar di kolom Comment.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
     pub root: Group,
 }
 
@@ -338,7 +341,7 @@ impl Layer {
         let mut l = Layer {
             id: next_id(), name: name.into(), kind, start: 0., tin: 0., tout: dur, stretch: 100., visible: true, audio: true, solo: false, collapse: false, guide: false, orient: 0, quality: 0, bicubic: false, keep: false,
             lock: false, shy: false, fx_on: true, motion_blur: false, three_d: false, adjustment: false, remap: false, frame_blend: FrameBlend::Off, blend: Blend::Normal,
-            matte: None, parent: None, color, markers: vec![], root,
+            matte: None, parent: None, color, markers: vec![], note: String::new(), root,
         };
         l.tr_mut("position").value = Value::V3([c[0], c[1], 0.]);
         l.three_d = l.kind == LayerKind::Mesh;

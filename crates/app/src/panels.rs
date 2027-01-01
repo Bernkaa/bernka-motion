@@ -42,6 +42,7 @@ impl App {
                     match t { Tool::Brush | Tool::Clone | Tool::Eraser => self.start_paint(t), Tool::Roto => self.start_roto(), Tool::Puppet => self.start_puppet(), t => self.set_tool(t) }
                 }
             }
+            self.shape_bar(ui);
             ui.add_space(20.);
             for (c, i, n) in [(Cmd::Home, ic::SKIP_BACK, "First Frame"), (Cmd::PrevFrame, ic::CARET_LEFT, "Previous Frame"), (Cmd::Play, if self.playing { ic::PAUSE } else { ic::PLAY }, "Play/Stop (Spacebar)"), (Cmd::NextFrame, ic::CARET_RIGHT, "Next Frame"), (Cmd::End, ic::SKIP_FORWARD, "Last Frame")] {
                 if icon_button(ui, i, c == Cmd::Play && self.playing, n).clicked() {

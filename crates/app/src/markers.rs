@@ -47,6 +47,9 @@ impl App {
             self.edit_comp("Set Numbered Marker", false, |c| match c.markers.iter_mut().find(|m| m.text == s) { Some(m) => m.t = t, None => c.markers.push(Marker::at(t, &*s)) });
         } else if let Some(m) = self.cur().and_then(|c| c.markers.iter().find(|m| m.text == s)).map(|m| m.t) {
             self.seek(m);
+        } else if n == 0 {
+            // Papan angka 0 memutar, seperti di After Effects, selama belum ada marker bernomor 0.
+            if self.playing { self.stop() } else { self.start(false) }
         }
     }
     pub fn marker_keys(&mut self, ctx: &egui::Context) {
@@ -76,7 +79,7 @@ impl App {
         let (fps, dur) = (c.fps, c.dur);
         let (start, rate) = layer.and_then(|l| c.layer(l)).map_or((0., 1.), |l| (l.start, l.stretch / 100.));
         let comp_t = start + m.t * rate;
-        let k = if m.color == 0 { SHIELD } else { LABELS[m.color as usize % 10].gamma_multiply(1.35) };
+        let k = if m.color == 0 { SHIELD } else { LABELS[m.color as usize % 16].gamma_multiply(1.35) };
         let s = if layer.is_some() { 0.8 } else { 1. };
         let live = !self.tl.lock_marks;
         let r = ui.interact(Rect::from_center_size(o, vec2(15., 17.) * s), ui.id().with(("mk", layer, i)), if live { Sense::click_and_drag() } else { Sense::click() });

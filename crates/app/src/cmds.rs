@@ -34,9 +34,10 @@ cmds! {
     IncSave, "File", "Increment and Save", k(CAS, Key::S);
     Revert, "File", "Revert", None;
     Import, "File>Import", "File...", k(C, Key::I);
-    ImportSeq, "File>Import", "Image Sequence...", k(CS, Key::I);
+    ImportSeq, "File>Import", "Image Sequence...", None;
     ImportAep, "File>Import", "After Effects Project...", None;
-    Subtitle, "File>Import", "Subtitles as Captions...", k(CA, Key::I);
+    ImportMany, "File>Import", "Multiple Files...", k(CA, Key::I);
+    Subtitle, "File>Import", "Subtitles as Captions...", None;
     FromSel, "File", "New Comp from Selection", k(A, Key::Backslash);
     AddToComp, "File", "Add Footage to Comp", k(C, Key::Slash);
     Collect, "File>Dependencies", "Collect Files...", None;
@@ -50,6 +51,7 @@ cmds! {
     ProxyDel, "File>Proxy", "Remove Proxy", None;
     Interpret, "File>Interpret Footage", "Main...", k(CA, Key::G);
     Replace, "File>Replace Footage", "File...", k(C, Key::H);
+    ReplaceSrc, "File>Replace Footage", "Layer Source with Selected Item", k(CA, Key::Slash);
     Reload, "File", "Reload Footage", k(CA, Key::L);
     ShowFile, "File", "Reveal in Explorer", None;
     Versions, "File", "Previous Versions...", None;
@@ -74,13 +76,19 @@ cmds! {
     SelectAll, "Edit", "Select All", k(C, Key::A);
     Rename, "Edit", "Rename", k(N, Key::Enter);
     Find, "Edit", "Find in Timeline", k(C, Key::F);
+    SelNext, "Edit", "Extend Selection to Next Layer", k(CS, Key::ArrowDown);
+    SelPrev, "Edit", "Extend Selection to Previous Layer", k(CS, Key::ArrowUp);
     KeysAll, "Edit", "Select All Keyframes", k(CA, Key::A);
+    KeysPrev, "Edit", "Select Previous Keyframes", None;
+    KeysNext, "Edit", "Select Following Keyframes", None;
+    KeysEqual, "Edit", "Select Equal Keyframes", None;
     KeysNone, "Edit", "Deselect All Keyframes", k(CAS, Key::A);
     Deselect, "Edit", "Deselect All", k(CS, Key::A);
     LabelGroup, "Edit>Label", "Select Label Group", None;
     PurgeAll, "Edit>Purge", "All Memory & Disk Cache", None;
     Purge, "Edit>Purge", "All Memory", None;
     PurgeUndo, "Edit>Purge", "Undo", None;
+    EditOrig, "Edit", "Edit Original...", k(C, Key::E);
     Palette, "Edit", "Quick Search...", k(CS, Key::P);
     Prefs, "Edit", "Preferences...", k(C, Key::Comma);
     NewComp, "Composition", "New Composition...", k(C, Key::N);
@@ -96,6 +104,8 @@ cmds! {
     Loop, "Composition>Preview", "Loop", None;
     EveryFrame, "Composition>Preview", "Play Every Frame", None;
     Flow, "Composition", "Composition Flowchart", k(CS, Key::F11);
+    MiniFlow, "Composition", "Composition Mini-Flowchart", k(N, Key::Tab);
+    LastComp, "Composition", "Last Viewed Composition", k(S, Key::Escape);
     Queue, "Composition", "Add to Render Queue", k(C, Key::M);
     SaveFrame, "Composition>Save Frame As", "File...", k(CA, Key::S);
     Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", None;
@@ -121,7 +131,7 @@ cmds! {
     LayerSet, "Layer", "Layer Settings...", k(CS, Key::Y);
     NewMask, "Layer>Mask", "New Mask", k(CS, Key::N);
     MaskReset, "Layer>Mask", "Reset Mask", None;
-    MaskInv, "Layer>Mask", "Inverted", None;
+    MaskInv, "Layer>Mask", "Inverted", k(CS, Key::I);
     MaskDel, "Layer>Mask", "Remove Mask", None;
     MaskNone, "Layer>Mask", "Remove All Masks", None;
     MaskLock, "Layer>Mask", "Locked", None;
@@ -137,13 +147,14 @@ cmds! {
     SwLock, "Layer>Switches", "Lock", k(C, Key::L);
     SwUnlock, "Layer>Switches", "Unlock All Layers", k(CS, Key::L);
     SwShy, "Layer>Switches", "Shy", None;
-    SwVideo, "Layer>Switches", "Video", None;
+    SwVideo, "Layer>Switches", "Video", k(CAS, Key::V);
     SwHide, "Layer>Switches", "Hide Other Video", None;
     SwShow, "Layer>Switches", "Show All Video", None;
     SwAudio, "Layer>Switches", "Audio", None;
     SwSolo, "Layer>Switches", "Solo", None;
     SwFx, "Layer>Switches", "Effect", None;
     SwKeep, "Layer>Switches", "Preserve Underlying Transparency", None;
+    CastShadow, "Layer>Switches", "Casts Shadows", k(AS, Key::C);
     SwBlur, "Layer>Switches", "Motion Blur", None;
     SwAdj, "Layer>Switches", "Adjustment Layer", None;
     ResetTr, "Layer>Transform", "Reset", None;
@@ -160,6 +171,8 @@ cmds! {
     Remap, "Layer>Time", "Enable Time Remapping", k(CA, Key::T);
     Reverse, "Layer>Time", "Time-Reverse Layer", k(CA, Key::R);
     Stretch, "Layer>Time", "Time Stretch...", None;
+    StretchIn, "Layer>Time", "Stretch In Point to Current Time", k(CS, Key::Comma);
+    StretchOut, "Layer>Time", "Stretch Out Point to Current Time", k(CA, Key::Comma);
     Freeze, "Layer>Time", "Freeze Frame", None;
     FreezeEnd, "Layer>Time", "Freeze On Last Frame", None;
     TrimIn, "Layer>Time", "Trim In Point to Current Time", k(A, Key::OpenBracket);
@@ -177,11 +190,11 @@ cmds! {
     BlendMix, "Layer>Frame Blending", "Frame Mix", None;
     BlendMotion, "Layer>Frame Blending", "Pixel Motion", None;
     Toggle3d, "Layer", "3D Layer", None;
-    QBest, "Layer>Quality", "Best", None;
-    QDraft, "Layer>Quality", "Draft", None;
-    QWire, "Layer>Quality", "Wireframe", None;
-    QLinear, "Layer>Quality", "Bilinear", None;
-    QCubic, "Layer>Quality", "Bicubic", None;
+    QBest, "Layer>Quality", "Best", k(C, Key::U);
+    QDraft, "Layer>Quality", "Draft", k(CS, Key::U);
+    QWire, "Layer>Quality", "Wireframe", k(CAS, Key::U);
+    QLinear, "Layer>Quality", "Bilinear", k(A, Key::B);
+    QCubic, "Layer>Quality", "Bicubic", k(AS, Key::B);
     AutoTrace, "Layer", "Auto-trace...", None;
     GuideLayer, "Layer", "Guide Layer", None;
     Collapse, "Layer", "Collapse Transformations", None;
@@ -294,10 +307,10 @@ cmds! {
     AxView, "View>3D Axis", "View Axis Mode", None;
     LookSel, "View", "Look at Selected Layers", k(CAS, Key::Backslash);
     LookAll, "View", "Look at All Layers", None;
-    Fast0, "View>Fast Previews", "Off (Final Quality)", None;
-    Fast1, "View>Fast Previews", "Adaptive Resolution", None;
-    Fast2, "View>Fast Previews", "Draft", None;
-    Fast3, "View>Fast Previews", "Wireframe", None;
+    Fast0, "View>Fast Previews", "Off (Final Quality)", k(CA, Key::Num1);
+    Fast1, "View>Fast Previews", "Adaptive Resolution", k(CA, Key::Num2);
+    Fast2, "View>Fast Previews", "Draft", k(CA, Key::Num3);
+    Fast3, "View>Fast Previews", "Wireframe", k(CA, Key::Num5);
     Roi, "View", "Region of Interest", None;
     VRulers, "View", "Show Rulers", k(C, Key::R);
     VGuides, "View", "Show Guides", k(C, Key::Semicolon);
@@ -311,6 +324,12 @@ cmds! {
     VChecker, "View", "Transparency Grid", None;
     ZoomFit, "View", "Fit in Window", k(S, Key::Slash);
     TlFit, "View", "Zoom Timeline to Entire Duration", k(S, Key::Semicolon);
+    ColSwitch, "View>Timeline", "Toggle Switches / Modes", k(N, Key::F4);
+    ColParent, "View>Timeline", "Show/Hide Parent Column", k(S, Key::F4);
+    TlOpen, "View>Timeline", "Expand/Collapse Selected Layers", k(C, Key::Backtick);
+    TlTop, "View>Timeline", "Scroll Selected Layer to Top", k(N, Key::X);
+    PrevEdge, "View>Timeline", "Previous In or Out Point", k(CAS, Key::ArrowLeft);
+    NextEdge, "View>Timeline", "Next In or Out Point", k(CAS, Key::ArrowRight);
     TlIn, "View>Timeline", "Zoom In Time", k(N, Key::Equals);
     TlOut, "View>Timeline", "Zoom Out Time", k(N, Key::Minus);
     TlFrame, "View>Timeline", "Zoom to Single Frames", k(N, Key::Semicolon);
@@ -349,6 +368,10 @@ cmds! {
     WinTrack, "Window", "Tracker", None;
     SpaceNew, "Window>Workspace", "Save as New Workspace...", None;
     SpaceSave, "Window>Workspace", "Save Changes to This Workspace", None;
+    Space1, "Window>Workspace", "Workspace 1", k(S, Key::F10);
+    Space2, "Window>Workspace", "Workspace 2", k(S, Key::F11);
+    Space3, "Window>Workspace", "Workspace 3", k(S, Key::F12);
+    CloseTab, "Window", "Close Composition Tab", k(C, Key::W);
     WinReset, "Window>Workspace", "Reset Workspace to Saved Layout", None;
     Keys, "Help", "Keyboard Shortcuts...", k(N, Key::F1);
     Guide, "Help", "Show Getting Started", None;
@@ -484,10 +507,11 @@ impl App {
         }
         if self.view.text.is_some() && !typing { return self.text_keys(ctx) }
         // Modifier diambil dari event tombol, bukan keadaan akhir frame, supaya ketukan cepat tetap terbaca.
-        let mut hit = vec![];
+        let (mut hit, mut more) = (vec![], false);
         ctx.input_mut(|i| i.events.retain(|e| {
             let egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } = e else { return true };
-            let c = crate::space::find(*key, *physical_key, *modifiers);
+            let mut c = crate::space::find(*key, *physical_key, *modifiers);
+            if c.is_none() && *modifiers == S { c = crate::space::find(*key, *physical_key, N).filter(|c| crate::tlx::is_reveal(*c)); more |= c.is_some() }
             let Some(c) = &c else { return true };
             // Enter menyelesaikan path yang sedang digambar.
             if *c == Cmd::Rename && self.view.pen.is_some() { return true }
@@ -496,6 +520,7 @@ impl App {
             false
         }));
         for c in hit {
+            self.tl.add = more;
             if self.enabled(c) {
                 self.run(c, ctx);
             }
@@ -796,7 +821,7 @@ impl App {
                 if let Some(p) = l.root.child_mut("light").and_then(|g| g.prop_mut("target")) { p.value = mid }
                 self.add_layer(l);
             }
-            Precompose => self.dialog = Some(Dialog::Precomp { name: format!("Pre-comp {}", self.proj.comps().count()) }),
+            Precompose => self.dialog = Some(Dialog::Precomp { name: format!("Pre-comp {}", self.proj.comps().count()), leave: false, span: false, open: false }),
             BlendOff | BlendMix | BlendMotion => {
                 let (p, m) = (self.proj.clone(), match c { BlendOff => FrameBlend::Off, BlendMix => FrameBlend::Mix, _ => FrameBlend::Motion });
                 self.edit_layers("Frame Blending", false, &ids, |l| if blendable(&p, l) { l.frame_blend = m });
@@ -980,6 +1005,13 @@ impl App {
     }
     /// Tekan sekali membuka, tekan lagi menutup.
     pub fn show(&mut self, r: crate::timeline::Reveal) {
+        use crate::timeline::Reveal;
+        if std::mem::take(&mut self.tl.add) { if let Some(old) = self.tl.reveal.take() {
+            let mut v = match old { Reveal::Many(v) => v, x => vec![x] };
+            if let Some(i) = v.iter().position(|x| *x == r) { v.remove(i); } else { v.push(r) }
+            if v.is_empty() { let ids = self.sel.clone(); ids.iter().for_each(|i| { self.tl.open.remove(i); }); } else { self.tl.reveal = Some(Reveal::Many(v)) }
+            return;
+        } }
         let ids = if self.sel.is_empty() { self.cur().map_or(vec![], |c| c.layers.iter().map(|l| l.id).collect()) } else { self.sel.clone() };
         if self.tl.reveal.as_ref() == Some(&r) && ids.iter().all(|i| self.tl.open.contains(i)) {
             ids.iter().for_each(|i| { self.tl.open.remove(i); });
