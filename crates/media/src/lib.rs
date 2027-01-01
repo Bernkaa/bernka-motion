@@ -7,6 +7,7 @@ pub mod ffmpeg;
 pub mod gltf;
 pub mod obj;
 pub mod psd;
+pub mod aep;
 pub mod svg;
 pub mod template;
 
@@ -29,13 +30,13 @@ pub fn is_model(p: &Path) -> bool {
 pub fn model(p: &Path) -> Result<bm_render::mesh::Model, String> {
     if matches!(ext(p).as_str(), "obj" | "stl") { obj::load(p) } else { gltf::load(p) }
 }
-pub const SCENE_EXT: &[&str] = &["svg", "svgz", "psd", "psb"];
+pub const SCENE_EXT: &[&str] = &["svg", "svgz", "psd", "psb", "aep", "aepx"];
 pub fn is_scene(p: &Path) -> bool {
     SCENE_EXT.contains(&ext(p).as_str())
 }
 /// Impor berkas berlapis sebagai komposisi.
 pub fn scene(p: &Path) -> Result<svg::Scene, String> {
-    if ext(p).starts_with("svg") { svg::import(p) } else { psd::import(p) }
+    if ext(p).starts_with("aep") { aep::import(p) } else if ext(p).starts_with("svg") { svg::import(p) } else { psd::import(p) }
 }
 
 fn ext(p: &Path) -> String {

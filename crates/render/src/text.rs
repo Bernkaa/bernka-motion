@@ -39,6 +39,11 @@ fn fonts() -> &'static Fonts {
         Fonts { db, names, cache: Mutex::default() }
     })
 }
+/// Nama font di sini untuk nama PostScript, misalnya "Poppins-Bold".
+pub fn font_by_postscript(ps: &str) -> Option<String> {
+    let f = fonts();
+    f.names.iter().find(|(_, id)| f.db.face(**id).is_some_and(|x| x.post_script_name.eq_ignore_ascii_case(ps))).map(|(n, _)| n.clone())
+}
 /// Nama semua font terpasang, misalnya "Poppins Bold".
 pub fn font_names() -> Vec<String> {
     fonts().names.keys().cloned().collect()
