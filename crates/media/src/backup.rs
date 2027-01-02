@@ -2,7 +2,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const KEEP: usize = 20;
+/// Banyaknya versi lama yang disimpan tiap proyek.
+pub static KEEP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(20);
 /// Tulis lewat berkas sementara lalu ganti nama; versi lama utuh bila listrik mati di tengah jalan.
 pub fn write_atomic(p: &Path, s: &str) -> std::io::Result<()> {
     use std::io::Write;
@@ -43,7 +44,7 @@ pub fn save(root: &Path, project: &Path, json: &str) -> std::io::Result<()> {
             let _ = std::fs::create_dir_all(&d);
             while d.join(format!("{ms}.bmotion")).exists() { ms += 1 }
             let _ = std::fs::write(d.join(format!("{ms}.bmotion")), &old);
-            for (p, _) in list(root, project).into_iter().skip(KEEP) { let _ = std::fs::remove_file(p); }
+            for (p, _) in list(root, project).into_iter().skip(KEEP.load(std::sync::atomic::Ordering::Relaxed).max(1)) { let _ = std::fs::remove_file(p); }
         }
     }
     write_atomic(project, json)

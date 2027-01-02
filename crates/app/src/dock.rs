@@ -6,16 +6,16 @@ use egui_phosphor::regular as ic;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Pane { Project, Effects, Viewer, Timeline, Props, Library, Essential, Preview, Info, Character, Paragraph, Align, Tracker, Scopes, Audio }
+pub enum Pane { Project, Effects, Viewer, Timeline, Props, Library, Essential, Preview, Info, Character, Paragraph, Align, Tracker, Scopes, Audio, Paint, Brushes }
 impl Pane {
     #[cfg(test)]
-    pub const ALL: [Pane; 15] = [Pane::Project, Pane::Effects, Pane::Viewer, Pane::Timeline, Pane::Props, Pane::Library, Pane::Essential, Pane::Preview, Pane::Info, Pane::Character, Pane::Paragraph, Pane::Align, Pane::Tracker, Pane::Scopes, Pane::Audio];
+    pub const ALL: [Pane; 17] = [Pane::Project, Pane::Effects, Pane::Viewer, Pane::Timeline, Pane::Props, Pane::Library, Pane::Essential, Pane::Preview, Pane::Info, Pane::Character, Pane::Paragraph, Pane::Align, Pane::Tracker, Pane::Scopes, Pane::Audio, Pane::Paint, Pane::Brushes];
     pub fn name(self) -> &'static str {
-        match self { Pane::Project => "Project", Pane::Effects => "Effect Controls", Pane::Viewer => "Composition", Pane::Timeline => "Timeline", Pane::Props => "Properties", Pane::Library => "Effects & Presets", Pane::Essential => "Essential Graphics", Pane::Preview => "Preview", Pane::Info => "Info", Pane::Character => "Character", Pane::Paragraph => "Paragraph", Pane::Align => "Align", Pane::Tracker => "Tracker", Pane::Scopes => "Lumetri Scopes", Pane::Audio => "Audio" }
+        match self { Pane::Project => "Project", Pane::Effects => "Effect Controls", Pane::Viewer => "Composition", Pane::Timeline => "Timeline", Pane::Props => "Properties", Pane::Library => "Effects & Presets", Pane::Essential => "Essential Graphics", Pane::Preview => "Preview", Pane::Info => "Info", Pane::Character => "Character", Pane::Paragraph => "Paragraph", Pane::Align => "Align", Pane::Tracker => "Tracker", Pane::Scopes => "Lumetri Scopes", Pane::Audio => "Audio", Pane::Paint => "Paint", Pane::Brushes => "Brushes" }
     }
     /// Ukuran saat mengambang.
     fn size(self) -> Vec2 {
-        match self { Pane::Preview => vec2(310., 420.), Pane::Info => vec2(250., 130.), Pane::Character => vec2(300., 340.), Pane::Paragraph => vec2(300., 270.), Pane::Align => vec2(330., 130.), Pane::Tracker => vec2(260., 300.), Pane::Scopes => vec2(330., 420.), Pane::Audio => vec2(340., 240.), Pane::Viewer => vec2(720., 480.), Pane::Timeline => vec2(1000., 320.), _ => vec2(320., 460.) }
+        match self { Pane::Preview => vec2(310., 420.), Pane::Info => vec2(250., 130.), Pane::Character => vec2(300., 340.), Pane::Paragraph => vec2(300., 270.), Pane::Align => vec2(330., 130.), Pane::Tracker => vec2(260., 300.), Pane::Scopes => vec2(330., 420.), Pane::Audio => vec2(340., 240.), Pane::Paint => vec2(320., 260.), Pane::Brushes => vec2(300., 330.), Pane::Viewer => vec2(720., 480.), Pane::Timeline => vec2(1000., 320.), _ => vec2(320., 460.) }
     }
     /// Panel yang biasanya satu grup; panel baru menempel ke sana.
     fn near(self) -> &'static [Pane] {
@@ -219,6 +219,8 @@ impl App {
             Pane::Align => small(ui, &mut |ui| if self.sel.is_empty() { ui.label(RichText::new("Pilih layer dulu.").color(MUTED)); } else { self.align(ui) }),
             Pane::Scopes => self.scopes_panel(ui),
             Pane::Audio => self.audio_panel(ui),
+            Pane::Paint => small(ui, &mut |ui| self.paint_panel(ui)),
+            Pane::Brushes => small(ui, &mut |ui| self.brushes_panel(ui)),
             Pane::Viewer | Pane::Timeline => {}
         }
     }
@@ -362,7 +364,7 @@ impl App {
                 // Kembali ke kelompok asalnya; panel tanpa kelompok menempel di bawah Properties.
                 l.take(p);
                 let t = &l.tree;
-                let (to, z) = match p { Pane::Timeline => (Pane::Viewer, Zone::Bottom), Pane::Viewer => (Pane::Timeline, Zone::Top), _ => p.near().iter().chain(&[Pane::Preview, Pane::Info, Pane::Character, Pane::Paragraph, Pane::Align, Pane::Tracker, Pane::Scopes, Pane::Audio]).find(|x| t.has(**x)).map(|x| (*x, Zone::Tab)).unwrap_or((if t.has(Pane::Props) { Pane::Props } else { Pane::Viewer }, if t.has(Pane::Props) { Zone::Bottom } else { Zone::Right })) };
+                let (to, z) = match p { Pane::Timeline => (Pane::Viewer, Zone::Bottom), Pane::Viewer => (Pane::Timeline, Zone::Top), _ => p.near().iter().chain(&[Pane::Preview, Pane::Info, Pane::Character, Pane::Paragraph, Pane::Align, Pane::Tracker, Pane::Scopes, Pane::Audio, Pane::Paint, Pane::Brushes]).find(|x| t.has(**x)).map(|x| (*x, Zone::Tab)).unwrap_or((if t.has(Pane::Props) { Pane::Props } else { Pane::Viewer }, if t.has(Pane::Props) { Zone::Bottom } else { Zone::Right })) };
                 if t.has(to) { l.place(p, to, z) } else { let t = std::mem::replace(&mut l.tree, tabs(&[])); l.tree = split(false, 0.65, t, tabs(&[p])) }
             }
             Do::Drop(p, to, z) => l.place(p, to, z),

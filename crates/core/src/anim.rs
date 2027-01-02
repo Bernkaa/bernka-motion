@@ -107,6 +107,8 @@ pub fn ease_progress(a: &Key, b: &Key, x: f64) -> f64 {
     }
 }
 
+/// Lintasan posisi baru melengkung sendiri (Auto Bezier); bawaannya lurus.
+pub static CURVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 impl Prop {
     pub fn new(uid: u64, key: &str, value: Value) -> Self {
         Prop { uid, key: key.into(), value, keys: vec![], expr: None, expr_on: true, split: None, follow: false }
@@ -191,6 +193,7 @@ impl Prop {
         }
         let i = self.keys.partition_point(|k| k.t < t);
         let mut k = Key::new(t, v);
+        k.smooth = self.spatial() && CURVED.load(std::sync::atomic::Ordering::Relaxed);
         // Warisi gaya interpolasi tetangga supaya easing tidak patah di tengah.
         if let Some(p) = i.checked_sub(1).and_then(|p| self.keys.get(p)) {
             k.interp = p.interp;

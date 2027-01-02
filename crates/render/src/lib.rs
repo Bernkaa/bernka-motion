@@ -60,6 +60,21 @@ pub struct Audio {
     pub data: Vec<[f32; 2]>,
 }
 /// Sumber piksel dan suara dari luar proyek (berkas).
+/// Lama render tiap layer dan efek untuk kolom Render Time; hanya diukur bila kolomnya tampil.
+pub mod timing {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use std::sync::Mutex;
+    use std::time::Instant;
+    pub static ON: AtomicBool = AtomicBool::new(false);
+    static MS: Mutex<Option<HashMap<(u64, Option<u64>), f32>>> = Mutex::new(None);
+    pub fn start() -> Option<Instant> { ON.load(Relaxed).then(Instant::now) }
+    /// `fx` = uid efek; `None` = layer utuh.
+    pub(crate) fn stop(t: Option<Instant>, layer: u64, fx: Option<u64>) {
+        if let Some(t) = t { MS.lock().unwrap().get_or_insert_default().insert((layer, fx), t.elapsed().as_secs_f32() * 1000.); }
+    }
+    pub fn of(layer: u64, fx: Option<u64>) -> Option<f32> { MS.lock().unwrap().as_ref()?.get(&(layer, fx)).copied() }
+}
 pub trait Media: Sync {
     fn frame(&self, f: &Footage, t: f64) -> Option<Arc<Buf>>;
     /// Frame untuk pratinjau: boleh lebih kecil daripada aslinya, paling kecil `s` kali. Skalanya tertulis di hasilnya.
@@ -897,6 +912,7 @@ impl<'r> Renderer<'r> {
         if let Some(b) = hkey.and_then(|k| self.cache.get(k)) {
             return Some(Arc::new(self.effects((*b).clone(), c, l, t, depth, head..all)));
         }
+        let clock = timing::start().filter(|_| until.is_none());
         let mut b = self.source(c, l, t, s, depth)?;
         if l.masks().any(|m| m.enabled) {
             b = Arc::new(self.masks((*b).clone(), c, l, t));
@@ -906,10 +922,13 @@ impl<'r> Renderer<'r> {
             if let Some(k) = hkey {
                 let h = Arc::new(self.effects(src, c, l, t, depth, 0..head));
                 self.cache.put(k, h.clone());
-                return Some(Arc::new(self.effects((*h).clone(), c, l, t, depth, head..all)));
+                let b = Arc::new(self.effects((*h).clone(), c, l, t, depth, head..all));
+                timing::stop(clock, l.id, None);
+                return Some(b);
             }
             b = Arc::new(self.effects(src, c, l, t, depth, 0..until.unwrap_or(all)));
         }
+        timing::stop(clock, l.id, None);
         if let Some(k) = key {
             // Footage tanpa olahan sudah di-cache oleh modul media.
             if !matches!(l.kind, LayerKind::Item(_)) || l.masks().next().is_some() || l.effects().next().is_some() {
@@ -1006,7 +1025,9 @@ impl<'r> Renderer<'r> {
                 continue;
             }
             if g.enabled && b.w > 0 && b.h > 0 {
+                let clock = timing::start();
                 b = fx::apply(b, &self.params(c, l, g, t), &fx::Ctx { r: self, comp: c, layer: l, t, size, depth, index: i });
+                timing::stop(clock, l.id, Some(g.uid));
             }
         }
         b.ox -= off[0];

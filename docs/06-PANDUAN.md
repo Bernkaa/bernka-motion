@@ -108,8 +108,14 @@ Yang belum: skrip terkunci `.jsxbin`, `app.executeCommand`, `#include`, `system.
 
 Skrip bisa membaca berkas Anda, jadi jalankan hanya yang Anda percayai. Menulis berkas dikunci sampai Anda menyalakan Preferences > Scripting > Allow Scripts to Write Files.
 
+## Memotong video menurut adegan
+Pilih layer video, lalu Layer > Scene Edit Detection. Naikkan Sensitivity bila ada potongan yang terlewat, turunkan bila terlalu banyak. Peralihan yang memudar perlahan tidak ikut terdeteksi; yang dicari adalah potongan langsung.
+
+## Mencari layer yang lambat
+Klik kanan judul kolom Timeline dan nyalakan Render Time. Buka grup Effects untuk melihat waktu tiap efek. Hijau di bawah 10 ms, jingga di bawah 40 ms, merah lebih lama. Matikan lagi setelah selesai, karena pengukuran sedikit memperlambat pratinjau di kartu grafis.
+
 ## Ruang kerja dan pintasan
-- Window > **Workspace** berisi sepuluh susunan. Atur panel sesuka Anda, lalu Save as New Workspace.
+- Window > **Workspace** berisi sebelas susunan. Atur panel sesuka Anda, lalu Save as New Workspace.
 - **F1** membuka daftar pintasan. Klik sebuah pintasan dan tekan tombol barunya. Delete mengosongkan, Reset All mengembalikan semuanya.
 - Ctrl+Spasi mencari perintah atau efek lalu langsung memasangnya.
 

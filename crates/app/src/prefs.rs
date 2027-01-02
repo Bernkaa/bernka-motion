@@ -35,13 +35,20 @@ pub struct More {
     pub script_write: bool,
     /// Scope yang tampil: waveform, parade, vectorscope, histogram.
     pub scopes: [bool; 4],
+    /// Align Layers to Selection.
+    pub align_sel: bool,
+    pub tips: Vec<crate::more::Tip>,
+    /// Banyaknya versi lama yang disimpan di Previous Versions.
+    pub keep: usize,
+    /// Keyframe posisi baru berupa lintasan lurus.
+    pub linear: bool,
     /// Ukuran komposisi baru saat proyek kosong.
     pub comp: [u32; 2],
     pub fps: f64,
 }
 pub const KINDS: [&str; 10] = ["Composition", "Video", "Audio", "Still", "Folder", "Solid", "Text and Shape", "Camera", "Light", "Null and Adjustment"];
 impl Default for More {
-    fn default() -> Self { More { still_len: 0., seq_fps: 0., at_start: false, alpha: 0, labels: [5, 1, 9, 10, 7, 2, 8, 4, 12, 0], grid_px: 120., grid_sub: 4, grid_color: [255; 3], audio_dev: String::new(), cache_dir: None, fold_fx: false, script_write: false, scopes: [false, true, true, false], comp: [1920, 1080], fps: 30. } }
+    fn default() -> Self { More { still_len: 0., seq_fps: 0., at_start: false, alpha: 0, labels: [5, 1, 9, 10, 7, 2, 8, 4, 12, 0], grid_px: 120., grid_sub: 4, grid_color: [255; 3], audio_dev: String::new(), cache_dir: None, fold_fx: false, script_write: false, scopes: [false, true, true, false], align_sel: false, tips: crate::more::tips(), keep: 20, linear: true, comp: [1920, 1080], fps: 30. } }
 }
 impl More {
     pub fn item_kind(k: &bm_core::ItemKind) -> usize {
@@ -88,6 +95,7 @@ impl App {
                             ui.vertical(|ui| {
                                 ui.checkbox(&mut p.more.at_start, "Create Layers at Composition Start Time").on_hover_text("Mati = footage baru diletakkan di waktu sekarang");
                                 ui.checkbox(&mut p.more.fold_fx, "Collapse New Effects in Effect Controls");
+                                ui.checkbox(&mut p.more.linear, "Default Spatial Interpolation to Linear").on_hover_text("Mati = lintasan Position yang baru dibuat langsung melengkung halus seperti bawaan After Effects");
                             });
                             ui.end_row();
                             ui.label("FFmpeg Folder");
@@ -204,6 +212,9 @@ impl App {
                         _ => {
                             ui.label("Auto-Save");
                             ui.add(egui::DragValue::new(&mut p.autosave_min).range(0..=60).custom_formatter(|v, _| if v == 0. { "Off".into() } else { format!("tiap {v} menit") }));
+                            ui.end_row();
+                            ui.label("Maximum Project Versions");
+                            ui.add(egui::DragValue::new(&mut p.more.keep).range(1..=200)).on_hover_text("Versi lama yang disimpan tiap proyek, lihat File > Previous Versions");
                             ui.end_row();
                             ui.label("Updates");
                             ui.checkbox(&mut p.auto_update, "Install automatically").on_hover_text("Versi baru diunduh di latar belakang dan dipasang saat aplikasi ditutup.");

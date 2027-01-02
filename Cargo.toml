@@ -4,7 +4,7 @@ exclude = ["vendor"]
 members = ["crates/core", "crates/vision", "crates/render", "crates/media", "crates/ofx-host", "crates/ofx", "crates/cli", "crates/app"]
 
 [workspace.package]
-version = "1.8.0"
+version = "1.9.0"
 edition = "2021"
 license = "MIT"
 authors = ["Bernka"]

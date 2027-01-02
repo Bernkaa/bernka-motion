@@ -625,6 +625,7 @@ impl App {
         let pt = ui.painter_at(nr);
         pt.text(pos2(x + 8., r.center().y), Align2::CENTER_CENTER, if open { ic::CARET_DOWN } else { ic::CARET_RIGHT }, sans(11.), MUTED);
         pt.text(pos2(x + 20., r.center().y), Align2::LEFT_CENTER, &g.name, sans(12.), if g.enabled { TEXT } else { MUTED });
+        if self.prefs.cols & crate::tlx::RENDER > 0 && g.kind.starts_with("fx.") { if let Some(ms) = bm_render::timing::of(l.id, Some(g.uid)) { pt.text(pos2(nr.right() - 4., r.center().y), Align2::RIGHT_CENTER, crate::more::millis(ms), mono(10.), crate::more::heat(ms)); } }
         if resp.clicked() {
             let caret = resp.interact_pointer_pos().is_some_and(|m| m.x < x + 18.);
             if removable(&g.kind) && !caret {
@@ -997,7 +998,7 @@ impl Cols {
         use crate::tlx::*;
         let mut x = lx;
         let mut extra = vec![];
-        for b in EXTRA.iter().rev().filter(|b| f & **b > 0) { let w = if *b == COMMENT { 110. } else { 62. }; x -= w; extra.push((*b, x, w)) }
+        for b in EXTRA.iter().rev().filter(|b| f & **b > 0) { let w = if *b == COMMENT { 110. } else if *b == RENDER { 76. } else { 62. }; x -= w; extra.push((*b, x, w)) }
         let (has_sw, has_mode, has_par) = (f & NO_SWITCH == 0, f & NO_MODE == 0, f & NO_PARENT == 0);
         let par_w = if has_par { 92. } else { 0. };
         let parent = x - par_w;

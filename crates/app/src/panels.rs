@@ -19,7 +19,9 @@ impl App {
                 (Tool::Rotate, ic::ARROW_CLOCKWISE, "Rotation Tool", Some(Cmd::ToolRotate)),
                 (Tool::Anchor, ic::CROSSHAIR_SIMPLE, "Pan Behind (Anchor Point) Tool", Some(Cmd::ToolAnchor)),
                 (Tool::Rect, ic::RECTANGLE, "Rectangle Tool", Some(Cmd::ToolRect)),
+                (Tool::Round, ic::APP_WINDOW, "Rounded Rectangle Tool", None),
                 (Tool::Ellipse, ic::CIRCLE, "Ellipse Tool", None),
+                (Tool::Poly, ic::PENTAGON, "Polygon Tool", None),
                 (Tool::Star, ic::STAR, "Star Tool", None),
                 (Tool::Pen, ic::PEN_NIB, "Pen Tool", Some(Cmd::ToolPen)),
                 (Tool::Feather, ic::FEATHER, "Mask Feather Tool", Some(Cmd::ToolFeather)),
@@ -82,7 +84,8 @@ impl App {
                 ItemKind::Folder => format!("{} item", p.items.iter().filter(|x| x.folder == Some(it.id)).count()),
             };
             ui.add(egui::Label::new(RichText::new(&it.name).strong()).truncate());
-            ui.label(RichText::new(d).small().color(MUTED));
+            let n: usize = p.comps().map(|c| c.2.layers.iter().filter(|l| l.kind == LayerKind::Item(it.id)).count()).sum();
+            ui.label(RichText::new(if n > 0 { format!("{d}, dipakai {n}x") } else { d }).small().color(MUTED));
         }
         ui.horizontal(|ui| {
             for (i, c, t) in [(ic::DOWNLOAD_SIMPLE, Cmd::Import, "Import File"), (ic::FILM_STRIP, Cmd::NewComp, "New Composition"), (ic::FOLDER_PLUS, Cmd::NewFolder, "New Folder")] {
@@ -93,8 +96,11 @@ impl App {
                 self.edit("Delete Items", false, |p| ops::delete_items(p, &it));
                 self.say_undo("Item dihapus dari proyek, beserta layer yang memakainya");
             }
-            ui.add(egui::TextEdit::singleline(&mut self.item_search).hint_text("Search").desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut self.item_search).hint_text("Search").desired_width((ui.available_width() - 46.).max(40.)));
+            let on = self.item_filter > 0;
+            ui.menu_button(RichText::new(ic::FUNNEL).color(if on { EMBER } else { TEXT }), |ui| for (i, n) in ["All Items", "Used", "Unused", "Missing Footage"].iter().enumerate() { if ui.selectable_label(self.item_filter == i, *n).clicked() { self.item_filter = i; ui.close_menu() } }).response.on_hover_text("Saring item proyek");
         });
+        if self.item_filter > 0 { ui.horizontal(|ui| { ui.label(RichText::new(["", "Used", "Unused", "Missing Footage"][self.item_filter]).small().color(EMBER)); if ui.small_button(ic::X).clicked() { self.item_filter = 0 } }); }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if p.items.is_empty() {
                 ui.add_space(12.);
@@ -105,7 +111,11 @@ impl App {
     }
     fn item_rows(&mut self, ui: &mut Ui, p: &Project, folder: Option<u64>, d: usize) {
         let q = self.item_search.to_lowercase();
-        let mut v: Vec<&Item> = p.items.iter().map(|i| &**i).filter(|i| if q.is_empty() { i.folder == folder } else { i.name.to_lowercase().contains(&q) && i.kind != ItemKind::Folder }).collect();
+        let f = self.item_filter;
+        let used: std::collections::HashSet<u64> = if f == 1 || f == 2 { p.comps().flat_map(|c| c.2.layers.iter().filter_map(|l| if let LayerKind::Item(i) = l.kind { Some(i) } else { None }).collect::<Vec<_>>()).collect() } else { Default::default() };
+        let lost = |i: &Item| matches!(&i.kind, ItemKind::Footage(f) if !f.path.is_empty() && (self.engine.media.errors.lock().unwrap().contains_key(&f.path) || !std::path::Path::new(&f.path).exists()));
+        let pass = |i: &Item| match f { 1 => used.contains(&i.id), 2 => i.kind != ItemKind::Folder && !used.contains(&i.id), 3 => lost(i), _ => true };
+        let mut v: Vec<&Item> = p.items.iter().map(|i| &**i).filter(|i| pass(i)).filter(|i| if q.is_empty() && f == 0 { i.folder == folder } else { i.name.to_lowercase().contains(&q) && i.kind != ItemKind::Folder }).collect();
         v.sort_by_key(|i| (i.kind != ItemKind::Folder, i.name.to_lowercase()));
         for it in v {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.), Sense::click_and_drag());
@@ -455,38 +465,6 @@ impl App {
         ui.add_space(6.);
         ui.label(RichText::new(&g.name).small().color(MUTED));
         self.prop_list(ui, p, c, l, g);
-    }
-    pub fn align(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 1.;
-            for (i, t, ax, f) in [(ic::ALIGN_LEFT, "Align Left", 0, 0.), (ic::ALIGN_CENTER_HORIZONTAL, "Align Horizontally", 0, 0.5), (ic::ALIGN_RIGHT, "Align Right", 0, 1.), (ic::ALIGN_TOP, "Align Top", 1, 0.), (ic::ALIGN_CENTER_VERTICAL, "Align Vertically", 1, 0.5), (ic::ALIGN_BOTTOM, "Align Bottom", 1, 1.)] {
-                if icon_button(ui, i, false, t).clicked() { self.align_to(ax, f) }
-            }
-            for (i, t, ax) in [(ic::ARROWS_OUT_LINE_HORIZONTAL, "Distribute Horizontally", 0), (ic::ARROWS_OUT_LINE_VERTICAL, "Distribute Vertically", 1)] {
-                if icon_button(ui, i, false, t).clicked() {
-                    let (t, mut v) = (self.time, self.sel.iter().filter_map(|i| self.layer(*i)).map(|l| (l.id, l.tr("position").at(l.local(self.time)).v3()[ax])).collect::<Vec<_>>());
-                    if v.len() < 3 { self.err("Pilih minimal tiga layer"); continue }
-                    v.sort_by(|a, b| a.1.total_cmp(&b.1));
-                    let (a, z, n) = (v[0].1, v[v.len() - 1].1, v.len() - 1);
-                    let ids: Vec<u64> = v.iter().map(|x| x.0).collect();
-                    self.edit_layers("Distribute Layers", false, &ids, |l| { let k = v.iter().position(|x| x.0 == l.id).unwrap_or(0); let lt = l.local(t); let p = l.tr_mut("position"); let mut q = p.at(lt).v3(); q[ax] = a + (z - a) * k as f64 / n as f64; p.set(lt, Value::V3(q)) });
-                }
-            }
-        });
-    }
-    fn align_to(&mut self, ax: usize, f: f64) {
-        let (p, t) = (self.proj.clone(), self.time);
-        let Some(c) = self.comp.and_then(|i| p.comp(i)) else { return };
-        for id in self.sel.clone() {
-            let (Some(b), Some(l)) = (self.layer_bounds(id), c.layer(id)) else { continue };
-            let pl = crate::viewer::Plane::new(&p, c, l, t);
-            let v: Vec<f64> = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].iter().filter_map(|q| pl.fwd(*q)).map(|q| q[ax]).collect();
-            let (lo, hi) = (v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(f64::MIN, f64::max));
-            let s = self.size()[ax];
-            let d = s * f - (lo + (hi - lo) * f);
-            self.edit_layers("Align Layers", true, &[id], |l| { let lt = l.local(t); let p = l.tr_mut("position"); let mut q = p.at(lt).v3(); q[ax] += d; p.set(lt, Value::V3(q)) });
-        }
-        self.gesture += 1;
     }
     /// Langkah pertama: tercentang sendiri saat pengguna benar-benar melakukannya.
     fn first_steps(&mut self, ui: &mut Ui) {

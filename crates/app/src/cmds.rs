@@ -112,6 +112,7 @@ cmds! {
     MiniFlow, "Composition", "Composition Mini-Flowchart", k(N, Key::Tab);
     LastComp, "Composition", "Last Viewed Composition", k(S, Key::Escape);
     Queue, "Composition", "Add to Render Queue", k(C, Key::M);
+    PreRender, "Composition", "Pre-render...", None;
     SaveFrame, "Composition>Save Frame As", "File...", k(CA, Key::S);
     CopyFrame, "Composition>Save Frame As", "Copy to Clipboard", None;
     Formats, "Composition", "Create Alternate Formats (TikTok, Feed, Wide)...", None;
@@ -202,6 +203,7 @@ cmds! {
     QLinear, "Layer>Quality", "Bilinear", k(A, Key::B);
     QCubic, "Layer>Quality", "Bicubic", k(AS, Key::B);
     AutoTrace, "Layer", "Auto-trace...", None;
+    Scenes, "Layer", "Scene Edit Detection...", None;
     GuideLayer, "Layer", "Guide Layer", None;
     Collapse, "Layer", "Collapse Transformations", None;
     NextBlend, "Layer", "Next Blending Mode", k(S, Key::Equals);
@@ -221,6 +223,9 @@ cmds! {
     GroupShapes, "Layer", "Group Shapes", k(C, Key::G);
     UngroupShapes, "Layer", "Ungroup Shapes", k(CS, Key::G);
     OrbitNull, "Layer>Camera", "Create Orbit Null", None;
+    CamView, "Layer>Camera", "Create Camera from 3D View", None;
+    FocusLink, "Layer>Camera", "Link Focus Distance to Layer", None;
+    FocusPoi, "Layer>Camera", "Link Focus Distance to Point of Interest", None;
     FocusLayer, "Layer>Camera", "Set Focus Distance to Layer", None;
     ShowSource, "Layer", "Reveal Layer Source in Project", None;
     Front, "Layer>Arrange", "Bring Layer to Front", k(CS, Key::CloseBracket);
@@ -253,7 +258,7 @@ cmds! {
     EaseOut, "Animation>Keyframe Assistant", "Easy Ease Out", k(CS, Key::F9);
     KeysRev, "Animation>Keyframe Assistant", "Time-Reverse Keyframes", None;
     KeysExp, "Animation>Keyframe Assistant", "Exponential Scale", None;
-    Sequence, "Animation>Keyframe Assistant", "Sequence Layers", None;
+    Sequence, "Animation>Keyframe Assistant", "Sequence Layers...", None;
     KeysLeft, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Earlier", k(A, Key::ArrowLeft);
     KeysRight, "Animation>Keyframe Assistant", "Move Keyframes 1 Frame Later", k(A, Key::ArrowRight);
     KeysLeft10, "Animation>Keyframe Assistant", "Move Keyframes 10 Frames Earlier", k(AS, Key::ArrowLeft);
@@ -380,6 +385,8 @@ cmds! {
     WinChar, "Window", "Character", k(C, Key::Num6);
     WinPara, "Window", "Paragraph", k(C, Key::Num7);
     WinTrack, "Window", "Tracker", None;
+    WinPaint, "Window", "Paint", None;
+    WinBrush, "Window", "Brushes", None;
     WinScope, "Window", "Lumetri Scopes", None;
     WinView, "Window", "Composition", None;
     SpaceNew, "Window>Workspace", "Save as New Workspace...", None;
@@ -401,7 +408,9 @@ cmds! {
     ToolRotate, "Tools", "Rotation Tool", k(N, Key::W);
     ToolAnchor, "Tools", "Pan Behind (Anchor Point) Tool", k(N, Key::Y);
     ToolRect, "Tools", "Rectangle Tool", k(N, Key::Q);
+    ToolRound, "Tools", "Rounded Rectangle Tool", None;
     ToolEllipse, "Tools", "Ellipse Tool", None;
+    ToolPoly, "Tools", "Polygon Tool", None;
     ToolStar, "Tools", "Star Tool", None;
     ToolPen, "Tools", "Pen Tool", k(N, Key::G);
     ToolFeather, "Tools", "Mask Feather Tool", None;
@@ -568,7 +577,7 @@ impl App {
     }
     pub fn shortcuts(&mut self, ctx: &egui::Context) {
         let typing = ctx.wants_keyboard_input();
-        if self.dialog.is_some() || self.script_busy() {
+        if self.dialog.is_some() || self.script_busy() || self.drawing() {
             return;
         }
         if self.view.text.is_some() && !typing { return self.text_keys(ctx) }
@@ -942,7 +951,7 @@ impl App {
             MoveIn => self.edit_layers("Move In Point", false, &ids, |l| l.shift(t - l.tin)),
             MoveOut => self.edit_layers("Move Out Point", false, &ids, |l| l.shift(t + fd - l.tout)),
             Up | Down => self.edit_comp("Layer Order", false, |k| ops::reorder(k, &ids, if c == Up { -1 } else { 1 })),
-            Sequence => self.edit_comp("Sequence Layers", false, |c| { let mut at = None; for id in &ids { if let Some(l) = c.layer_mut(*id) { let s = at.unwrap_or(l.tin); l.shift(s - l.tin); at = Some(l.tout) } } }),
+            Sequence => self.dialog = Some(Dialog::Tool(crate::menus::Tool::More(crate::more::More::Sequence { overlap: false, dur: 1., fade: 0 }))),
             EasyEase | EaseIn | EaseOut | Hold | LinearKeys => {
                 let e = match c { EasyEase => EaseKind::Easy, EaseIn => EaseKind::In, EaseOut => EaseKind::Out, Hold => EaseKind::Hold, _ => EaseKind::Linear };
                 self.on_keys("Keyframe Interpolation", |p, i| ops::apply_ease(p, i, e));
@@ -1046,9 +1055,11 @@ impl App {
             ToolHand => self.set_tool(Tool::Hand),
             ToolRotate => self.set_tool(Tool::Rotate),
             ToolAnchor => self.set_tool(Tool::Anchor),
-            ToolRect => self.set_tool(match self.tool { Tool::Rect => Tool::Ellipse, Tool::Ellipse => Tool::Star, _ => Tool::Rect }),
+            ToolRect => self.set_tool(match self.tool { Tool::Rect => Tool::Round, Tool::Round => Tool::Ellipse, Tool::Ellipse => Tool::Poly, Tool::Poly => Tool::Star, _ => Tool::Rect }),
             ToolEllipse => self.set_tool(Tool::Ellipse),
             ToolStar => self.set_tool(Tool::Star),
+            ToolRound => self.set_tool(Tool::Round),
+            ToolPoly => self.set_tool(Tool::Poly),
             ToolPen => self.set_tool(Tool::Pen),
             ToolText if self.has_act() && self.view.verts.prop != 0 => self.path_cmd(Cmd::FreePath),
             ToolText => self.set_tool(Tool::Text),

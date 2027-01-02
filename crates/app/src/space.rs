@@ -48,6 +48,7 @@ pub fn builtin() -> Vec<Space> {
         Space { name: "Color".into(), more: vec![Pane::Scopes], right: 360., ..d() },
         Space { name: "Essential Graphics".into(), ess: true, right: 340., ..d() },
         Space { name: "Audio".into(), more: vec![Pane::Audio], timeline: 380., ..d() },
+        Space { name: "Paint".into(), more: vec![Pane::Paint, Pane::Brushes], right: 330., ..d() },
         Space { name: "Small Screen".into(), left: 205., right: 235., timeline: 200., names: 430., ..d() },
     ]
 }

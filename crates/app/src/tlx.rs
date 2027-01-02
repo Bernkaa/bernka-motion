@@ -16,8 +16,9 @@ pub const SOURCE: u32 = 32;
 pub const NO_SWITCH: u32 = 64;
 pub const NO_MODE: u32 = 128;
 pub const NO_PARENT: u32 = 256;
-pub const EXTRA: [u32; 5] = [IN, OUT, DURATION, STRETCH, COMMENT];
-pub fn col_name(b: u32) -> &'static str { match b { COMMENT => "Comment", IN => "In", OUT => "Out", DURATION => "Duration", _ => "Stretch" } }
+pub const RENDER: u32 = 512;
+pub const EXTRA: [u32; 6] = [IN, OUT, DURATION, STRETCH, COMMENT, RENDER];
+pub fn col_name(b: u32) -> &'static str { match b { COMMENT => "Comment", IN => "In", OUT => "Out", DURATION => "Duration", RENDER => "Render Time", _ => "Stretch" } }
 
 /// Tarikan pick whip dari layer (parent) atau properti (ekspresi).
 #[derive(Clone, Copy)]
@@ -102,7 +103,7 @@ impl App {
     pub fn cols_menu(&mut self, ui: &mut Ui) {
         let f = self.prefs.cols;
         let mut put = None;
-        for (b, n, inv) in [(NO_SWITCH, "Switches", true), (NO_MODE, "Modes", true), (NO_PARENT, "Parent & Link", true), (IN, "In", false), (OUT, "Out", false), (DURATION, "Duration", false), (STRETCH, "Stretch", false), (COMMENT, "Comment", false)] {
+        for (b, n, inv) in [(NO_SWITCH, "Switches", true), (NO_MODE, "Modes", true), (NO_PARENT, "Parent & Link", true), (IN, "In", false), (OUT, "Out", false), (DURATION, "Duration", false), (STRETCH, "Stretch", false), (RENDER, "Render Time", false), (COMMENT, "Comment", false)] {
             let mut on = (f & b > 0) != inv;
             if ui.checkbox(&mut on, n).changed() { put = Some(f ^ b) }
         }
@@ -116,6 +117,10 @@ impl App {
             let b = *b;
             let cr = Rect::from_min_size(pos2(*x + 2., r.top() + 2.), vec2(*w - 4., r.height() - 4.));
             let id = ui.id().with(("xc", l.id, b));
+            if b == RENDER {
+                if let Some(ms) = bm_render::timing::of(l.id, None).filter(|_| l.is_visual()) { ui.painter_at(cr).text(pos2(cr.right() - 4., cr.center().y), Align2::RIGHT_CENTER, crate::more::millis(ms), mono(10.), crate::more::heat(ms)); }
+                continue;
+            }
             if b == COMMENT {
                 let mut s = l.note.clone();
                 let e = ui.put(cr, egui::TextEdit::singleline(&mut s).id(id).frame(false).font(sans(12.)).hint_text("-"));
@@ -255,7 +260,7 @@ impl App {
     // ---------- Fill dan Stroke di bilah alat ----------
     pub fn shape_bar(&mut self, ui: &mut Ui) {
         let ids: Vec<u64> = self.sel.iter().copied().filter(|i| self.layer(*i).is_some_and(|l| l.kind == LayerKind::Shape)).collect();
-        if ids.is_empty() && !matches!(self.tool, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen) { return }
+        if ids.is_empty() && !matches!(self.tool, Tool::Rect | Tool::Round | Tool::Ellipse | Tool::Poly | Tool::Star | Tool::Pen) { return }
         ui.add_space(12.);
         let (mut f, mut s, mut w) = (self.prefs.shape_fill, self.prefs.shape_stroke, self.prefs.shape_width);
         let first = |k: &str| -> Option<Group> { fn find<'a>(g: &'a Group, k: &str) -> Option<&'a Group> { g.groups().find_map(|x| if x.kind == k { Some(x) } else { find(x, k) }) } ids.first().and_then(|i| find(self.layer(*i)?.root.child("contents")?, k).cloned()) };

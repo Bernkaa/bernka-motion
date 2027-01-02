@@ -8,6 +8,7 @@ use egui_phosphor::regular as ic;
 use glam::{DMat3, DMat4, DVec3, DVec4};
 
 pub struct View {
+    pub draw: crate::more::DrawOpt,
     pub zoom: f32,
     pub pan: Vec2,
     pub fit: bool,
@@ -54,7 +55,7 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, fast: 1, raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, text: None, verts: Default::default(), area: Rect::ZERO }
+        View { draw: Default::default(), zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, fast: 1, raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, text: None, verts: Default::default(), area: Rect::ZERO }
     }
 }
 impl View {
@@ -698,7 +699,7 @@ impl App {
         let press = ui.input(|i| i.pointer.press_origin());
         let now = r.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()));
         if r.hovered() {
-            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points | Tool::Roi | Tool::Feather => egui::CursorIcon::Crosshair, Tool::Roto | Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
+            let cur = match self.tool { Tool::Hand => egui::CursorIcon::Grab, Tool::Rect | Tool::Round | Tool::Poly | Tool::Ellipse | Tool::Star | Tool::Pen | Tool::Track | Tool::Points | Tool::Roi | Tool::Feather => egui::CursorIcon::Crosshair, Tool::Roto | Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify => egui::CursorIcon::None, Tool::Text => egui::CursorIcon::Text, _ => egui::CursorIcon::Default };
             ui.ctx().set_cursor_icon(cur);
         }
         if self.tool == Tool::Roto {
@@ -725,12 +726,28 @@ impl App {
             }
         }
         if let (Some(Drag::Verts(crate::pathed::PDrag::Box { start, .. })), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect(Rect::from_two_pos(*start, m), 0., MINT.gamma_multiply(0.1), Stroke::new(1f32, MINT)); }
+        if let (Some(Drag::Draw { start }), Some(m)) = (&mut self.view.drag, now) {
+            // Spasi memindahkan, panah mengubah bentuk; semuanya selama tombol mouse ditahan.
+            let (d, keys) = ui.input(|i| (i.pointer.delta(), [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::ArrowLeft, egui::Key::ArrowRight].into_iter().flat_map(|k| vec![k; i.num_presses(k)]).collect::<Vec<_>>()));
+            if space { let z = self.view.zoom as f64; *start = [start[0] + d.x as f64 / z, start[1] + d.y as f64 / z] }
+            let q = from(m);
+            let s = (q[0] - start[0]).abs().min((q[1] - start[1]).abs());
+            for k in keys { self.view.draw.key(self.tool, k, s) }
+        }
         if let (Some(Drag::Draw { start }), Some(m)) = (&self.view.drag, now) {
             let (a, b) = (to(*start), m);
             let b = if shift { let d = (b - a).abs().max_elem(); a + vec2(d * (b.x - a.x).signum(), d * (b.y - a.y).signum()) } else { b };
             let rc = Rect::from_two_pos(a, b);
             let pt = ui.painter_at(self.view.area);
-            match self.tool { Tool::Ellipse => { pt.add(egui::epaint::EllipseShape::stroke(rc.center(), rc.size() / 2., Stroke::new(1.5f32, EMBER))); } _ => { pt.rect_stroke(rc, 0., Stroke::new(1.5f32, EMBER)); } }
+            if matches!(self.tool, Tool::Rect | Tool::Text) { pt.rect_stroke(rc, 0., Stroke::new(1.5f32, EMBER)); } else {
+                let z = self.view.zoom as f64;
+                let mut o = self.view.draw;
+                o.round *= z;
+                let (mut r, k) = ([rc.width() as f64 / 2., rc.height() as f64 / 2.], [rc.center().x as f64, rc.center().y as f64]);
+                // Poligon dan bintang selalu sama sisi, mengikuti sisi terpendek.
+                if matches!(self.tool, Tool::Poly | Tool::Star) && self.mask_target().is_none() { r = [r[0].min(r[1]); 2] }
+                crate::more::outline(ui, self.view.area, &o.path(self.tool, k, r), &|q| pos2(q[0] as f32, q[1] as f32));
+            }
         }
         if let (Some(Drag::Box3 { start } | Drag::Roi { start }), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect_stroke(Rect::from_two_pos(to(*start), m), 0., Stroke::new(1.5f32, EMBER)); }
         if let (Some(Drag::Object { start, add }), Some(m)) = (&self.view.drag, now) { ui.painter_at(self.view.area).rect_stroke(Rect::from_two_pos(to(*start), m), 0., Stroke::new(1.5f32, if *add { MINT } else { ROSE })); }
@@ -808,7 +825,7 @@ impl App {
                 if self.ctrl { self.fxui.rec = Some((std::time::Instant::now(), self.time)) }
                 return Some(Drag::Pin { layer, pin, prop });
             }
-            Tool::Rect | Tool::Ellipse | Tool::Star => return Some(Drag::Draw { start: q }),
+            Tool::Rect | Tool::Round | Tool::Ellipse | Tool::Poly | Tool::Star => return Some(Drag::Draw { start: q }),
             Tool::Orbit | Tool::PanCam | Tool::Dolly if self.view.eye > 0 => {
                 if self.tool == Tool::Orbit && self.view.eye < 7 { self.say("Tampilan ini selalu lurus. Pilih Custom View untuk mengitari adegan.") }
                 return Some(Drag::Eye(self.view.eyes[self.view.eye]));
@@ -1076,6 +1093,7 @@ impl App {
     fn mask_target(&self) -> Option<u64> {
         match self.sel[..] { [id] => self.layer(id).filter(|l| !l.lock && matches!(l.kind, LayerKind::Item(_) | LayerKind::Solid | LayerKind::Text)).map(|l| l.id), _ => None }
     }
+    pub fn drawing(&self) -> bool { matches!(self.view.drag, Some(Drag::Draw { .. })) }
     fn finish_shape(&mut self, a: [f64; 2], b: [f64; 2], shift: bool) {
         let (mut w, mut h) = (b[0] - a[0], b[1] - a[1]);
         if shift { let d = w.abs().max(h.abs()); w = d * w.signum(); h = d * h.signum() }
@@ -1088,16 +1106,14 @@ impl App {
             let pl = Plane::new(&p, c, l, self.time);
             let (Some(q0), Some(q1)) = (pl.inv([x, y]), pl.inv([x + w, y + h])) else { return };
             let (cx, cy, rx, ry) = ((q0[0] + q1[0]) / 2., (q0[1] + q1[1]) / 2., (q1[0] - q0[0]).abs() / 2., (q1[1] - q0[1]).abs() / 2.);
-            let path = match self.tool {
-                Tool::Ellipse => BPath::ellipse(cx, cy, rx, ry),
-                Tool::Star => BPath { pts: (0..10).map(|i| { let a = (i as f64 * 36. - 90.).to_radians(); let k = if i % 2 == 0 { 1. } else { 0.45 }; BPt::corner(cx + a.cos() * rx * k, cy + a.sin() * ry * k) }).collect(), closed: true },
-                _ => BPath::rect(cx - rx, cy - ry, rx * 2., ry * 2.),
-            };
+            let path = self.view.draw.path(self.tool, [cx, cy], [rx, ry]);
             return self.add_mask(l.id, path);
         }
         let g = match self.tool {
             Tool::Ellipse => new_group("shape.ellipse", [w, h]).with("size", Value::V2([w, h])),
-            Tool::Star => new_group("shape.star", [w, h]).with("outer", Value::Num(w.min(h) / 2.)).with("inner", Value::Num(w.min(h) / 4.6)),
+            Tool::Star => new_group("shape.star", [w, h]).with("points", Value::Num(self.view.draw.tips)).with("outer", Value::Num(w.min(h) / 2.)).with("inner", Value::Num(w.min(h) / 2. * self.view.draw.inner)),
+            Tool::Poly => new_group("shape.star", [w, h]).with("type", Value::Num(1.)).with("points", Value::Num(self.view.draw.sides)).with("outer", Value::Num(w.min(h) / 2.)),
+            Tool::Round => new_group("shape.rect", [w, h]).with("size", Value::V2([w, h])).with("round", Value::Num(self.view.draw.round.min(w.min(h) / 2.))),
             _ => new_group("shape.rect", [w, h]).with("size", Value::V2([w, h])),
         };
         self.add_shape(g, [x + w / 2., y + h / 2.]);

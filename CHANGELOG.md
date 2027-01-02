@@ -1,5 +1,35 @@
 # Catatan perubahan
 
+## 1.9.0 (3 Januari 2027)
+Fokus: kekurangan berprioritas sedang dari audit yang paling sering terasa saat bekerja.
+
+**Alur kerja**
+- **Scene Edit Detection** mencari pergantian adegan pada video, lalu memberi marker, memotong layer, atau membuat komposisi per adegan
+- Kolom **Render Time** di Timeline menunjukkan lama render tiap layer dan efek, supaya yang lambat ketahuan. Klik kanan judul kolom untuk menampilkannya
+- **Sequence Layers** kini punya Overlap dan peralihan Dissolve; **New Comp from Selection** bisa membuat satu komposisi atau satu per item
+- **Pre-render** menggantikan komposisi dengan hasil rendernya
+- Panel Project bisa disaring menurut **Used, Unused, dan Missing Footage**, dan menunjukkan berapa kali item dipakai
+
+**Menggambar**
+- Alat baru **Rounded Rectangle** dan **Polygon**. Selama menyeret, panah mengubah sudut atau jumlah titik dan Spasi memindahkan bentuknya
+- Panel **Paint** dan **Brushes** dengan ujung kuas siap pakai dan kuas simpanan sendiri
+- **Align** bisa terhadap Selection, dan Distribute menurut tepi maupun tengah layer, termasuk layer yang punya parent
+
+**Kamera**
+- Create Camera from 3D View, serta Link Focus Distance to Layer dan to Point of Interest
+
+**Efek**
+- Dua efek baru: **RepeTile** dan **Glass Wipe**
+- **Sphere Wrap** dan **Cylinder Wrap**: cahaya, warna cahaya, Specular, Roughness, Metal; bola bisa memantulkan, silinder bisa digeser dan diputar ke tiga arah
+- **Kaleidoscope**: sembilan pola Mirroring, Size, Floating Center
+- **Cell Pattern**: tujuh pola baru, Overflow, dan Tiling
+- **Wave Warp**: empat bentuk gelombang dan Pinning. **Iris Wipe**: bentuk bintang. **Optics Compensation**: Reverse, FOV Orientation, Optimal Pixels, Resize
+- **Fill** pada mask tertentu dengan Feather, **Displacement Map** dengan Wrap dan Tile, **Motion Tile** dengan Phase, **Mosaic** dengan Sharp Colors, **Color Balance** dengan Preserve Luminosity, **Roughen Edges** dengan Fractal Influence, dan **Ripple** dengan Phase
+- Proyek lama tampil sama; kendali baru hanya berpengaruh bila diubah
+
+**Preferences**
+- Maximum Project Versions dan Default Spatial Interpolation to Linear
+
 ## 1.8.0 (3 Januari 2027)
 Fokus: tiga item prioritas tinggi terakhir dari audit, yaitu skrip, panel yang bebas disusun, dan papan angka.
 

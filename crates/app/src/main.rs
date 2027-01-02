@@ -9,6 +9,7 @@ mod essential;
 mod graph;
 mod library;
 mod plugins;
+mod more;
 mod nulls;
 mod prefs;
 mod preview;
@@ -54,8 +55,9 @@ impl App {
             Tool::Hand => "Seret untuk menggeser tampilan. Gulir untuk memperbesar.",
             Tool::Rotate => "Seret untuk memutar layer. Tahan Shift untuk kelipatan 15 derajat.",
             Tool::Anchor => "Seret titik jangkar, pusat putar dan skala layer.",
-            Tool::Rect | Tool::Ellipse | Tool::Star if mask => "Seret untuk membuat mask pada layer terpilih. Ctrl+Shift+A dulu bila ingin bentuk baru.",
-            Tool::Rect | Tool::Ellipse | Tool::Star => "Seret untuk menggambar bentuk. Tahan Shift untuk ukuran sama sisi.",
+            Tool::Rect | Tool::Round | Tool::Ellipse | Tool::Poly | Tool::Star if mask => "Seret untuk membuat mask pada layer terpilih. Ctrl+Shift+A dulu bila ingin bentuk baru.",
+            Tool::Round | Tool::Poly | Tool::Star => "Seret untuk menggambar bentuk. Selama menyeret: panah mengubah sudut atau jumlah titik, Spasi memindahkan, Shift sama sisi.",
+            Tool::Rect | Tool::Ellipse => "Seret untuk menggambar bentuk. Tahan Shift untuk ukuran sama sisi, Spasi untuk memindahkannya.",
             Tool::Pen => "Klik menambah titik, seret membuat lengkung, klik titik pertama untuk menutup, Enter selesai.",
             Tool::Feather => "Klik tepi mask lalu seret keluar atau ke dalam untuk mengatur lebar feather di titik itu. Alt + klik menghapus titik.",
             Tool::Text => "Klik di kanvas tempat teks akan dimulai.",
@@ -121,6 +123,14 @@ impl eframe::App for App {
             self.import(files, false);
         }
         self.adapt();
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            bm_core::anim::CURVED.store(!self.prefs.more.linear, Relaxed);
+            bm_media::backup::KEEP.store(self.prefs.more.keep, Relaxed);
+            let on = self.prefs.cols & crate::tlx::RENDER > 0;
+            // Frame yang sudah di-cache belum punya catatan waktu.
+            if bm_render::timing::ON.swap(on, Relaxed) != on && on { self.engine.clear(); self.stale() }
+        }
         self.shortcuts(ctx);
         self.self_test(ctx);
         if self.foot.is_none() { self.tick(ctx) }

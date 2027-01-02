@@ -28,6 +28,7 @@ pub enum Tool {
     Trace(crate::space::Trace),
     Space(String),
     Rename { item: bool, id: u64, s: String },
+    More(crate::more::More),
 }
 const LABEL_NAMES: [&str; 16] = ["None", "Aqua", "Red", "Orange", "Fuchsia", "Sandstone", "Green", "Yellow", "Blue", "Sea Foam", "Pink", "Lavender", "Peach", "Brown", "Cyan", "Dark Green"];
 /// Gaya layer dan efek yang mengerjakannya.
@@ -245,6 +246,8 @@ impl App {
             WinPara => self.pane_open(Pane::Paragraph),
             WinTrack => self.pane_open(Pane::Tracker),
             WinAudio => self.pane_open(Pane::Audio),
+            WinPaint => self.pane_open(Pane::Paint),
+            WinBrush => self.pane_open(Pane::Brushes),
             WinScope => self.pane_open(Pane::Scopes),
             WinView => self.pane_open(Pane::Viewer),
             WinProject => self.pane_open(Pane::Project),
@@ -293,7 +296,7 @@ impl App {
             MoveStart | MoveEnd | Later | Earlier | Later10 | Earlier10 | WorkSel => some,
             KeysLeft10 | KeysRight10 => !self.keys.is_empty(),
             IdleCache | CacheFirst | WinPreview | WinPrev | TlWave | FullView | Zoom100 | ChR | ChG | ChB | ChA => true,
-            CloseProj | SaveCopy | IncSave | Merge | Unused | PurgeAll | WinReset | WinInfo | WinAlign | WinAudio | WinChar | WinPara | WinTrack | WinScope | WinView | VRulers | VGuides | VSnapGuides | VLockGuides | VGrid | VSnapGrid | VSafe | VControls | VChecker => true,
+            CloseProj | SaveCopy | IncSave | Merge | Unused | PurgeAll | WinReset | WinInfo | WinAlign | WinAudio | WinChar | WinPara | WinTrack | WinScope | WinView | WinPaint | WinBrush | VRulers | VGuides | VSnapGuides | VLockGuides | VGrid | VSnapGrid | VSafe | VControls | VChecker => true,
             Revert => self.path.is_some() && self.dirty(),
             Collect => !self.proj.items.is_empty() && self.task.is_none(),
             FromSel => self.items.iter().any(|i| self.proj.item_size(*i).is_some()),
@@ -337,7 +340,11 @@ impl App {
             TextShapes | TextMasks | TextClear => text(),
             TextEditable => self.sel.iter().any(|i| self.psd_layer(*i).is_some()),
             OrbitNull => self.cur().is_some_and(|c| c.layers.iter().any(|l| l.kind == LayerKind::Camera)),
-            FocusLayer => some && self.cur().is_some_and(|c| c.layers.iter().any(|l| l.kind == LayerKind::Camera)),
+            PreRender => self.comp.is_some(),
+            CamView => self.comp.is_some() && self.view.eye >= 7,
+            FocusPoi => self.camera().is_some(),
+            Scenes => self.one().is_some_and(|l| matches!(l.kind, LayerKind::Item(i) if self.proj.footage(i).is_some_and(|f| f.kind == FootageKind::Video))),
+            FocusLayer | FocusLink => some && self.cur().is_some_and(|c| c.layers.iter().any(|l| l.kind == LayerKind::Camera)),
             ShowSource => self.on(|l| matches!(l.kind, LayerKind::Item(_))),
             FxLast => some && self.last_fx.is_some(),
             KeyInterp | KeyVel | KeysRev | KeysExp => !self.keys.is_empty(),
@@ -360,7 +367,7 @@ impl App {
         let (g, p) = l.root.find_prop(u)?;
         Some((l, g, p))
     }
-    fn camera(&self) -> Option<&Layer> {
+    pub fn camera(&self) -> Option<&Layer> {
         let c = self.cur()?;
         c.layers.iter().find(|l| l.kind == LayerKind::Camera && self.sel.contains(&l.id)).or_else(|| c.layers.iter().find(|l| l.kind == LayerKind::Camera && l.active(self.time)))
     }
@@ -469,7 +476,7 @@ impl App {
                     Err(e) => self.err(format!("Proyek tidak bisa dibaca ulang: {e}")),
                 }
             },
-            FromSel => { let v: Vec<u64> = self.items.iter().copied().filter(|i| self.proj.item_size(*i).is_some()).collect(); self.comp_from(&v) }
+            FromSel => { let v: Vec<u64> = self.items.iter().copied().filter(|i| self.proj.item_size(*i).is_some()).collect(); if v.len() > 1 { self.dialog = Some(Dialog::Tool(Tool::More(crate::more::More::FromSel { single: true, still: if self.prefs.more.still_len > 0. { self.prefs.more.still_len } else { 5. }, seq: false, overlap: false, dur: 1., fade: 0 }))) } else { self.comp_from(&v) } }
             AddToComp => for i in self.items.clone().into_iter().filter(|i| self.proj.item_size(*i).is_some()).collect::<Vec<_>>() { self.insert_item(i) },
             Collect => self.collect_files(),
             Merge => { let mut n = 0; self.edit("Consolidate All Footage", false, |p| n = ops::consolidate(p)); self.say(if n > 0 { format!("{n} footage kembar disatukan") } else { "Tidak ada footage kembar".into() }) }
@@ -680,6 +687,12 @@ impl App {
             WinPara => self.toggle_pane(Pane::Paragraph),
             WinTrack => self.toggle_pane(Pane::Tracker),
             WinAudio => self.toggle_pane(Pane::Audio),
+            WinPaint => self.toggle_pane(Pane::Paint),
+            WinBrush => self.toggle_pane(Pane::Brushes),
+            CamView => self.camera_from_view(),
+            PreRender => self.prerender(),
+            FocusLink | FocusPoi => self.focus_link(c == FocusPoi),
+            Scenes => self.dialog = Some(Dialog::Tool(Tool::More(crate::more::More::Scenes { sens: 50., how: 1 }))),
             WinScope => self.toggle_pane(Pane::Scopes),
             WinView => self.open_pane(Pane::Viewer),
             WinReset => self.space_reset(),
@@ -833,7 +846,9 @@ impl App {
     pub fn tool_dialog(&mut self, ctx: &egui::Context, d: &mut Tool, enter: bool) -> bool {
         let mut ok = enter;
         let grid = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui)| { egui::Grid::new("tool").num_columns(2).spacing([14., 10.]).show(ui, |ui| f(ui)); ui.add_space(8.); };
+        if let Tool::More(m) = d { return self.more_dialog(ctx, m, enter) }
         let keep = match d {
+            Tool::More(_) => false,
             Tool::Layer { id, name, size, color, solid } => {
                 let (id, cs) = (*id, self.size());
                 let keep = window(ctx, if *solid { "Solid Settings" } else { "Layer Settings" }, 360., |ui| {

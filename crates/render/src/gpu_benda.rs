@@ -105,6 +105,8 @@ impl Gpu {
         k.push((poses.iter().map(Arc::downgrade).collect(), Arc::downgrade(m), img.clone(), at.clone(), tab.clone()));
         Some((img, at, tab))
     }
+    /// Kirim semua dan tunggu selesai, supaya waktunya bisa diukur.
+    pub(super) fn settle(&self) { self.send(); self.dev.poll(wgpu::Maintain::Wait); }
     fn send(&self) {
         let mut g = self.enc.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(e) = g.0.take() { self.queue.submit([e.finish()]); }

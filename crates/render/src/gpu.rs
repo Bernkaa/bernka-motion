@@ -727,6 +727,7 @@ impl<'r> Renderer<'r> {
         if let Some(b) = hkey.and_then(|k| g.get(k)) {
             return self.geffects(g, Side::G(b), c, l, t, depth, head..all).map(Some).ok_or(());
         }
+        let clock = crate::timing::start();
         let mut b = if let Some(x) = sub {
             let own = bm_core::essential::apply(self.proj, c, l, x, t);
             let x = own.as_ref().unwrap_or(x);
@@ -770,6 +771,8 @@ impl<'r> Renderer<'r> {
                 b = self.geffects(g, b, c, l, t, depth, 0..all).ok_or(())?;
             }
         }
+        if clock.is_some() { g.settle() }
+        crate::timing::stop(clock, l.id, None);
         if let (Some(k), Side::G(i)) = (key, &b) {
             g.put(k, i.clone());
         }
@@ -804,6 +807,7 @@ impl<'r> Renderer<'r> {
                 continue;
             }
             let (p, cx) = (self.params(c, l, e, t), Ctx { r: self, comp: c, layer: l, t, size, depth, index: i });
+            let clock = crate::timing::start();
             if supported(&e.kind) && crate::fx8::options(e).is_none() {
                 let x = match b {
                     Side::G(x) => x,
@@ -812,6 +816,8 @@ impl<'r> Renderer<'r> {
                 match apply(g, &x, &p, &cx) {
                     Some(o) => {
                         b = Side::G(o);
+                        if clock.is_some() { g.settle() }
+                        crate::timing::stop(clock, l.id, Some(e.uid));
                         continue;
                     }
                     None => b = Side::G(x),
@@ -822,6 +828,7 @@ impl<'r> Renderer<'r> {
                 Side::C(x) => Arc::unwrap_or_clone(x),
             };
             b = Side::C(Arc::new(fx::apply(x, &p, &cx)));
+            crate::timing::stop(clock, l.id, Some(e.uid));
         }
         // Layer penyesuaian selalu butuh hasil di GPU.
         if l.adjustment {

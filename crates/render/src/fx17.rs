@@ -197,7 +197,8 @@ fn cylinder(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let (z, w, h) = area(&b, cx);
     let pos = p.get("pos").v3().map(|v| v as f32 * s);
     let (side, rep, sh) = (p.i("side"), p.f("repeat").max(0.1), p.f("shade") / 100.);
-    let m = Mat3::from_euler(glam::EulerRot::ZXY, p.f("roll").to_radians(), p.f("tilt").to_radians(), p.f("rotate").to_radians());
+    let m = Mat3::from_euler(glam::EulerRot::ZXY, p.f("roll").to_radians(), -p.f("tilt").to_radians(), p.f("rotate").to_radians());
+    let (sy, cy) = p.f("rotate").to_radians().sin_cos();
     let (inv, f) = (m.transpose(), w * 1.8);
     let c = [z[0] + w / 2., z[1] + h / 2.];
     let li = p.b("lit").then(|| Light::new(p));
@@ -214,7 +215,7 @@ fn cylinder(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             let u = ((e.x.atan2(-e.z) / TAU + 0.5).rem_euclid(1.) * rep).rem_euclid(1.);
             let q = b.sample(z[0] + u * w, z[1] + e.y + h / 2.);
             let n = m * Vec3::new(e.x / r, 0., e.z / r) * if back { -1. } else { 1. };
-            match &li { Some(l) => l.on(q, n), None => { let k = 1. - sh * (1. - n.z.abs()); [q[0] * k, q[1] * k, q[2] * k, q[3]] } }
+            match &li { Some(l) => l.on(q, n), None => { let k = 1. - sh * (1. - ((e.z * cy - e.x * sy) / r).abs().min(1.)); [q[0] * k, q[1] * k, q[2] * k, q[3]] } }
         };
         let (n, k) = ((-bb - q.sqrt()) / a, (-bb + q.sqrt()) / a);
         match side { 0 => over(hit(n, false), hit(k, true)), 1 => hit(n, false), _ => hit(k, true) }

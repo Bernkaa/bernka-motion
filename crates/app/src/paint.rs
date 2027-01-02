@@ -28,6 +28,7 @@ pub struct PaintUi {
     pub hard: f64,
     pub opacity: f64,
     pub color: [f64; 4],
+    pub back: [f64; 4],
     /// 0 Constant, 1 Write On, 2 Single Frame, 3 Custom
     pub dur: usize,
     /// Alat dan tekanan Liquify.
@@ -46,13 +47,14 @@ pub struct PaintUi {
 }
 impl Default for PaintUi {
     fn default() -> Self {
-        PaintUi { size: 30., hard: 80., opacity: 100., color: [1., 0.25, 0.2, 1.], dur: 0, liq: 0, press: 50., frames: 10, aligned: true, lock: false, src: None, off: None, now: None, sketch: None, resize: None }
+        PaintUi { size: 30., hard: 80., opacity: 100., color: [1., 0.25, 0.2, 1.], back: [1.; 4], dur: 0, liq: 0, press: 50., frames: 10, aligned: true, lock: false, src: None, off: None, now: None, sketch: None, resize: None }
     }
 }
 const LIQ: [&str; 7] = ["Warp", "Twirl Clockwise", "Twirl Counterclockwise", "Pucker", "Bloat", "Shift Pixels", "Reconstruction"];
 pub fn is_paint(t: Tool) -> bool {
     matches!(t, Tool::Brush | Tool::Clone | Tool::Eraser | Tool::Liquify)
 }
+impl PaintUi { pub fn reset_offset(&mut self) { self.off = None } }
 impl App {
     pub fn start_paint(&mut self, t: Tool) {
         self.set_tool(t);
