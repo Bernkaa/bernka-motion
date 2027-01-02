@@ -62,6 +62,9 @@ pub struct Prop {
     /// Bila ada, `keys` dan `value` properti ini tidak dipakai.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<Box<[Prop; 3]>>,
+    /// Essential Property yang masih mengikuti nilai komposisi sumbernya.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
 }
 /// Kunci properti anak hasil Separate Dimensions.
 pub const SPLIT: [&str; 3] = ["position_x", "position_y", "position_z"];
@@ -106,7 +109,7 @@ pub fn ease_progress(a: &Key, b: &Key, x: f64) -> f64 {
 
 impl Prop {
     pub fn new(uid: u64, key: &str, value: Value) -> Self {
-        Prop { uid, key: key.into(), value, keys: vec![], expr: None, expr_on: true, split: None }
+        Prop { uid, key: key.into(), value, keys: vec![], expr: None, expr_on: true, split: None, follow: false }
     }
     pub fn animated(&self) -> bool {
         !self.keys.is_empty() || self.split.as_ref().is_some_and(|s| s.iter().any(|p| p.animated()))

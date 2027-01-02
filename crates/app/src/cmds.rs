@@ -282,6 +282,7 @@ cmds! {
     TrackPlane, "Animation", "Track Mask (Planar)...", k(CA, Key::P);
     TrackMotion, "Animation", "Track Motion", None;
     Subject, "Animation", "Select Subject", None;
+    AddEss, "Animation", "Add Property to Essential Graphics", None;
     RotoSpread, "Animation", "Propagate Roto Brush", None;
     ZoomIn, "View", "Zoom In", k(N, Key::Period);
     ZoomOut, "View", "Zoom Out", k(N, Key::Comma);
@@ -365,6 +366,7 @@ cmds! {
     WinFx, "Window", "Effect Controls", k(N, Key::F3);
     WinProps, "Window", "Properties", None;
     WinLib, "Window", "Effects & Presets", k(C, Key::Num5);
+    WinEss, "Window", "Essential Graphics", None;
     WinTime, "Window", "Timeline", None;
     WinQueue, "Window", "Render Queue", None;
     WinPrev, "Window", "Preview", None;
@@ -971,6 +973,8 @@ impl App {
             WinProject => self.left = LeftTab::Project,
             WinFx => self.left = LeftTab::Effects,
             WinProps => self.right = RightTab::Props,
+            WinEss => self.right = RightTab::Essential,
+            AddEss => match self.prop { Some((l, u)) => self.essential_add(l, u), None => self.err("Pilih sebuah properti di timeline dulu") },
             WinLib => self.right = RightTab::Library,
             WinTime => self.show_queue = false,
             WinQueue => self.show_queue = true,

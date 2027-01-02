@@ -728,6 +728,8 @@ impl<'r> Renderer<'r> {
             return self.geffects(g, Side::G(b), c, l, t, depth, head..all).map(Some).ok_or(());
         }
         let mut b = if let Some(x) = sub {
+            let own = bm_core::essential::apply(self.proj, c, l, x, t);
+            let x = own.as_ref().unwrap_or(x);
             let Some(st) = self.nested_time(c, l, x, t) else { return Ok(None) };
             Side::G(self.gcomp(g, x, st, s, depth + 1).ok_or(())?)
         } else if solid {

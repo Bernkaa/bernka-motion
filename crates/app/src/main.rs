@@ -4,6 +4,7 @@ mod crash;
 mod designer;
 mod dialogs;
 mod engine;
+mod essential;
 mod graph;
 mod library;
 mod plugins;

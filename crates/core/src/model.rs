@@ -420,6 +420,9 @@ pub struct Comp {
     /// Berkas pengganti saat komposisi ini dipakai di komposisi lain: (jalur, dipakai, detik awal berkas).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<(String, bool, f64)>,
+    /// Properti yang bisa diisi ulang di tiap pemakaian komposisi ini (panel Essential Graphics).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub essential: Vec<crate::essential::Essential>,
     /// Tampilan selain kamera aktif; hanya untuk pratinjau dan tidak pernah disimpan.
     #[serde(skip)]
     pub eye: Option<EyeView>,
@@ -433,7 +436,7 @@ pub struct EyeView {
 }
 impl Comp {
     pub fn new(w: u32, h: u32, fps: f64, dur: f64) -> Self {
-        Comp { w, h, fps, dur, bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![], guides: vec![], start: 0, drop: false, phase: 0., keep_fps: false, keep_res: false, proxy: None, eye: None }
+        Comp { w, h, fps, dur, essential: vec![], bg: [0.; 3], layers: vec![], work: (0., dur), motion_blur: true, shutter: 180., mb_samples: 12, markers: vec![], guides: vec![], start: 0, drop: false, phase: 0., keep_fps: false, keep_res: false, proxy: None, eye: None }
     }
     pub fn layer(&self, id: u64) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)

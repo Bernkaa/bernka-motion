@@ -410,10 +410,13 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.right, RightTab::Props, "Properties");
             ui.selectable_value(&mut self.right, RightTab::Library, "Effects & Presets");
+            // Tab ini hanya tampil saat dipakai supaya deretnya tidak sesak.
+            if self.right == RightTab::Essential { ui.selectable_value(&mut self.right, RightTab::Essential, "Essential"); }
         });
         ui.separator();
         match self.right {
             RightTab::Library => self.library(ui),
+            RightTab::Essential => self.essential_panel(ui),
             RightTab::Props => {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.props(ui));
             }
@@ -442,7 +445,7 @@ impl App {
         };
         ui.label(RichText::new(if self.sel.len() > 1 { format!("{} Layers Selected", self.sel.len()) } else { l.name.clone() }).strong());
         self.align(ui);
-        for k in ["text", "source", "mesh", "camera", "light"] {
+        for k in ["essential", "text", "source", "mesh", "camera", "light"] {
             if k == "mesh" {
                 if let Some(g) = l.root.child(k) { ui.add_space(6.); if ui.add_sized([ui.available_width(), 28.], egui::Button::new(format!("{}  Scene Setup", ic::CUBE))).on_hover_text("Susun banyak objek, grup, dan bahan").clicked() { self.open_designer(l.id, g.uid) } }
             }

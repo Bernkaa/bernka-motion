@@ -6,6 +6,7 @@ pub mod export;
 pub mod ffmpeg;
 pub mod gltf;
 pub mod obj;
+pub mod mogrt;
 pub mod pdf;
 mod psdfx;
 pub mod psd;
@@ -32,13 +33,13 @@ pub fn is_model(p: &Path) -> bool {
 pub fn model(p: &Path) -> Result<bm_render::mesh::Model, String> {
     if matches!(ext(p).as_str(), "obj" | "stl") { obj::load(p) } else { gltf::load(p) }
 }
-pub const SCENE_EXT: &[&str] = &["svg", "svgz", "ai", "pdf", "psd", "psb", "aep", "aepx"];
+pub const SCENE_EXT: &[&str] = &["svg", "svgz", "ai", "pdf", "psd", "psb", "aep", "aepx", "mogrt"];
 pub fn is_scene(p: &Path) -> bool {
     SCENE_EXT.contains(&ext(p).as_str())
 }
 /// Impor berkas berlapis sebagai komposisi.
 pub fn scene(p: &Path) -> Result<svg::Scene, String> {
-    if ext(p).starts_with("aep") { aep::import(p) } else if ext(p).starts_with("svg") { svg::import(p) } else if matches!(ext(p).as_str(), "ai" | "pdf") { pdf::import(p) } else { psd::import(p) }
+    if ext(p) == "mogrt" { mogrt::import(p) } else if ext(p).starts_with("aep") { aep::import(p) } else if ext(p).starts_with("svg") { svg::import(p) } else if matches!(ext(p).as_str(), "ai" | "pdf") { pdf::import(p) } else { psd::import(p) }
 }
 
 fn ext(p: &Path) -> String {

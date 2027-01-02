@@ -45,6 +45,7 @@ pub enum LeftTab {
 pub enum RightTab {
     Props,
     Library,
+    Essential,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -369,6 +370,7 @@ impl App {
     pub fn edit(&mut self, label: &str, merge: bool, f: impl FnOnce(&mut Project)) {
         let mut n = (*self.proj).clone();
         f(&mut n);
+        bm_core::essential::sync(Some(&self.proj), &mut n);
         let same = n.color == self.proj.color && n.items.len() == self.proj.items.len() && n.items.iter().zip(&self.proj.items).all(|(a, b)| Arc::ptr_eq(a, b));
         if same {
             return;

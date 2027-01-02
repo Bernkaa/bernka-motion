@@ -192,6 +192,7 @@ pub static GROUPS: &[GSpec] = &[
     g("root", "Layer", "", &[]),
     g("masks", "Masks", "", &[]),
     g("effects", "Effects", "", &[]),
+    g("essential", "Essential Properties", "", &[]),
     g("contents", "Contents", "", &[]),
     g("animators", "Animators", "", &[]),
     g("transform", "Transform", "", &[
@@ -1141,6 +1142,7 @@ pub fn categories() -> Vec<&'static str> {
     v
 }
 pub fn prop_spec(kind: &str, key: &str) -> Option<&'static PSpec> {
+    if kind == crate::essential::KIND { return crate::essential::spec(key) }
     static XYZ: [PSpec; 3] = [n("position_x", "X Position", 0., -1e6, 1e6), n("position_y", "Y Position", 0., -1e6, 1e6), n("position_z", "Z Position", 0., -1e6, 1e6)];
     group_spec(kind)?.props.iter().find(|p| p.key == key).or_else(|| XYZ.iter().find(|p| p.key == key))
 }

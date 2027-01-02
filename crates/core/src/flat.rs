@@ -43,7 +43,8 @@ fn open(p: &Project, c: &Comp, t: f64, depth: u32) -> Comp {
         let (ti, k) = if l.remap { (g("remap.time", 0.), 1.) } else if l.stretch < 0. { (inner.dur + l.local(t), speed) } else { (l.local(t), speed) };
         // Waktu induk = geser + waktu dalam * k.
         let move_by = t - ti * k;
-        let f = open(p, inner, ti, depth + 1);
+        let own = crate::essential::apply(p, c, l, inner, t);
+        let f = open(p, own.as_ref().unwrap_or(inner), ti, depth + 1);
         if out.layers.len() + f.layers.len() > MAX_LAYERS {
             out.layers.push(hub);
             continue;

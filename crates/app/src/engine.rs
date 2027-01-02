@@ -67,6 +67,7 @@ pub struct Engine {
 }
 impl Engine {
     pub fn start(ctx: egui::Context, limit: usize, disk: u64) -> Arc<Engine> {
+        let _ = bm_media::mogrt::DIR.set(crate::config_dir().join("Template Media"));
         bm_media::enable_sampling();
         let e = Arc::new(Engine { req: Mutex::new(None), cv: Condvar::new(), frames: Mutex::default(), media: MediaStore::default(), disk: DiskCache::open(&crate::state::cache_dir(), disk), ondisk: Mutex::default(), content: ContentCache::default(), limit: AtomicUsize::new(limit), error: Mutex::new(None), ms: AtomicU64::new(0), avg: AtomicU64::new(0), times: Mutex::default(), busy: AtomicBool::new(false) });
         let w = e.clone();

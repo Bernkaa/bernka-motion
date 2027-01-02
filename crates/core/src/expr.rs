@@ -1772,6 +1772,7 @@ impl<'a> Vm<'a> {
                 let grp = |k: &str| y.root.child(k).ok_or(format!("Layer tidak punya {k}"));
                 match f {
                     "effect" => self.child(*c, *l, grp("effects")?, &self.arg(a, 0)?, "Efek"),
+                    "essentialProperty" => self.child(*c, *l, grp(crate::essential::KIND)?, &self.arg(a, 0)?, "Essential Property"),
                     "mask" => self.child(*c, *l, grp("masks")?, &self.arg(a, 0)?, "Mask"),
                     "content" => self.child(*c, *l, grp("contents")?, &self.arg(a, 0)?, "Isi"),
                     "sampleImage" => {

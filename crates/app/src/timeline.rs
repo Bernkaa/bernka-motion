@@ -815,6 +815,7 @@ impl App {
             if ui.selectable_label(q.key != "position", "Separate Dimensions").clicked() { if !self.sel.contains(&l.id) { self.select(l.id, false) } self.run(Cmd::Separate, ui.ctx()); ui.close_menu() }
         }
         ui.separator();
+        self.essential_menu(ui, l, q);
         if ui.button("Copy with Property Links").clicked() {
             if let Some((g, _)) = l.root.find_prop(q.uid) {
                 ui.ctx().copy_text(link(l, g, q));

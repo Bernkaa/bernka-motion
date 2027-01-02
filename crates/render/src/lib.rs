@@ -970,6 +970,8 @@ impl<'r> Renderer<'r> {
                     }
                 }
                 ItemKind::Comp(x) => {
+                    let own = bm_core::essential::apply(self.proj, c, l, x, t);
+                    let x = own.as_ref().unwrap_or(x);
                     let st = self.nested_time(c, l, x, t)?;
                     if let Some((p, true, at)) = &x.proxy {
                         let f = Footage { path: p.clone(), kind: bm_core::FootageKind::Video, w: x.w, h: x.h, fps: x.fps, dur: x.dur, has_audio: false, rate: 1., loops: 1, proxy: Some((p.clone(), true)), interp: Default::default() };
