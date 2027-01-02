@@ -165,7 +165,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let size = (q.f("size") * s).max(0.5);
         let (st, tech) = (q.i("style"), q.i("tech"));
         // Ketinggian: halus dari blur, atau lereng lurus dari tepi yang ditumpuk.
-        let h: Vec<f32> = if tech == 0 { soft(&a0, size * 1.4).px.iter().map(|p| p[3]).collect() } else {
+        let h: Vec<f32> = if tech == 0 { { let r = size * if st >= 2 { 0.48 } else { 1.1 }; soft(&soft(&a0, r), r * 0.7) }.px.iter().map(|p| p[3]).collect() } else {
             // Lereng lurus: tinggi sebanding dengan jarak dari tepi.
             let side = |sg: f32| -> Vec<f32> {
                 let src: Vec<f32> = a0.px.iter().map(|p| if sg > 0. { p[3] } else { 1. - p[3] }).collect();
@@ -179,7 +179,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let (an, al) = if q.b("global") { (ga, gh) } else { (q.f("angle"), q.f("alt")) };
         let (an, al) = (an.to_radians(), al.clamp(0., 90.).to_radians());
         let l = [an.cos() * al.cos(), -an.sin() * al.cos(), al.sin()];
-        let k = q.f("depth") / 100. * size * if q.i("dir") == 1 { -1. } else { 1. } * if tech == 0 { 1.6 } else { 1. };
+        let k = q.f("depth") / 100. * size * if q.i("dir") == 1 { -1. } else { 1. } * if tech == 0 { 1.6 } else { 1. } * if st >= 2 { 0.5 } else { 1. };
         let bh = b.h;
         let mut sh: Vec<f32> = (0..h.len()).into_par_iter().map(|i| {
             let (x, y) = (i % w, i / w);
