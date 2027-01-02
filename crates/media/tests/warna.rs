@@ -150,12 +150,13 @@ fn old_projects_open_unchanged_and_color_is_saved() {
 fn saving_keeps_earlier_versions() {
     let d = tmp("cadangan");
     let (root, f) = (d.join("versi"), d.join("Proyek saya.bmotion"));
-    for i in 0..backup::KEEP + 6 { backup::save(&root, &f, &format!("isi {i}")).unwrap() }
-    backup::save(&root, &f, &format!("isi {}", backup::KEEP + 5)).unwrap();
+    let keep = backup::KEEP.load(std::sync::atomic::Ordering::Relaxed);
+    for i in 0..keep + 6 { backup::save(&root, &f, &format!("isi {i}")).unwrap() }
+    backup::save(&root, &f, &format!("isi {}", keep + 5)).unwrap();
     let v = backup::list(&root, &f);
-    assert_eq!(v.len(), backup::KEEP);
-    assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("isi {}", backup::KEEP + 5));
-    assert_eq!(std::fs::read_to_string(&v[0].0).unwrap(), format!("isi {}", backup::KEEP + 4), "terbaru lebih dulu, tanpa salinan kembar");
+    assert_eq!(v.len(), keep);
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("isi {}", keep + 5));
+    assert_eq!(std::fs::read_to_string(&v[0].0).unwrap(), format!("isi {}", keep + 4), "terbaru lebih dulu, tanpa salinan kembar");
     assert!(backup::list(&root, &d.join("lain.bmotion")).is_empty());
     // Folder cadangan yang rusak tidak menghalangi penyimpanan.
     let bad = d.join("berkas");

@@ -276,5 +276,6 @@ fn effects_by_name_styles_and_collapse() {
     let st: Vec<_> = fx[1].groups().collect();
     assert_eq!(st.iter().map(|g| g.kind.as_str()).collect::<Vec<_>>(), ["style.shadow", "style.bevel"]);
     assert_eq!((v(st[0], "dist"), v(st[0], "angle"), v(st[0], "global"), v(st[0], "opacity")), (20., 90., 0., 75.));
-    assert!(notes.iter().any(|n| n.contains("Pinning")), "{notes:?}");
+    // Pinning ikut terbawa sejak efeknya dilengkapi.
+    assert!(v(fx[0], "pin") > 0. && !notes.iter().any(|n| n.contains("Pinning")), "{notes:?} {}", v(fx[0], "pin"));
 }

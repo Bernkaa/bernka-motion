@@ -1,6 +1,6 @@
 # Audit terhadap After Effects
 
-Disusun ulang 3 Januari 2027 untuk versi 1.9, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 422 ada, 237 sebagian, 102 belum; 19 lagi tidak berlaku.
+Disusun ulang 3 Januari 2027 untuk versi 1.9, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 421 ada, 238 sebagian, 102 belum; 19 lagi tidak berlaku.
 
 "Ada" berarti berfungsi untuk tujuan yang sama, bukan hasil yang identik. Kendali efek After Effects dibandingkan dari pengetahuan tentang efeknya, bukan dari aplikasinya yang dibuka berdampingan.
 
@@ -179,7 +179,7 @@ Disusun ulang 3 Januari 2027 untuk versi 1.9, per item, terhadap daftar perintah
 | Convert Expression to Keyframes | Sebagian | Rendah | Lewat klik kanan properti |
 | Keyframe Assistant > RPF Camera Import | Belum | Rendah | Belum ada |
 | Create Cameras from 3D Model, Create Lights from 3D Model | Belum | Rendah | Kamera dan lampu di file GLB diabaikan |
-| Select Previous / Following / Equal Keyframes, Keyframe Label | Ada | - |  |
+| Select Previous / Following / Equal Keyframes, Keyframe Label | Sebagian | Rendah | Previous, Following, dan Equal ada di menu Edit. Keyframe Label belum |
 | Rove Across Time | Ada | - |  |
 | Edit Value (dialog nilai keyframe) | Belum | Rendah | Nilai keyframe diubah di panel |
 
@@ -306,7 +306,7 @@ Disusun ulang 3 Januari 2027 untuk versi 1.9, per item, terhadap daftar perintah
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | Daftar item, folder, cari, seret | Sebagian | Rendah | Tanpa gambar mini di kepala panel dan tanpa keterangan jumlah pemakaian |
-| Kolom Type, Size, Frame Rate, In, Out, Comment, File Path, Date | Sebagian | Rendah | Ukuran, fps, durasi, komentar, dan label tampil saat panel dilebarkan. Urutan kolom belum bisa dipilih |
+| Kolom Type, Size, Frame Rate, In, Out, Comment, File Path, Date | Sebagian | Sedang | Ukuran, fps, durasi, komentar, dan label tampil saat panel dilebarkan. Urutan kolom belum bisa dipilih |
 | Warna label item | Ada | - |  |
 | Filter Search | Ada | - |  |
 | Project Flowchart | Belum | Rendah | Hanya flowchart komposisi |
