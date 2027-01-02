@@ -4,7 +4,7 @@ use bm_core::Blend;
 fn lum(c: [f32; 3]) -> f32 {
     0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
 }
-fn set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
+pub(crate) fn set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
     let d = l - lum(c);
     let c = c.map(|v| v + d);
     let (l, n, x) = (lum(c), c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));

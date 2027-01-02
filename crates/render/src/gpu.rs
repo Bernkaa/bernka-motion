@@ -957,7 +957,7 @@ fn apply(g: &Gpu, b: &GImg, p: &Params, cx: &Ctx) -> Option<GImg> {
         }
         "fx.invert" => map!(b, "fx.invert", "let c = unmul(q); if (P[0] > 0.5) { let a = mix(1.0 - q.w, q.w, P[1]); return vec4<f32>(c.xyz * a, a); } if (q.w <= 0.0) { return q; } return vec4<f32>(max(mix(1.0 - c.xyz, c.xyz, P[1]), vec3<f32>(0.0)) * q.w, q.w);", p.i("channel"), pc("blend")),
         "fx.threshold" => rgb!("fx.threshold", "r = vec3<f32>(select(0.0, 1.0, lum3(c) >= P[0]));", [p.f("level") / 255.]),
-        "fx.posterize" => rgb!("fx.posterize", "r = floor(c * P[0] + 0.5) / P[0];", [(p.f("levels").round() - 1.).max(1.)]),
+        "fx.posterize" => rgb!("fx.posterize", "r = min(floor(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * P[0] * 0.99609375) / (P[0] - 1.0), vec3<f32>(1.0));", [p.f("levels").round().max(2.)]),
         "fx.transform" => {
             let sc = p.v2("scale");
             let (sx, sy) = (sc[0] as f32 / 100., sc[1] as f32 / 100.);

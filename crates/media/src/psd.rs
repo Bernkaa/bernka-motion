@@ -94,14 +94,28 @@ pub struct PLayer {
     /// Isian selain warna polos (gradien, pola).
     pub other_fill: bool,
     pub adjustment: bool,
-    pub effects: bool,
+    /// Layer Styles, sudah dibaca menjadi grup.
+    pub styles: Option<Group>,
+    /// Isian gradien sebagai Gradient Overlay.
+    pub ramp: Option<Group>,
+    /// Efek pengganti adjustment layer.
+    pub adjust: Option<Vec<Group>>,
+    /// Isi blok teks, dibaca saat teksnya ingin disunting.
+    pub text: Option<Vec<u8>>,
+    pub lost: Vec<&'static str>,
+    /// Ukuran kotak batas path vektor, dalam piksel.
+    boxed: Option<[f64; 2]>,
     /// Path vektor: operasi gabung, titik dalam pecahan ukuran dokumen, dan apakah dibalik.
     pub vector: Option<(Vec<(i16, BPath)>, bool)>,
     /// Lebar garis tepi bentuk dan warnanya.
-    pub stroke: Option<(f64, [f64; 4])>,
+    pub stroke: Option<(f64, [f64; 4], u8)>,
+    /// Grup yang tembus: isinya menyatu dengan layer di bawahnya.
+    pub pass: bool,
     pub filled: bool,
     chans: Vec<Chan>,
     mask: Option<(Rect, u8)>,
+    /// Density (0..1) dan Feather (piksel) untuk mask layer, lalu untuk mask vektor.
+    soft: [f64; 4],
 }
 pub struct Psd {
     pub w: usize,
@@ -131,6 +145,25 @@ const ADJ: &[&[u8; 4]] = &[b"brit", b"levl", b"curv", b"expA", b"vibA", b"hue2",
 pub fn read(path: &Path) -> R<Psd> {
     parse(std::fs::read(path).map_err(|e| e.to_string())?)
 }
+/// Arah dan ketinggian cahaya dokumen untuk Layer Styles.
+fn lights(mut r: Rd) -> [f64; 2] {
+    let mut o = [120., 30.];
+    let mut f = || -> R<()> {
+        while r.left() >= 12 {
+            r.take(4)?;
+            let id = r.u16()?;
+            let n = r.u8()? as usize;
+            r.take(n + (n + 1) % 2)?;
+            let n = r.u32()? as usize;
+            let mut b = r.sub(n)?;
+            match id { 1037 if n >= 4 => o[0] = b.u32()? as i32 as f64, 1049 if n >= 4 => o[1] = b.u32()? as i32 as f64, _ => {} }
+            r.take((n & 1).min(r.left()))?;
+        }
+        Ok(())
+    };
+    let _ = f();
+    o
+}
 pub fn parse(d: Vec<u8>) -> R<Psd> {
     let mut r = Rd { d: &d, p: 0 };
     if r.take(4).ok() != Some(b"8BPS") {
@@ -148,7 +181,7 @@ pub fn parse(d: Vec<u8>) -> R<Psd> {
     let n = r.u32()? as usize;
     let pal = r.take(n)?.to_vec();
     let n = r.u32()? as usize;
-    r.take(n)?;
+    let light = (lights(r.sub(n)?), matches!(mode, 1 | 8));
     let n = r.len(big)?;
     let lm = r.p;
     let mut s = r.sub(n)?;
@@ -159,7 +192,7 @@ pub fn parse(d: Vec<u8>) -> R<Psd> {
         let at = lm + s.p;
         let mut l = s.sub(n)?;
         if l.left() > 2 {
-            layers = layer_info(&mut l, at, big)?;
+            layers = layer_info(&mut l, at, big, light)?;
         } else if s.left() >= 4 {
             // Dokumen 16 dan 32 bit menyimpan layer di blok tambahan.
             let n = s.u32()? as usize;
@@ -173,7 +206,7 @@ pub fn parse(d: Vec<u8>) -> R<Psd> {
                 let at = lm + s.p;
                 let mut b = s.sub(n)?;
                 if matches!(k, b"Lr16" | b"Lr32" | b"Layr") {
-                    layers = layer_info(&mut b, at, big)?;
+                    layers = layer_info(&mut b, at, big, light)?;
                     break;
                 }
                 // Blok dibulatkan ke kelipatan empat.
@@ -194,14 +227,14 @@ pub fn parse(d: Vec<u8>) -> R<Psd> {
 fn wide(k: &[u8]) -> bool {
     matches!(k, b"LMsk" | b"Lr16" | b"Lr32" | b"Layr" | b"Mt16" | b"Mt32" | b"Mtrn" | b"Alph" | b"FMsk" | b"lnk2" | b"FEid" | b"FXid" | b"PxSD")
 }
-fn layer_info(r: &mut Rd, base: usize, big: bool) -> R<Vec<PLayer>> {
+fn layer_info(r: &mut Rd, base: usize, big: bool, light: ([f64; 2], bool)) -> R<Vec<PLayer>> {
     let n = (r.u16()? as i16).unsigned_abs() as usize;
     if n > 20_000 {
         return bad();
     }
     let mut v = Vec::with_capacity(n);
     for _ in 0..n {
-        v.push(record(r, big)?);
+        v.push(record(r, big, light)?);
     }
     // Data piksel semua layer menyusul berurutan setelah semua catatan.
     for l in &mut v {
@@ -212,7 +245,7 @@ fn layer_info(r: &mut Rd, base: usize, big: bool) -> R<Vec<PLayer>> {
     }
     Ok(v)
 }
-fn record(r: &mut Rd, big: bool) -> R<PLayer> {
+fn record(r: &mut Rd, big: bool, (light, gray): ([f64; 2], bool)) -> R<PLayer> {
     let rc = rect(r)?;
     let n = r.u16()? as usize;
     let mut chans = vec![];
@@ -226,8 +259,17 @@ fn record(r: &mut Rd, big: bool) -> R<PLayer> {
     let mut x = r.sub(n)?;
     let mn = x.u32()? as usize;
     let mut m = x.sub(mn)?;
+    let mut soft = [1., 0., 1., 0.];
     let mask = if mn >= 18 {
         let (q, c, f) = (rect(&mut m)?, m.u8()?, m.u8()?);
+        if f & 16 != 0 {
+            let k = m.u8()?;
+            let f8 = |m: &mut Rd| -> R<f64> { let b = m.take(8)?; let v = f64::from_be_bytes(b.try_into().unwrap()); Ok(if v.is_finite() { v.clamp(0., 1000.) } else { 0. }) };
+            if k & 1 != 0 { soft[0] = m.u8()? as f64 / 255. }
+            if k & 2 != 0 { soft[1] = f8(&mut m)? }
+            if k & 4 != 0 { soft[2] = m.u8()? as f64 / 255. }
+            if k & 8 != 0 { soft[3] = f8(&mut m)? }
+        }
         // Bit 1 = mask dimatikan.
         (f & 2 == 0).then_some((q, c))
     } else {
@@ -238,7 +280,8 @@ fn record(r: &mut Rd, big: bool) -> R<PLayer> {
     let n = x.u8()? as usize;
     let mut name: String = x.take(n)?.iter().map(|c| *c as char).collect();
     x.take(((n + 1).next_multiple_of(4) - (n + 1)).min(x.left()))?;
-    let mut l = PLayer { name: String::new(), rect: rc, hidden: flags & 2 != 0, opacity: op as f64 / 255., blend: bl, clip, section: Section::None, solid: None, other_fill: false, adjustment: false, effects: false, vector: None, stroke: None, filled: true, chans, mask };
+    let mut l = PLayer { name: String::new(), rect: rc, hidden: flags & 2 != 0, opacity: op as f64 / 255., blend: bl, clip, section: Section::None, solid: None, other_fill: false, adjustment: false, styles: None, ramp: None, adjust: None, text: None, lost: vec![], boxed: None, soft, vector: None, stroke: None, pass: false, filled: true, chans, mask };
+    let (mut fx, mut adj, mut edge, mut fill) = (None, None, None, 1.);
     while x.left() >= 12 {
         if !matches!(x.take(4)?, b"8BIM" | b"8B64") {
             break;
@@ -258,33 +301,37 @@ fn record(r: &mut Rd, big: bool) -> R<PLayer> {
                 l.section = match b.u32()? { 1 | 2 => Section::Open, 3 => Section::End, _ => Section::None };
                 if b.left() >= 8 {
                     b.take(4)?;
-                    bl = blend(b.take(4)?);
+                    let k = b.take(4)?;
+                    l.pass = k == b"pass";
+                    bl = blend(k);
                 }
             }
-            b"iOpa" => l.opacity *= b.u8()? as f64 / 255.,
+            b"iOpa" => fill = b.u8()? as f64 / 255.,
             b"SoCo" => l.solid = solid_color(b.d),
-            b"GdFl" | b"PtFl" => l.other_fill = true,
+            b"GdFl" => { l.ramp = crate::psdfx::gradient_fill(b.d); l.other_fill = l.ramp.is_none() }
+            b"PtFl" => l.other_fill = true,
+            b"TySh" => l.text = Some(b.d.to_vec()),
+            b"CgEd" => edge = Some(b.d),
             // Isi bentuk di Photoshop baru: kunci isian lalu deskriptornya.
             b"vscg" => match b.d.get(..4) {
                 Some(b"SoCo") => l.solid = solid_color(b.d),
+                Some(b"GdFl") => { l.ramp = crate::psdfx::gradient_fill(&b.d[4..]); l.other_fill = l.ramp.is_none() }
                 _ => l.other_fill = true,
             },
-            b"vstk" => {
-                let has = |k: &[u8], v: u8| b.d.windows(k.len()).position(|w| w == k).and_then(|i| b.d.get(i + k.len())) == Some(&v);
-                l.filled = !has(b"fillEnabledbool", 0);
-                if has(b"strokeEnabledbool", 1) {
-                    let k = b"strokeStyleLineWidthUntF";
-                    let w = b.d.windows(k.len()).position(|w| w == k).and_then(|i| b.d.get(i + k.len() + 4..i + k.len() + 12)).map(|v| f64::from_be_bytes([v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]]));
-                    if let (Some(w), Some(c)) = (w.filter(|w| (0. ..5000.).contains(w)), solid_color(b.d)) { l.stroke = Some((w, c)) }
-                }
-            }
+            b"vstk" => (l.stroke, l.filled) = crate::psdfx::outline(b.d),
             b"vmsk" | b"vsms" => l.vector = vector(&mut b).ok().flatten(),
-            b"lfx2" | b"lrFX" | b"lmfx" => l.effects = true,
-            k if ADJ.iter().any(|a| *a == k) => l.adjustment = true,
+            b"lfx2" if fx.is_none() => fx = Some(b.d),
+            b"lfxs" if fx.is_none() => fx = Some(b.d),
+            b"lmfx" => fx = Some(b.d),
+            k if ADJ.iter().any(|a| *a == k) => { l.adjustment = true; adj = k.try_into().ok().map(|k: [u8; 4]| (k, b.d)) }
             _ => {}
         }
         x.take((n & 1).min(x.left()))?;
     }
+    if let Some((k, d)) = adj { l.adjust = crate::psdfx::adjust(&k, d, edge, gray) }
+    // Fill Opacity hanya meredupkan isi; gaya layernya tetap penuh.
+    l.styles = fx.and_then(|d| crate::psdfx::styles(d, light, fill, &mut l.lost));
+    if l.styles.is_none() { l.opacity *= fill }
     l.blend = bl;
     l.name = name;
     Ok(l)
@@ -452,7 +499,9 @@ impl Psd {
         };
         let col = (0..n as i16).map(|k| Ok(plane(k, w, h)?.unwrap_or_else(|| vec![0.; w * h]))).collect::<R<Vec<_>>>()?;
         let a = plane(-1, w, h)?;
-        let mask = match l.mask {
+        // Mask yang diburamkan atau diencerkan dibuat seukuran dokumen dulu.
+        let whole = if l.mask.is_some() && (l.soft[0] < 0.999 || l.soft[1] > 0.1) { Some(self.mask_image(i)?) } else { None };
+        let mask = match l.mask.filter(|_| whole.is_none()) {
             Some((q, d)) => Some((q, d as f32 / 255., plane(-2, q.w, q.h)?.unwrap_or_default())),
             None => None,
         };
@@ -469,6 +518,7 @@ impl Psd {
                 let (u, v) = (x as i32 + l.rect.x - q.x, y as i32 + l.rect.y - q.y);
                 al *= if u >= 0 && v >= 0 && (u as usize) < q.w && (v as usize) < q.h { m.get(v as usize * q.w + u as usize).copied().unwrap_or(*d) } else { *d };
             }
+            if let Some(m) = &whole { let (u, v) = (x as i32 + l.rect.x, y as i32 + l.rect.y); al *= m.px[v.clamp(0, m.h as i32 - 1) as usize * m.w + u.clamp(0, m.w as i32 - 1) as usize][3] }
             let c = self.rgb(&c);
             [c[0] * al, c[1] * al, c[2] * al, al]
         });
@@ -485,6 +535,8 @@ impl Psd {
             let a = if u >= 0 && v >= 0 && (u as usize) < q.w && (v as usize) < q.h { m.get(v as usize * q.w + u as usize).copied() } else { None };
             [a.unwrap_or(d as f32 / 255.); 4]
         });
+        if l.soft[1] > 0.1 { let r = l.soft[1] as f32; b = bm_render::buf::gauss(&b, r, r, true) }
+        if l.soft[0] < 0.999 { let k = l.soft[0] as f32; b.map(|_, _, p| [1. - k + k * p[3]; 4]) }
         Ok(b)
     }
     /// Gambar gabungan yang disimpan Photoshop.
@@ -548,6 +600,8 @@ fn lab(l: f32, a: f32, b: f32) -> [f32; 3] {
 }
 
 /// Bit penanda: footage ini mask layer, bukan isinya.
+/// Feather Photoshop adalah separuh dari Mask Feather di sini.
+const FEATHER: f64 = 2.;
 pub const MASK: u32 = 1 << 31;
 
 /// Bentuk Photoshop menjadi isi shape layer, relatif terhadap `o`.
@@ -576,9 +630,33 @@ fn shape(l: &PLayer, v: &[(i16, BPath)], inv: bool, size: [f64; 2], o: [f64; 2])
     }
     let mut g = new_group("shape.group", z);
     if let Some(a) = acc { g = g.push(a) }
-    if let Some((w, c)) = l.stroke { g = g.push(new_group("shape.stroke", z).with("width", Value::Num(w)).with("color", Value::Color(c)).with("join", Value::Num(0.)).with("cap", Value::Num(0.))) }
-    if let (true, Some(c)) = (l.filled, l.solid) { g = g.push(new_group("shape.fill", z).with("color", Value::Color(c))) }
-    g.push(new_group("shape.transform", z))
+    if let Some((w, c, pos)) = l.stroke {
+        // Garis di dalam atau di luar tepi digambar pada bentuk yang digeser setengah tebalnya.
+        if pos != 2 { let mut h = new_group("shape.group", z); for n in &g.items { if let Node::Group(x) = n { h = h.push(x.clone()) } } g = new_group("shape.group", z).push(h.push(new_group("shape.offset", z).with("amount", Value::Num(if pos == 1 { -w / 2. } else { w / 2. }))).push(line(w, c)).push(new_group("shape.transform", z))).push({ let mut h = new_group("shape.group", z); for n in &g.items { if let Node::Group(x) = n { h = h.push(x.clone()) } } fill(h, l).push(new_group("shape.transform", z)) }); return g.push(new_group("shape.transform", z)) }
+        g = g.push(line(w, c))
+    }
+    fill(g, l).push(new_group("shape.transform", z))
+}
+fn line(w: f64, c: [f64; 4]) -> Group { bm_core::registry::new_group("shape.stroke", [100.; 2]).with("width", Value::Num(w)).with("color", Value::Color(c)).with("join", Value::Num(0.)).with("cap", Value::Num(0.)) }
+/// Gradient Overlay menjadi Gradient Fill pada bentuk, dari tepi ke tepi kotak batasnya.
+fn ramp(r: &Group, l: &PLayer) -> Option<Group> {
+    let s = r.groups().find(|g| g.kind == "style.gradient")?;
+    let n = |k: &str| s.prop(k).map_or(0., |p| p.value.num());
+    let mut st = bm_core::value::gradient(s.prop("grad")?.value.text());
+    if n("reverse") > 0.5 { st = st.iter().rev().map(|x| (1. - x.0, x.1)).collect() }
+    let b = l.boxed?;
+    let (t, k) = (n("angle").to_radians(), n("scale").max(1.) / 100.);
+    let half = (b[0] / t.cos().abs().max(1e-4)).min(b[1] / t.sin().abs().max(1e-4)) / 2. * k;
+    let (d, radial) = ([t.cos() * half, -t.sin() * half], n("style") == 1.);
+    let c = |v: [f32; 3]| Value::Color([v[0] as f64, v[1] as f64, v[2] as f64, 1.]);
+    let (a, z) = (st.first()?, st.last()?);
+    let mid = if st.len() > 2 { bm_core::value::gradient_text(&st[1..st.len() - 1]) } else { String::new() };
+    Some(bm_core::registry::new_group("shape.gfill", [100.; 2]).with("type", Value::Num(radial as u8 as f64)).with("start", Value::V2(if radial { [0.; 2] } else { [-d[0], -d[1]] })).with("end", Value::V2(d)).with("color1", c(a.1)).with("color2", c(z.1)).with("stops", Value::Text(mid)))
+}
+/// Isian polos, atau gradien dua ujung bila bentuknya juga bergaris tepi.
+fn fill(g: Group, l: &PLayer) -> Group {
+    let f = |c| bm_core::registry::new_group("shape.fill", [100.; 2]).with("color", Value::Color(c));
+    match (l.filled, l.solid, &l.ramp) { (true, Some(c), _) => g.push(f(c)), (true, None, Some(r)) => match ramp(r, l) { Some(x) => g.push(x), None => g.push(f([1.; 4])) }, _ => g }
 }
 fn place(p: &BPath, size: [f64; 2], o: [f64; 2]) -> BPath {
     let f = |v: [f64; 2], k: f64| [v[0] * size[0] - o[0] * k, v[1] * size[1] - o[1] * k];
@@ -595,7 +673,8 @@ pub fn import(path: &Path) -> R<Scene> {
     let new = || Comp::new(p.w as u32, p.h as u32, 30., 10.);
     let folder = next_id();
     let mut items = vec![(folder, format!("{name} Layers"), ItemKind::Folder, None)];
-    let (mut fx, mut adj, mut odd, mut fill) = (0, 0, 0, 0);
+    let (mut adj, mut odd, mut fill) = (0, 0, 0);
+    let mut lost: Vec<&str> = vec![];
     let centre = |mut l: Layer| {
         l.tr_mut("anchor").value = Value::V3([size[0] / 2., size[1] / 2., 0.]);
         l
@@ -609,7 +688,7 @@ pub fn import(path: &Path) -> R<Scene> {
     let mut stack = vec![Open { c: new(), l: None, base: None }];
     // Catatan PSD tersusun dari bawah ke atas; grup dibuka penanda `End` dan ditutup folder-nya.
     for (i, l) in p.layers.iter().enumerate() {
-        fx += l.effects as usize;
+        for s in &l.lost { if !lost.contains(s) { lost.push(*s) } }
         if l.section == Section::End {
             stack.push(Open { c: new(), l: None, base: None });
             continue;
@@ -621,13 +700,16 @@ pub fn import(path: &Path) -> R<Scene> {
             if o.c.layers.is_empty() { continue }
             let id = next_id();
             items.push((id, l.name.clone(), ItemKind::Comp(o.c), Some(folder)));
-            centre(Layer::new(&l.name, LayerKind::Item(id), 10., size))
-        } else if let (Some((v, inv)), true) = (&l.vector, l.solid.is_some() || l.stroke.is_some()) {
+            let mut q = centre(Layer::new(&l.name, LayerKind::Item(id), 10., size));
+            q.collapse = l.pass && l.opacity > 0.999 && !l.clip;
+            q
+        } else if let (Some((v, inv)), true) = (&l.vector, l.solid.is_some() || l.stroke.is_some() || l.ramp.is_some()) {
             let e = |i: usize| v.iter().flat_map(|p| &p.1.pts).map(|q| q.p[i] * size[i]).fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
             let o = [0, 1].map(|i| { let e = e(i); ((e.0 + e.1) / 2.).round() });
             let mut q = Layer::new(&l.name, LayerKind::Shape, 10., size);
             q.tr_mut("position").value = Value::V3([o[0], o[1], 0.]);
-            if let Some(c) = q.root.child_mut("contents") { c.items.push(Node::Group(shape(l, v, *inv, size, o))) }
+            if let Some(c) = q.root.child_mut("contents") { let mut l = l.clone(); l.boxed = Some([0, 1].map(|i| { let e = e(i); e.1 - e.0 })); c.items.push(Node::Group(shape(&l, v, *inv, size, o))) }
+            if let (Some(g), Some(e), true) = (&l.ramp, q.root.child_mut("effects"), l.filled && l.stroke.is_none()) { e.items.push(Node::Group(g.clone())) }
             q
         } else if let Some(k) = l.solid {
             let mut q = centre(Layer::new(&l.name, LayerKind::Solid, 10., size));
@@ -635,6 +717,17 @@ pub fn import(path: &Path) -> R<Scene> {
                 if let Some(s) = g.prop_mut("size") { s.value = Value::V2(size) }
                 if let Some(s) = g.prop_mut("color") { s.value = Value::Color(k) }
             }
+            q
+        } else if let Some(v) = &l.adjust {
+            let mut q = centre(Layer::new(&l.name, LayerKind::Solid, 10., size));
+            q.adjustment = true;
+            if let Some(s) = q.root.child_mut("source").and_then(|g| g.prop_mut("size")) { s.value = Value::V2(size) }
+            if let Some(e) = q.root.child_mut("effects") { e.items.extend(v.iter().cloned().map(Node::Group)) }
+            q
+        } else if let Some(g) = &l.ramp {
+            let mut q = centre(Layer::new(&l.name, LayerKind::Solid, 10., size));
+            if let Some(s) = q.root.child_mut("source").and_then(|g| g.prop_mut("size")) { s.value = Value::V2(size) }
+            if let Some(e) = q.root.child_mut("effects") { e.items.push(Node::Group(g.clone())) }
             q
         } else if l.adjustment {
             adj += 1;
@@ -657,7 +750,7 @@ pub fn import(path: &Path) -> R<Scene> {
             let p = lay.tr("position").value.v2();
             let o = [p[0] - a[0], p[1] - a[1]];
             if let Some(m) = lay.root.child_mut("masks") {
-                m.items = v.iter().take(32).map(|(op, b)| Node::Group(bm_core::registry::new_group("mask", size).with("path", Value::Path(place(b, size, o))).with("invert", Value::Num(*inv as u8 as f64)).with("mode", Value::Num(match op { 2 => 1., 3 => 2., 0 if v.len() > 1 => 3., _ => 0. })))).collect();
+                m.items = v.iter().take(32).map(|(op, b)| Node::Group(bm_core::registry::new_group("mask", size).with("path", Value::Path(place(b, size, o))).with("feather", Value::Num(l.soft[3] * FEATHER)).with("invert", Value::Num(*inv as u8 as f64)).with("mode", Value::Num(match op { 2 => 1., 3 => 2., 0 if v.len() > 1 => 3., _ => 0. })))).collect();
             }
         }
         let mut extra = None;
@@ -666,8 +759,22 @@ pub fn import(path: &Path) -> R<Scene> {
             items.push((id, format!("{} mask", l.name), foot(Some(i as u32 | MASK), p.w, p.h), Some(folder)));
             let mut m = centre(Layer::new(&format!("{} (mask)", l.name), LayerKind::Item(id), 10., size));
             m.visible = false;
-            if !l.clip { lay.matte = Some(Matte { layer: m.id, mode: MatteMode::Alpha }) }
+            // Dipasang sebagai Set Matte supaya layer ini tetap bisa menjadi dasar clipping layer lain.
+            let set = !lay.adjustment && matches!(lay.kind, LayerKind::Solid | LayerKind::Item(_));
+            if set { if let Some(e) = lay.root.child_mut("effects") { e.items.insert(0, Node::Group(bm_core::registry::new_group("fx.setmatte", size).with("layer", Value::Num(m.id as f64)))) } }
+            else if !l.clip { lay.matte = Some(Matte { layer: m.id, mode: MatteMode::Alpha }) }
             extra = Some(m);
+        }
+        if let Some(g) = &l.styles {
+            if let Some(e) = lay.root.child_mut("effects") {
+                // Isian gradien memakai grup yang sama.
+                let old = e.items.iter().position(|n| matches!(n, Node::Group(g) if g.kind == "fx.styles")).map(|i| e.items.remove(i));
+                let mut g = g.clone();
+                let has = g.groups().any(|x| x.kind == "style.gradient");
+                if let (Some(Node::Group(o)), false) = (old, has) {
+                    if let (Some(a), Some(b)) = (o.prop("fill").filter(|p| p.value.num() == 0.).map(|p| p.value.clone()), g.prop_mut("fill")) { b.value = a } g.items.extend(o.items.into_iter().filter(|n| matches!(n, Node::Group(_)))) }
+                e.items.push(Node::Group(g));
+            }
         }
         lay.visible = !l.hidden;
         lay.tr_mut("opacity").value = Value::Num((l.opacity * 1000.).round() / 10.);
@@ -675,7 +782,30 @@ pub fn import(path: &Path) -> R<Scene> {
         lay.blend = l.blend.unwrap_or(Blend::Normal);
         let Some(o) = stack.last_mut() else { continue };
         if l.clip {
-            if let Some(b) = o.base { lay.matte = Some(Matte { layer: b, mode: MatteMode::Alpha }) }
+            if let Some(b) = o.base {
+                let mut to = b;
+                // Mask sendiri dan clipping sekaligus: keduanya digabung di komposisi kecil sebagai satu matte.
+                if let (Some(m), Some(base)) = (if lay.effects().any(|e| e.kind == "fx.setmatte") { None } else { extra.take() }, o.c.layer(b).cloned()) {
+                    let (mut m, mut base) = (m, base);
+                    base.id = next_id();
+                    base.matte = None;
+                    (base.visible, m.visible) = (false, true);
+                    m.matte = Some(Matte { layer: base.id, mode: MatteMode::Alpha });
+                    let mut c = new();
+                    base.adjustment = false;
+                    // Mask milik layer dasarnya ikut dibawa ke komposisi kecil ini.
+                    let own = base.effects().find(|e| e.kind == "fx.setmatte").and_then(|e| e.prop("layer")).and_then(|p| o.c.layer(p.value.num() as u64)).cloned();
+                    let own = own.map(|mut k| { k.id = next_id(); let id = k.id as f64; if let Some(e) = base.root.child_mut("effects") { for n in &mut e.items { if let Node::Group(g) = n { if g.kind == "fx.setmatte" { if let Some(p) = g.prop_mut("layer") { p.value = Value::Num(id) } } } } } k });
+                    c.layers = [Some(m), Some(base), own].into_iter().flatten().collect();
+                    let id = next_id();
+                    items.push((id, format!("{} clip", l.name), ItemKind::Comp(c), Some(folder)));
+                    let mut q = centre(Layer::new(&format!("{} (mask)", l.name), LayerKind::Item(id), 10., size));
+                    q.visible = false;
+                    to = q.id;
+                    extra = Some(q);
+                }
+                lay.matte = Some(Matte { layer: to, mode: MatteMode::Alpha });
+            }
         } else {
             o.base = Some(lay.id);
         }
@@ -698,11 +828,19 @@ pub fn import(path: &Path) -> R<Scene> {
     items.insert(0, (root, name, ItemKind::Comp(c), None));
     let mut notes = vec![];
     let mut say = |n: usize, s: &str| if n > 0 { notes.push(format!("{n} {s}")) };
-    say(adj, "adjustment layer dilewati");
-    say(fx, "layer punya Layer Style yang tidak ikut");
+    say(adj, "adjustment layer dilewati (Color Lookup atau yang belum dikenal)");
     say(fill, "layer isian gradien atau pola dilewati");
     say(odd, "mode blend diganti Normal");
+    if !lost.is_empty() { notes.push(format!("Layer Style tanpa: {}", lost.join(", "))) }
     Ok(Scene { items, root, notes })
+}
+/// Teks yang bisa disunting dari layer PSD ke-`i`, beserta letak gambar semulanya saat diimpor (Layer > Create > Convert to Editable Text).
+pub fn editable(path: &Path, i: usize) -> R<(Layer, [f64; 2])> {
+    let p = read(path)?;
+    let l = p.layers.get(i).ok_or("Layer itu tidak ada lagi di berkasnya")?;
+    let d = l.text.as_ref().ok_or("Layer ini bukan teks di Photoshop")?;
+    let t = crate::psdfx::text(d, &l.name, [p.w as f64, p.h as f64], 10.).ok_or_else(|| "Isi teks layer ini tidak terbaca".to_string())?;
+    Ok((t, [l.rect.x as f64 + l.rect.w as f64 / 2., l.rect.y as f64 + l.rect.h as f64 / 2.]))
 }
 
 #[cfg(test)]

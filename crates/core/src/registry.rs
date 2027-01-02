@@ -475,14 +475,14 @@ pub static GROUPS: &[GSpec] = &[
         n("out_white", "Output White", 255., 0., 255.),
     ]),
     g("fx.curves", "Curves", COL, &[cv("rgb", "RGB"), cv("r", "Red"), cv("g", "Green"), cv("b", "Blue")]),
-    g("fx.brightness", "Brightness & Contrast", COL, &[n("brightness", "Brightness", 0., -150., 150.), n("contrast", "Contrast", 0., -100., 100.)]),
+    g("fx.brightness", "Brightness & Contrast", COL, &[n("brightness", "Brightness", 0., -150., 150.), n("contrast", "Contrast", 0., -100., 100.), ck("legacy", "Use Legacy", true)]),
     g("fx.hue", "Hue/Saturation", COL, &[
         an("hue", "Master Hue", 0.),
         n("sat", "Master Saturation", 0., -100., 100.),
         n("light", "Master Lightness", 0., -100., 100.),
         ck("colorize", "Colorize", false),
         an("c_hue", "Colorize Hue", 0.), pc("c_sat", "Colorize Saturation", 50., 0., 100.), n("c_light", "Colorize Lightness", 0., -100., 100.),
-        an("h0", "Reds Hue", 0.), n("s0", "Reds Saturation", 0., -100., 100.), n("l0", "Reds Lightness", 0., -100., 100.), an("h1", "Yellows Hue", 0.), n("s1", "Yellows Saturation", 0., -100., 100.), n("l1", "Yellows Lightness", 0., -100., 100.), an("h2", "Greens Hue", 0.), n("s2", "Greens Saturation", 0., -100., 100.), n("l2", "Greens Lightness", 0., -100., 100.), an("h3", "Cyans Hue", 0.), n("s3", "Cyans Saturation", 0., -100., 100.), n("l3", "Cyans Lightness", 0., -100., 100.), an("h4", "Blues Hue", 0.), n("s4", "Blues Saturation", 0., -100., 100.), n("l4", "Blues Lightness", 0., -100., 100.), an("h5", "Magentas Hue", 0.), n("s5", "Magentas Saturation", 0., -100., 100.), n("l5", "Magentas Lightness", 0., -100., 100.),
+        an("h0", "Reds Hue", 0.), n("s0", "Reds Saturation", 0., -100., 100.), n("l0", "Reds Lightness", 0., -100., 100.), an("h1", "Yellows Hue", 0.), n("s1", "Yellows Saturation", 0., -100., 100.), n("l1", "Yellows Lightness", 0., -100., 100.), an("h2", "Greens Hue", 0.), n("s2", "Greens Saturation", 0., -100., 100.), n("l2", "Greens Lightness", 0., -100., 100.), an("h3", "Cyans Hue", 0.), n("s3", "Cyans Saturation", 0., -100., 100.), n("l3", "Cyans Lightness", 0., -100., 100.), an("h4", "Blues Hue", 0.), n("s4", "Blues Saturation", 0., -100., 100.), n("l4", "Blues Lightness", 0., -100., 100.), an("h5", "Magentas Hue", 0.), n("s5", "Magentas Saturation", 0., -100., 100.), n("l5", "Magentas Lightness", 0., -100., 100.), ck("ps", "Photoshop Mixing", false), tx("ranges", "Channel Ranges", "", false),
     ]),
     g("fx.balance", "Color Balance", COL, &[
         n("sr", "Shadow Red", 0., -100., 100.), n("sg", "Shadow Green", 0., -100., 100.), n("sb", "Shadow Blue", 0., -100., 100.),
@@ -494,12 +494,14 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.temperature", "White Balance", COL, &[n("temp", "Temperature", 0., -100., 100.), n("tint", "Tint", 0., -100., 100.)]),
     g("fx.tint", "Tint", COL, &[co("black", "Map Black To", 0., 0., 0.), co("white", "Map White To", 1., 1., 1.), pc("amount", "Amount to Tint", 100., 0., 100.)]),
     g("fx.tritone", "Tritone", COL, &[co("high", "Highlights", 1., 0.95, 0.8), co("mid", "Midtones", 0.8, 0.35, 0.3), co("low", "Shadows", 0.08, 0.05, 0.2), pc("blend", "Blend With Original", 0., 0., 100.)]),
-    g("fx.bw", "Black & White", COL, &[n("r", "Reds", 30., -200., 300.), n("g", "Greens", 59., -200., 300.), n("b", "Blues", 11., -200., 300.), n("yy", "Yellows (Offset)", 0., -300., 300.), n("cc", "Cyans (Offset)", 0., -300., 300.), n("mm", "Magentas (Offset)", 0., -300., 300.), ck("tint", "Tint", false), co("color", "Tint Color", 0.88, 0.83, 0.7)]),
+    g("fx.bw", "Black & White", COL, &[n("r", "Reds", 30., -1000., 1000.), n("g", "Greens", 59., -1000., 1000.), n("b", "Blues", 11., -1000., 1000.), n("yy", "Yellows (Offset)", 0., -1000., 1000.), n("cc", "Cyans (Offset)", 0., -1000., 1000.), n("mm", "Magentas (Offset)", 0., -1000., 1000.), ck("tint", "Tint", false), co("color", "Tint Color", 0.88, 0.83, 0.7), ck("ps", "Photoshop Mixing", false)]),
     g("fx.mixer", "Channel Mixer", COL, &[
         n("rr", "Red-Red", 100., -200., 200.), n("rg", "Red-Green", 0., -200., 200.), n("rb", "Red-Blue", 0., -200., 200.),
         n("gr", "Green-Red", 0., -200., 200.), n("gg", "Green-Green", 100., -200., 200.), n("gb", "Green-Blue", 0., -200., 200.),
         n("br", "Blue-Red", 0., -200., 200.), n("bg", "Blue-Green", 0., -200., 200.), n("bb", "Blue-Blue", 100., -200., 200.),
+        n("rc", "Red-Const", 0., -200., 200.), n("gc", "Green-Const", 0., -200., 200.), n("bc", "Blue-Const", 0., -200., 200.), ck("mono", "Monochrome", false),
     ]),
+    g("fx.gradmap", "Gradient Map", COL, &[gr("grad", "Gradient", "0:000000 1:ffffff"), ck("reverse", "Reverse", false), pc("blend", "Blend With Original", 0., 0., 100.)]),
     g("fx.invert", "Invert", CHA, &[ch("channel", "Channel", 0, &["RGB", "Alpha"]), pc("blend", "Blend With Original", 0., 0., 100.)]),
     g("fx.threshold", "Threshold", COL, &[n("level", "Level", 128., 0., 255.)]),
     g("fx.posterize", "Posterize", COL, &[n("levels", "Level", 7., 2., 255.)]),
@@ -514,13 +516,26 @@ pub static GROUPS: &[GSpec] = &[
         ck("uniform", "Uniform Scale", false), an("skew_axis", "Skew Axis", 0.), ck("comp_sh", "Use Composition's Shutter Angle", false), n("shutter", "Shutter Angle", 0., 0., 360.), ch("samp", "Sampling", 0, &["Bilinear", "Bicubic"]),
     ]),
     g("fx.corner", "Corner Pin", DIS, &[pt("tl", "Upper Left", 0., 0.), pt("tr", "Upper Right", 1., 0.), pt("bl", "Lower Left", 0., 1.), pt("br", "Lower Right", 1., 1.)]),
+    g("fx.styles", "Layer Styles", STY, &[pc("fill", "Fill Opacity", 100., 0., 100.), an("angle", "Global Light Angle", 120.), n("alt", "Global Light Altitude", 30., 0., 90.)]),
+    g("style.shadow", "Drop Shadow", "", &[co("color", "Color", 0., 0., 0.), pc("opacity", "Opacity", 75., 0., 100.), ck("global", "Use Global Light", true), an("angle", "Angle", 120.), n("dist", "Distance", 5., 0., 30000.), pc("spread", "Spread", 0., 0., 100.), n("size", "Size", 5., 0., 250.), pc("noise", "Noise", 0., 0., 100.), ck("knock", "Layer Knocks Out Drop Shadow", true)]),
+    g("style.ishadow", "Inner Shadow", "", &[ch("blend", "Blend Mode", 3, BLENDS), co("color", "Color", 0., 0., 0.), pc("opacity", "Opacity", 75., 0., 100.), ck("global", "Use Global Light", true), an("angle", "Angle", 120.), n("dist", "Distance", 5., 0., 30000.), pc("choke", "Choke", 0., 0., 100.), n("size", "Size", 5., 0., 250.), pc("noise", "Noise", 0., 0., 100.)]),
+    g("style.glow", "Outer Glow", "", &[pc("opacity", "Opacity", 75., 0., 100.), pc("noise", "Noise", 0., 0., 100.), co("color", "Color", 1., 1., 0.745), pc("spread", "Spread", 0., 0., 100.), n("size", "Size", 5., 0., 250.), pc("range", "Range", 50., 1., 100.), ch("tech", "Technique", 0, &["Softer", "Precise"])]),
+    g("style.iglow", "Inner Glow", "", &[ch("blend", "Blend Mode", 9, BLENDS), pc("opacity", "Opacity", 75., 0., 100.), pc("noise", "Noise", 0., 0., 100.), co("color", "Color", 1., 1., 0.745), ch("source", "Source", 0, &["Edge", "Center"]), pc("choke", "Choke", 0., 0., 100.), n("size", "Size", 5., 0., 250.), pc("range", "Range", 50., 1., 100.)]),
+    g("style.bevel", "Bevel and Emboss", "", &[ch("style", "Style", 1, &["Outer Bevel", "Inner Bevel", "Emboss", "Pillow Emboss"]), ch("tech", "Technique", 0, &["Smooth", "Chisel Hard", "Chisel Soft"]), pc("depth", "Depth", 100., 1., 1000.), ch("dir", "Direction", 0, &["Up", "Down"]), n("size", "Size", 5., 0., 250.), n("soften", "Soften", 0., 0., 16.), ck("global", "Use Global Light", true), an("angle", "Angle", 120.), n("alt", "Altitude", 30., 0., 90.),
+        ch("hi_mode", "Highlight Mode", 9, BLENDS), co("hi_color", "Highlight Color", 1., 1., 1.), pc("hi_op", "Highlight Opacity", 75., 0., 100.), ch("lo_mode", "Shadow Mode", 3, BLENDS), co("lo_color", "Shadow Color", 0., 0., 0.), pc("lo_op", "Shadow Opacity", 75., 0., 100.)]),
+    g("style.satin", "Satin", "", &[ch("blend", "Blend Mode", 3, BLENDS), co("color", "Color", 0., 0., 0.), pc("opacity", "Opacity", 50., 0., 100.), an("angle", "Angle", 19.), n("dist", "Distance", 11., 1., 250.), n("size", "Size", 14., 0., 250.), ck("invert", "Invert", true)]),
+    g("style.color", "Color Overlay", "", &[ch("blend", "Blend Mode", 0, BLENDS), co("color", "Color", 1., 0., 0.), pc("opacity", "Opacity", 100., 0., 100.)]),
+    g("style.gradient", "Gradient Overlay", "", &[ch("blend", "Blend Mode", 0, BLENDS), pc("opacity", "Opacity", 100., 0., 100.), gr("grad", "Colors", "0:000000 1:ffffff"), gr("alpha", "Opacity Stops (white = opaque)", "0:ffffff 1:ffffff"), an("angle", "Angle", 90.), ch("style", "Style", 0, &["Linear", "Radial", "Angle", "Reflected", "Diamond"]), ck("reverse", "Reverse", false), ck("align", "Align With Layer", true), pc("scale", "Scale", 100., 10., 150.), xy("offset", "Offset (%)", 0., 0.)]),
+    g("style.stroke", "Stroke", "", &[ch("blend", "Blend Mode", 0, BLENDS), co("color", "Color", 1., 0., 0.), n("size", "Size", 3., 0., 250.), pc("opacity", "Opacity", 100., 0., 100.), ch("pos", "Position", 0, &["Outside", "Inside", "Center"])]),
     g("fx.puppet", "Puppet", DIS, &[n("density", "Mesh Density", 26., 6., 80.), n("expand", "Mesh Expansion", 6., 0., 200.)]),
     g("pin", "Pin", "", &[
-        ch("type", "Pin Type", 0, &["Position", "Starch"]),
+        ch("type", "Pin Type", 0, &["Position", "Starch", "Bend", "Advanced"]),
         xy("rest", "Rest Position", 0., 0.),
         xy("position", "Position", 0., 0.),
         pc("depth", "In Front", 0., -100., 100.),
         n("radius", "Starch Extent", 80., 1., 4000.),
+        an("rotation", "Rotation", 0.),
+        pc("scale", "Scale", 100., 0., 1000.),
     ]),
     g("fx.wave", "Wave Warp", DIS, &[
         ch("type", "Wave Type", 0, &["Sine", "Square", "Triangle", "Sawtooth", "Noise"]),
@@ -1089,7 +1104,7 @@ pub fn group_spec(kind: &str) -> Option<&'static GSpec> {
 /// Kendali yang ditambahkan belakangan: dari kunci ini sampai akhir daftar. Selama semuanya bernilai bawaan, efek
 /// dihitung seperti sebelumnya (termasuk di kartu grafis); selebihnya dikerjakan jalur lengkap di `fx16`.
 pub const WIDE: &[(&str, &str)] = &[
-    ("fx.hue", "c_hue"), ("fx.glow", "based"), ("fx.fractal", "noise"), ("fx.turbulent", "disp"), ("fx.spectrum", "path"), ("fx.bw", "yy"), ("fx.colorama", "grad"),
+    ("fx.hue", "c_hue"), ("fx.glow", "based"), ("fx.fractal", "noise"), ("fx.turbulent", "disp"), ("fx.spectrum", "path"), ("fx.bw", "yy"), ("fx.mixer", "rc"), ("fx.brightness", "legacy"), ("fx.colorama", "grad"),
     ("fx.warpstab", "result"), ("fx.selective", "method"), ("fx.caustics", "water"), ("fx.transform", "uniform"), ("fx.shatter", "view"), ("fx.grade", "input"), ("fx.screen", "fg_sat"), ("fx.particles", "anim"),
 ];
 pub fn wide(g: &Group) -> bool {
@@ -1185,7 +1200,7 @@ pub fn repair(g: &mut Group, size: [f64; 2]) {
 /// Semua efek yang tersedia.
 pub fn effects() -> impl Iterator<Item = &'static GSpec> {
     let p = PLUGINS.read().unwrap().clone();
-    all().filter(|g| g.kind.starts_with("fx.")).chain(p)
+    all().filter(|g| g.kind.starts_with("fx.") && g.kind != "fx.styles").chain(p)
 }
 
 /// Kata lain yang biasa dipakai orang untuk mencari efek ini.

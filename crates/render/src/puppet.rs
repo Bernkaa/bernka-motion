@@ -7,9 +7,17 @@ use rayon::prelude::*;
 pub struct Pin {
     pub rest: [f32; 2],
     pub pos: [f32; 2],
-    pub stiff: bool,
+    /// 0 Position, 1 Starch, 2 Bend (letaknya mengikuti pin lain), 3 Advanced.
+    pub kind: u8,
     pub depth: f32,
     pub radius: f32,
+    /// Putaran (derajat) dan skala di sekitar pin Bend dan Advanced.
+    pub turn: f32,
+    pub scale: f32,
+}
+impl Pin {
+    /// Pin ini tidak mengubah bentuk apa pun.
+    pub fn idle(&self) -> bool { match self.kind { 1 => true, 2 => self.turn == 0. && self.scale == 1., 3 => self.turn == 0. && self.scale == 1. && self.pos == self.rest, _ => self.pos == self.rest } }
 }
 pub struct Mesh {
     pub rest: Vec<[f32; 2]>,
@@ -59,10 +67,25 @@ fn build(b: &Buf, density: f32, expand: f32) -> Option<(Vec<[f32; 2]>, Vec<[u32;
     (!t.is_empty()).then_some((v, t, cell))
 }
 pub fn solve(b: &Buf, pins: &[Pin], density: f32, expand: f32) -> Option<Mesh> {
+    // Pin Bend mengikuti letak dan arah yang dibentuk pin lain, lalu menambah putaran dan skalanya sendiri.
+    if pins.iter().any(|p| p.kind == 2) {
+        let base: Vec<Pin> = pins.iter().filter(|p| p.kind != 2).copied().collect();
+        let m = solve(b, &base, density, expand)?;
+        let v: Vec<Pin> = pins.iter().map(|q| if q.kind != 2 { *q } else {
+            let (mut w, mut p, mut c, mut s) = (1e-9f32, [0f32; 2], 0f32, 0f32);
+            let near = m.rest.iter().map(|r| (r[0] - q.rest[0]).hypot(r[1] - q.rest[1])).fold(f32::MAX, f32::min).max(1e-3) * 3.;
+            let pick: Vec<usize> = (0..m.rest.len()).filter(|i| (m.rest[*i][0] - q.rest[0]).hypot(m.rest[*i][1] - q.rest[1]) <= near.max(density.recip() * 40.)).collect();
+            for i in &pick { let k = 1. / ((m.rest[*i][0] - q.rest[0]).hypot(m.rest[*i][1] - q.rest[1]) + near * 0.1); w += k; (0..2).for_each(|a| p[a] += k * (m.pos[*i][a] - m.rest[*i][a])) }
+            let d = [p[0] / w, p[1] / w];
+            for i in &pick { let (e, f) = ([m.rest[*i][0] - q.rest[0], m.rest[*i][1] - q.rest[1]], [m.pos[*i][0] - q.rest[0] - d[0], m.pos[*i][1] - q.rest[1] - d[1]]); c += e[0] * f[0] + e[1] * f[1]; s += e[0] * f[1] - e[1] * f[0] }
+            Pin { kind: 3, pos: [q.rest[0] + d[0], q.rest[1] + d[1]], turn: q.turn + s.atan2(c).to_degrees(), ..*q }
+        }).collect();
+        return solve(b, &v, density, expand);
+    }
     let (rest, mut tris, cell) = build(b, density, expand)?;
     let n = rest.len();
     let mut nb: Vec<Vec<(u32, f32)>> = vec![vec![]; n];
-    let stiff: Vec<f32> = rest.iter().map(|p| 1. + pins.iter().filter(|q| q.stiff).map(|q| 12. * (1. - ((p[0] - q.rest[0]).hypot(p[1] - q.rest[1]) / q.radius.max(1.)).powi(2)).max(0.)).fold(0., f32::max)).collect();
+    let stiff: Vec<f32> = rest.iter().map(|p| 1. + pins.iter().filter(|q| q.kind == 1).map(|q| 12. * (1. - ((p[0] - q.rest[0]).hypot(p[1] - q.rest[1]) / q.radius.max(1.)).powi(2)).max(0.)).fold(0., f32::max)).collect();
     for t in &tris { for k in 0..3 {
         let (a, c) = (t[k] as usize, t[(k + 1) % 3] as usize);
         if nb[a].iter().any(|x| x.0 == c as u32) { continue }
@@ -75,7 +98,7 @@ pub fn solve(b: &Buf, pins: &[Pin], density: f32, expand: f32) -> Option<Mesh> {
     const PULL: f32 = 60.;
     let mut hold: Vec<([u32; 3], [f32; 3], [f32; 2], f32)> = vec![];
     for q in pins {
-        if q.stiff { continue }
+        if q.kind == 1 { continue }
         let mut best: Option<(f32, [u32; 3], [f32; 3])> = None;
         for t in &tris {
             let [a, b, c] = t.map(|i| rest[i as usize]);
@@ -86,8 +109,23 @@ pub fn solve(b: &Buf, pins: &[Pin], density: f32, expand: f32) -> Option<Mesh> {
             if best.is_none_or(|x| out < x.0) { best = Some((out, *t, [1. - u - v, u, v])) }
         }
         // Pin jauh di luar isi layer tidak menarik apa pun.
-        if let Some((o, t, w)) = best.filter(|x| x.0 < 3.) { let _ = o; hold.push((t, w, [q.pos[0], q.pos[1]], PULL)) }
+        if let Some((o, t, w)) = best.filter(|x| x.0 < 3.) { let _ = o; hold.push((t, w, [q.pos[0], q.pos[1]], PULL));
+            // Pin Advanced juga memegang arah dan besar jaring di sekelilingnya.
+            if q.kind == 3 {
+                let (sn, cs) = q.turn.to_radians().sin_cos();
+                for (i, r) in rest.iter().enumerate() {
+                    let e = [r[0] - q.rest[0], r[1] - q.rest[1]];
+                    if e[0].hypot(e[1]) > cell * 1.6 { continue }
+                    let e = e.map(|v| v * q.scale);
+                    hold.push(([i as u32; 3], [1., 0., 0.], [q.pos[0] + cs * e[0] - sn * e[1], q.pos[1] + sn * e[0] + cs * e[1]], PULL / 6.));
+                }
+            }
+        }
     }
+    // Besar setempat: merata di antara pin menurut jaraknya.
+    let big: Vec<f32> = if pins.iter().any(|q| q.kind == 3 && q.scale != 1.) {
+        rest.iter().map(|p| { let (mut s, mut w) = (0., 1e-12); for q in pins.iter().filter(|q| q.kind != 1) { let k = 1. / ((p[0] - q.rest[0]).powi(2) + (p[1] - q.rest[1]).powi(2) + cell * cell); s += k * q.scale; w += k } s / w }).collect()
+    } else { vec![1.; n] };
     let mut pos = rest.clone();
     if !hold.is_empty() {
         // Bagian yang terpisah tanpa pin dibiarkan di tempat.
@@ -125,7 +163,8 @@ pub fn solve(b: &Buf, pins: &[Pin], density: f32, expand: f32) -> Option<Mesh> {
                 let mut s = [1e-4 * pos[i][0], 1e-4 * pos[i][1]];
                 for (j, w) in &nb[i] {
                     let j = *j as usize;
-                    let e = [rest[i][0] - rest[j][0], rest[i][1] - rest[j][1]];
+                    let g = (big[i] + big[j]) / 2.;
+                    let e = [(rest[i][0] - rest[j][0]) * g, (rest[i][1] - rest[j][1]) * g];
                     let (c, sn) = ((rot[i][0] + rot[j][0]) / 2., (rot[i][1] + rot[j][1]) / 2.);
                     s[0] += w * (c * e[0] - sn * e[1]);
                     s[1] += w * (sn * e[0] + c * e[1]);
@@ -223,7 +262,32 @@ mod tests {
         Buf::new(400, 200, 1.).gen(|x, y| if (40. ..360.).contains(&x) && (80. ..120.).contains(&y) { let v = if ((x / 20.) as i32) % 2 == 0 { 1. } else { 0.5 }; [v, v, v, 1.] } else { [0.; 4] })
     }
     fn pin(a: [f32; 2], b: [f32; 2]) -> Pin {
-        Pin { rest: a, pos: b, stiff: false, depth: 0., radius: 50. }
+        Pin { rest: a, pos: b, kind: 0, depth: 0., radius: 50., turn: 0., scale: 1. }
+    }
+    fn near(m: &Mesh, r: [f32; 2]) -> [f32; 2] {
+        let k = (0..m.rest.len()).min_by(|a, b| { let d = |i: usize| (m.rest[i][0] - r[0]).hypot(m.rest[i][1] - r[1]); d(*a).total_cmp(&d(*b)) }).unwrap();
+        [m.pos[k][0] - m.rest[k][0] + r[0], m.pos[k][1] - m.rest[k][1] + r[1]]
+    }
+    #[test]
+    fn bend_and_advanced_pins_turn_and_scale() {
+        let b = bar();
+        let l = pin([60., 100.], [60., 100.]);
+        // Pin Advanced di kanan diputar 90 derajat searah jarum jam: ujung kanan turun.
+        let a = Pin { kind: 3, turn: 90., ..pin([280., 100.], [280., 100.]) };
+        let m = solve(&b, &[l, a], 26., 6.).unwrap();
+        let e = near(&m, [355., 100.]);
+        assert!((e[0] - 280.).abs() < 25. && e[1] > 150., "{e:?}");
+        // Skala memperbesar sekitarnya.
+        let m = solve(&b, &[l, Pin { turn: 0., scale: 2., ..a }], 26., 6.).unwrap();
+        let (p, q) = (near(&m, [280., 82.]), near(&m, [280., 118.]));
+        assert!(q[1] - p[1] > 55., "{p:?} {q:?}");
+        // Pin Bend ikut bergeser bersama pin lain, lalu menambah putarannya.
+        let mv = [pin([60., 100.], [60., 150.]), pin([200., 100.], [200., 150.]), Pin { kind: 2, turn: 0., ..pin([300., 100.], [300., 100.]) }];
+        let m = solve(&b, &mv, 26., 6.).unwrap();
+        let e = near(&m, [300., 100.]);
+        assert!((e[1] - 150.).abs() < 4., "{e:?}");
+        let m = solve(&b, &[mv[0], mv[1], Pin { turn: 60., ..mv[2] }], 26., 6.).unwrap();
+        assert!(near(&m, [355., 100.])[1] > 170., "{:?}", near(&m, [355., 100.]));
     }
     #[test]
     fn resting_pins_change_nothing() {

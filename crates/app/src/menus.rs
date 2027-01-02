@@ -30,10 +30,72 @@ pub enum Tool {
 }
 const LABEL_NAMES: [&str; 16] = ["None", "Aqua", "Red", "Orange", "Fuchsia", "Sandstone", "Green", "Yellow", "Blue", "Sea Foam", "Pink", "Lavender", "Peach", "Brown", "Cyan", "Dark Green"];
 /// Gaya layer dan efek yang mengerjakannya.
-const STYLES: &[(&str, &str, &[(&str, f64)])] = &[
-    ("Drop Shadow", "fx.shadow", &[]), ("Inner Shadow", "fx.innershadow", &[]), ("Outer Glow", "fx.shadow", &[("dist", 0.), ("soft", 40.), ("opacity", 75.)]), ("Inner Glow", "fx.innerglow", &[]),
-    ("Bevel and Emboss", "fx.bevel", &[]), ("Color Overlay", "fx.fill", &[]), ("Gradient Overlay", "fx.ramp", &[]), ("Stroke", "fx.outline", &[]),
+const STYLES: &[(&str, &str)] = &[
+    ("Drop Shadow", "style.shadow"), ("Inner Shadow", "style.ishadow"), ("Outer Glow", "style.glow"), ("Inner Glow", "style.iglow"), ("Bevel and Emboss", "style.bevel"),
+    ("Satin", "style.satin"), ("Color Overlay", "style.color"), ("Gradient Overlay", "style.gradient"), ("Stroke", "style.stroke"),
 ];
+
+/// Susunan Layer Styles milik layer; dibuat bila belum ada dan selalu berada sesudah semua efek.
+fn styles_of(l: &mut Layer, size: [f64; 2]) -> Option<&mut bm_core::Group> {
+    let e = l.root.child_mut("effects")?;
+    if !e.groups().any(|g| g.kind == "fx.styles") { e.items.push(Node::Group(new_group("fx.styles", size))) }
+    e.items.iter_mut().find_map(|n| match n { Node::Group(g) if g.kind == "fx.styles" => Some(g), _ => None })
+}
+impl App {
+    /// Berkas dan nomor layer PSD yang dipakai layer ini.
+    fn psd_layer(&self, id: u64) -> Option<(String, usize)> {
+        let LayerKind::Item(i) = self.layer(id)?.kind else { return None };
+        let f = self.proj.footage(i)?;
+        match f.kind { FootageKind::Psd { layer: Some(n) } => Some((f.path.clone(), n as usize)), _ => None }
+    }
+    /// Layer gambar dari PSD diganti layer teks; nama, waktu, efek, mask, dan induknya tetap.
+    fn text_editable(&mut self, id: u64) {
+        let Some((path, n)) = self.psd_layer(id) else { return };
+        let (t, at) = match bm_media::psd::editable(std::path::Path::new(&path), n) { Ok(v) => v, Err(e) => return self.err(&e) };
+        self.edit_layers("Convert to Editable Text", false, &[id], |l| {
+            let (now, scale) = (l.tr("position").value.v3(), l.tr("scale").value.v2());
+            let (p, r) = (t.tr("position").value.v3(), t.tr("rotation").value.num());
+            // Bila layernya sudah dipindah atau diskalakan, teksnya mengikuti.
+            let d = [(p[0] - at[0]) * scale[0] / 100., (p[1] - at[1]) * scale[1] / 100.];
+            l.kind = LayerKind::Text;
+            for k in ["geometry", "animators", "text"] { if let (None, Some(g)) = (l.root.child(k), t.root.child(k)) { l.root.items.insert(0, Node::Group(g.clone())) } }
+            l.tr_mut("anchor").value = Value::V3([0.; 3]);
+            let q = l.tr_mut("position");
+            if q.keys.is_empty() { q.value = Value::V3([now[0] + d[0], now[1] + d[1], now[2]]) } else { for k in &mut q.keys { let v = k.v.v3(); k.v = Value::V3([v[0] + d[0], v[1] + d[1], v[2]]) } }
+            let q = l.tr_mut("rotation");
+            if q.keys.is_empty() { q.value = Value::Num(q.value.num() + r) }
+        });
+        self.say("Teks sekarang bisa disunting. Bila font aslinya belum terpasang, teks memakai font bawaan.");
+    }
+    fn style_add(&mut self, kind: &str) {
+        let (ids, s) = (self.sel.clone(), self.size());
+        let (mut last, mut open) = (None, vec![]);
+        self.edit_layers("Layer Styles", false, &ids, |l| {
+            let id = l.id;
+            let Some(g) = styles_of(l, s) else { return };
+            g.enabled = true;
+            open.extend([id, g.uid]);
+            let at = match g.items.iter_mut().position(|n| matches!(n, Node::Group(x) if x.kind == kind)) { Some(i) => i, None => { g.items.push(Node::Group(new_group(kind, s))); g.items.len() - 1 } };
+            if let Node::Group(x) = &mut g.items[at] { x.enabled = true; last = Some(x.uid) }
+        });
+        if last.is_none() { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
+        self.tl.open.extend(open);
+        self.group = last;
+        self.left = LeftTab::Effects;
+    }
+    fn style_all(&mut self) {
+        let (ids, s) = (self.sel.clone(), self.size());
+        self.edit_layers("Show All Layer Styles", false, &ids, |l| if let Some(g) = styles_of(l, s) {
+            for (_, k) in STYLES { if !g.groups().any(|x| x.kind == *k) { let mut x = new_group(k, s); x.enabled = false; g.items.push(Node::Group(x)) } }
+            g.items.sort_by_key(|n| match n { Node::Group(x) => 1 + STYLES.iter().position(|s| s.1 == x.kind).unwrap_or(99), _ => 0 });
+        });
+    }
+    fn style_none(&mut self) {
+        let ids = self.sel.clone();
+        self.edit_layers("Remove All Layer Styles", false, &ids, |l| if let Some(e) = l.root.child_mut("effects") { e.items.retain(|n| !matches!(n, Node::Group(g) if g.kind == "fx.styles")) });
+        self.group = None;
+    }
+}
 
 fn fast_no(c: Cmd) -> usize {
     match c { Cmd::Fast1 => 1, Cmd::Fast2 => 2, Cmd::Fast3 => 3, _ => 0 }
@@ -263,6 +325,7 @@ impl App {
             PointNulls | NullPoints | NullTrace => some,
             Freeze | FreezeEnd => timed(),
             TextShapes | TextMasks | TextClear => text(),
+            TextEditable => self.sel.iter().any(|i| self.psd_layer(*i).is_some()),
             OrbitNull => self.cur().is_some_and(|c| c.layers.iter().any(|l| l.kind == LayerKind::Camera)),
             FocusLayer => some && self.cur().is_some_and(|c| c.layers.iter().any(|l| l.kind == LayerKind::Camera)),
             ShowSource => self.on(|l| matches!(l.kind, LayerKind::Item(_))),
@@ -521,6 +584,7 @@ impl App {
                 if let Some(b) = ids.first().and_then(|i| self.layer(*i)).map(|l| l.blend.label()) { self.say(b) }
             }
             Front | Back => self.edit_comp("Layer Order", false, |k| { let n = k.layers.len() as i32; ops::reorder(k, &ids, if c == Front { -n } else { n }) }),
+            TextEditable => for id in ids { self.text_editable(id) },
             TextShapes | TextMasks => for id in ids { self.text_outline(id, c == TextMasks) },
             PointNulls | NullPoints | NullTrace => self.null_cmd(c),
             GroupShapes | UngroupShapes => self.shape_group(c),
@@ -545,7 +609,7 @@ impl App {
             ShowSource => if let Some(LayerKind::Item(i)) = ids.first().and_then(|i| self.layer(*i)).map(|l| l.kind.clone()) { self.left = LeftTab::Project; self.item_search.clear(); self.items = vec![i] },
             // ---------- Effect dan Animation ----------
             FxLast => if let Some((k, _)) = last_fx(self) { self.add_effect(&k, ctx) },
-            FxNone => { self.edit_layers("Remove All Effects", false, &ids, |l| if let Some(g) = l.root.child_mut("effects") { g.items.clear() }); self.group = None }
+            FxNone => { self.edit_layers("Remove All Effects", false, &ids, |l| if let Some(g) = l.root.child_mut("effects") { g.items.retain(|n| matches!(n, Node::Group(g) if g.kind == "fx.styles")) }); self.group = None }
             TextClear => self.edit_layers("Remove All Text Animators", false, &ids, |l| if let Some(g) = l.root.child_mut("animators") { g.items.clear() }),
             AddExpr => if let Some((l, p)) = self.picked().map(|(l, _, p)| (l.clone(), p.clone())) { self.open_expr(&l, &p) },
             KeyInterp => if let Some(k) = self.keys.first().cloned().and_then(|k| self.layer(k.layer)?.root.find_prop(k.prop)?.1.keys.iter().find(|x| us(x.t) == k.t).cloned()) {
@@ -705,14 +769,11 @@ impl App {
                     }
                 }));
                 ui.add_enabled_ui(some, |ui| ui.menu_button("Layer Styles", |ui| {
-                    for (n, k, v) in STYLES {
-                        if ui.button(*n).clicked() {
-                            let (ids, s) = (self.sel.clone(), self.size());
-                            self.edit_layers(n, false, &ids, |l| if let Some(f) = l.root.child_mut("effects") { let mut g = new_group(k, s); g.name = n.to_string(); for (p, x) in *v { g = g.with(p, Value::Num(*x)) } if *n == "Outer Glow" { g = g.with("color", Value::Color([1., 0.95, 0.7, 1.])) } f.items.push(Node::Group(g)) });
-                            self.left = LeftTab::Effects;
-                            ui.close_menu();
-                        }
-                    }
+                    let has = self.sel.iter().filter_map(|i| self.layer(*i)).any(|l| l.effects().any(|g| g.kind == "fx.styles"));
+                    if ui.add_enabled(has, egui::Button::new("Show All")).on_hover_text("Tampilkan semua gaya pada layer, yang belum dipakai dalam keadaan mati").clicked() { self.style_all(); ui.close_menu() }
+                    if ui.add_enabled(has, egui::Button::new("Remove All")).clicked() { self.style_none(); ui.close_menu() }
+                    ui.separator();
+                    for (n, k) in STYLES { if ui.button(*n).clicked() { self.style_add(k); ui.close_menu() } }
                 }));
             }
             Cmd::KeyVel => {

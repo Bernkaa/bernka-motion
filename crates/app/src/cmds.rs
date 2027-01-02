@@ -210,6 +210,7 @@ cmds! {
     MarkersLock, "Layer>Markers", "Lock Markers", None;
     TextShapes, "Layer>Create", "Create Shapes from Text", None;
     TextMasks, "Layer>Create", "Create Masks from Text", None;
+    TextEditable, "Layer>Create", "Convert to Editable Text", None;
     PointNulls, "Layer>Create Nulls From Paths", "Points Follow Nulls", None;
     NullPoints, "Layer>Create Nulls From Paths", "Nulls Follow Points", None;
     NullTrace, "Layer>Create Nulls From Paths", "Trace Path", None;

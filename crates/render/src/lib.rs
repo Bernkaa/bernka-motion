@@ -9,6 +9,7 @@ mod fx9;
 mod fx10;
 mod fx11;
 mod fx16;
+mod styles;
 pub use fx11::{crypto_hash, trace};
 /// Efek yang ditambahkan di 1.5.
 pub fn is_new(k: &str) -> bool { fx9::NEW.contains(&k) || k.starts_with("fx.ch_") || k.starts_with("fx.vr_") }

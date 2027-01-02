@@ -81,6 +81,77 @@ fn channel(p: Px, c: usize) -> f32 {
     match c { 0 => u[0], 1 => u[1], 2 => u[2], 3 => p[3], _ => luma(u) }
 }
 /// Kurva monoton (Fritsch–Carlson) menjadi LUT 1024 langkah.
+/// Kurva Brightness/Contrast cara baru: ujung hitam dan putih tetap di tempat.
+/// Bentuk kurvanya mengikuti hasil pengukuran proyek psd-tools (lisensi MIT).
+fn tone_lut(br: f32, c: f32) -> Vec<f32> {
+    let d = 25. / 255. * c as f64;
+    // Spline kubik alami lewat empat titik.
+    let (x, y) = ([0., 63. / 255., 191. / 255., 1.], [0., 63. / 255. - d, 191. / 255. + d, 1.]);
+    let h = [x[1] - x[0], x[2] - x[1], x[3] - x[2]];
+    let s: [f64; 3] = std::array::from_fn(|i| (y[i + 1] - y[i]) / h[i]);
+    let (a, b, e, r1, r2) = (2. * (h[0] + h[1]), h[1], 2. * (h[1] + h[2]), 6. * (s[1] - s[0]), 6. * (s[2] - s[1]));
+    let det = a * e - b * b;
+    let m = [0., (r1 * e - b * r2) / det, (a * r2 - b * r1) / det, 0.];
+    let spline = |t: f64| { let i = if t < x[1] { 0 } else if t < x[2] { 1 } else { 2 }; let (u, v) = (x[i + 1] - t, t - x[i]); (m[i] * u.powi(3) + m[i + 1] * v.powi(3)) / (6. * h[i]) + (y[i] / h[i] - m[i] * h[i] / 6.) * u + (y[i + 1] / h[i] - m[i + 1] * h[i] / 6.) * v };
+    let (bv, k) = (br as f64, br.abs() as f64);
+    let bump = |t: f64| bv * t * (1. - t) * 0.5 * (k * (1.65 * t.powf(0.35) - t.powi(10)) + (1. - k) * (1.96 * t.powf(0.4) + t.powi(4)) + t.powf(1.25));
+    let q: Vec<[f64; 2]> = (0..1024).map(|i| { let t = i as f64 / 1023.; let z = bump(t); [t - z, spline(t) + z] }).collect();
+    let mut j = 0;
+    (0..1024).map(|i| {
+        let t = i as f64 / 1023.;
+        while j + 2 < q.len() && q[j + 1][0] < t { j += 1 }
+        let (a, b) = (q[j], q[j + 1]);
+        (a[1] + (b[1] - a[1]) * ((t - a[0]) / (b[0] - a[0]).max(1e-9)).clamp(0., 1.)).clamp(0., 1.) as f32
+    }).collect()
+}
+/// Hue/Saturation dengan urutan dan rumus Photoshop: Lightness mencampur ke hitam atau putih lebih dulu.
+fn hue_ps(mut b: Buf, p: &Params) -> Buf {
+    let n = |k: &str| p.n(k);
+    let light = |v: f32, l: f32| if l > 0. { v * (1. - l) + l } else { v * (1. + l) };
+    let sat = |s: f64, k: f64| (if k > 0. { s / (1. - k + 0.01) } else { s * (1. + k) }).clamp(0., 1.);
+    if p.b("colorize") {
+        let (h, s, l) = (n("c_hue") / 360., n("c_sat") / 100., n("c_light") as f32 / 100.);
+        b.map_rgb(|c| { let v = rgb_to_hsl(c[0].clamp(0., 1.) as f64, c[1].clamp(0., 1.) as f64, c[2].clamp(0., 1.) as f64)[2] as f32; hsl_to_rgb(h.rem_euclid(1.), s, light(v, l).clamp(0., 1.) as f64).map(|v| v as f32) });
+        return b;
+    }
+    let (h, s, l) = (n("hue") / 360., n("sat") / 100., n("light") as f32 / 100.);
+    let band: Vec<[f64; 3]> = (0..6).map(|i| [n(&format!("h{i}")) / 360., n(&format!("s{i}")) / 100., n(&format!("l{i}")) / 100.]).collect();
+    let some = band.iter().flatten().any(|v| v.abs() > 1e-6);
+    // Empat sudut tiap rentang: mulai memudar, penuh, penuh, habis. Bawaannya sama dengan Photoshop.
+    let set: Vec<f64> = p.get("ranges").text().split([',', ';']).filter_map(|v| v.trim().parse().ok()).collect();
+    let rng: Vec<[f64; 4]> = (0..6).map(|i| std::array::from_fn(|k| if set.len() == 24 { set[i * 4 + k] } else { i as f64 * 60. + [-45., -15., 15., 45.][k] })).collect();
+    b.map_rgb(|c| {
+        let c = c.map(|v| light(v.clamp(0., 1.), l));
+        hsl(c, |v| {
+            let mut q = [0f64; 3];
+            if some {
+                // Tiap rentang penuh selebar 30 derajat lalu memudar 30 derajat di kedua sisinya.
+                let mut sv = vec![];
+                for (k, r) in band.iter().zip(&rng) {
+                    let at = |a: f64| (a - r[0]).rem_euclid(360.);
+                    let (x, a, b, c) = (at(v[0] * 360.), at(r[1]), at(r[2]), at(r[3]));
+                    let w = if x < a { x / a.max(1e-6) } else if x <= b { 1. } else if x < c { (c - x) / (c - b).max(1e-6) } else { 0. };
+                    q[0] += k[0] * w;
+                    q[2] = (q[2] + k[2] * w).clamp(-1., 1.);
+                    if k[1] != 0. && w > 0. { sv.push(k[1] * if k[1] > 0. { 1. - (1. - w).powf(1.5 / (1. - k[1].powi(4) + 0.05)) } else { w }) }
+                }
+                if q[2] != 0. {
+                    // Lightness per rentang bekerja di ruang HSV: abu-abu tidak ikut berubah.
+                    let mut val = v[2] + v[1] * v[2].min(1. - v[2]);
+                    let mut s = if val > 0. { 2. * (1. - v[2] / val) } else { 0. };
+                    if q[2] > 0. { s *= 1. - q[2] } else { let d = 1. / (s + 1e-3); val *= 1. + q[2] * s; s = (1. + (d - 1.) / (-q[2] - d + 1e-3)).clamp(0., 1.) }
+                    let l = val * (1. - s / 2.);
+                    v[2] = l;
+                    v[1] = if l > 0. && l < 1. { (val - l) / l.min(1. - l) } else { 0. };
+                }
+                v[1] = sat(v[1], s);
+                for k in sv { v[1] = sat(v[1], k) }
+            } else { v[1] = sat(v[1], s) }
+            v[0] = (v[0] + h + q[0]).rem_euclid(1.);
+        })
+    });
+    b
+}
 pub fn curve_lut(pts: &[[f64; 2]]) -> Vec<f32> {
     let mut p = pts.to_vec();
     p.sort_by(|a, b| a[0].total_cmp(&b[0]));
@@ -322,11 +393,17 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             b
         }
         "fx.brightness" => {
+            if !p.b("legacy") {
+                let l = tone_lut(p.f("brightness") / 150., p.f("contrast") / 100.);
+                b.map_rgb(|v| v.map(|x| lut(&l, x)));
+                return b;
+            }
             let (br, c) = (p.f("brightness") / 255., p.f("contrast") / 100.);
             let k = if c >= 0. { 1. / (1. - c * 0.99) } else { 1. + c };
             b.map_rgb(|v| v.map(|x| ((x + br - 0.5) * k + 0.5).clamp(0., 1.)));
             b
         }
+        "fx.hue" if p.b("ps") => hue_ps(b, p),
         "fx.hue" => {
             let (h, sa, l, col) = (p.n("hue") / 360., p.n("sat") / 100., p.n("light") / 100., p.b("colorize"));
             let (ch, cs, cl) = (p.n("c_hue") / 360., p.n("c_sat") / 50., p.n("c_light") / 100.);
@@ -396,21 +473,35 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.bw" => {
             let k = [p.f("r") / 100., p.f("g") / 100., p.f("b") / 100.];
             let (yy, cc, mm) = (p.f("yy") / 100., p.f("cc") / 100., p.f("mm") / 100.);
+            let ps = p.b("ps");
+            let tc = { let c = p.c("color"); [c[0], c[1], c[2]] };
             let tint = p.b("tint").then(|| { let c = p.c("color"); rgb_to_hsl(c[0] as f64, c[1] as f64, c[2] as f64) });
             b.map_rgb(|c| {
                 // Bagian warna sekunder: selisih nilai tengah dan terkecil.
                 let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
                 let mid = c[0] + c[1] + c[2] - lo - hi;
                 let two = if c[2] <= c[0] && c[2] <= c[1] { yy } else if c[0] <= c[1] { cc } else { mm };
-                let v = (c[0] * k[0] + c[1] * k[1] + c[2] * k[2] + (mid - lo) * two).clamp(0., 1.);
-                match &tint { Some(h) => hsl_to_rgb(h[0], h[1], v as f64).map(|v| v as f32), None => [v; 3] }
+                let v = if ps {
+                    // Campuran Photoshop: dasar abu-abu, lalu bobot warna sekunder dan primer di atasnya.
+                    let one = if c[0] >= c[1] && c[0] >= c[2] { k[0] } else if c[1] >= c[2] { k[1] } else { k[2] };
+                    (lo + (mid - lo) * two + (hi - mid) * one).clamp(0., 1.)
+                } else { (c[0] * k[0] + c[1] * k[1] + c[2] * k[2] + (mid - lo) * two).clamp(0., 1.) };
+                match &tint { Some(_) if ps => crate::blend::set_lum(tc, v), Some(h) => hsl_to_rgb(h[0], h[1], v as f64).map(|v| v as f32), None => [v; 3] }
             });
             b
         }
         "fx.mixer" => {
             let r = |a: &str| ["r", "g", "b"].map(|c| p.f(&format!("{a}{c}")) / 100.);
             let m = [r("r"), r("g"), r("b")];
-            b.map_rgb(|c| std::array::from_fn(|i| (c[0] * m[i][0] + c[1] * m[i][1] + c[2] * m[i][2]).clamp(0., 1.)));
+            let k = ["rc", "gc", "bc"].map(|k| p.f(k) / 100.);
+            let mono = p.b("mono");
+            b.map_rgb(|c| std::array::from_fn(|i| { let i = if mono { 0 } else { i }; (c[0] * m[i][0] + c[1] * m[i][1] + c[2] * m[i][2] + k[i]).clamp(0., 1.) }));
+            b
+        }
+        "fx.gradmap" => {
+            let (st, rev, bl) = (bm_core::value::gradient(p.get("grad").text()), p.b("reverse"), p.f("blend") / 100.);
+            let t: Vec<[f32; 3]> = (0..1024).map(|i| { let f = i as f32 / 1023.; bm_core::value::gradient_at(&st, if rev { 1. - f } else { f }) }).collect();
+            b.map_rgb(|c| { let q = t[((0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]).clamp(0., 1.) * 1023.).round() as usize]; std::array::from_fn(|i| lerp(q[i], c[i], bl)) });
             b
         }
         "fx.invert" => {
@@ -428,8 +519,8 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
             b
         }
         "fx.posterize" => {
-            let n = (p.f("levels").round() - 1.).max(1.);
-            b.map_rgb(|c| c.map(|v| (v * n).round() / n));
+            let n = p.f("levels").round().max(2.);
+            b.map_rgb(|c| c.map(|v| ((v.clamp(0., 1.) * n * (255. / 256.)).floor() / (n - 1.)).min(1.)));
             b
         }
         // ---------- Distort ----------
@@ -483,9 +574,10 @@ fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         "fx.cafill" => crate::fill::apply(b, p, cx),
         "fx.aimatte" => crate::vfx::ai_matte(b, p, cx),
         "fx.planar" => crate::vfx::plane(b, p, cx),
+        "fx.styles" => crate::styles::apply(b, p, cx),
         "fx.puppet" => {
             let pins = puppet_pins(p, cx);
-            if pins.iter().all(|q| q.stiff || q.pos == q.rest) { return b }
+            if pins.iter().all(|q| q.idle()) { return b }
             match crate::puppet::solve(&b, &pins, p.f("density"), p.f("expand")) { Some(m) => crate::puppet::draw(&b, &m), None => b }
         }
         "fx.wave" => {
@@ -1426,7 +1518,7 @@ pub fn puppet_pins(p: &Params, cx: &Ctx) -> Vec<crate::puppet::Pin> {
     p.group.groups().filter(|g| g.kind == "pin" && g.enabled).map(|g| {
         let q = Params { group: g, ..*p };
         let f = |k: &str| { let v = q.v2(k); [(v[0] + o[0]) as f32, (v[1] + o[1]) as f32] };
-        crate::puppet::Pin { rest: f("rest"), pos: f("position"), stiff: q.i("type") == 1, depth: q.f("depth"), radius: q.f("radius") }
+        crate::puppet::Pin { rest: f("rest"), pos: f("position"), kind: q.i("type") as u8, depth: q.f("depth"), radius: q.f("radius"), turn: q.f("rotation"), scale: q.f("scale") / 100. }
     }).collect()
 }
 /// Buffer kosong yang memuat titik-titik `q` (indeks piksel `b`).

@@ -7,6 +7,7 @@ pub mod ffmpeg;
 pub mod gltf;
 pub mod obj;
 pub mod pdf;
+mod psdfx;
 pub mod psd;
 pub mod aep;
 pub mod svg;

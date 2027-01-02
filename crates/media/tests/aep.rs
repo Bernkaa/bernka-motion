@@ -270,10 +270,11 @@ fn effects_by_name_styles_and_collapse() {
     let c = p.comp(root).unwrap();
     assert!(c.layers[0].collapse && !c.layers[1].collapse);
     let fx: Vec<_> = c.layers[1].effects().collect();
-    assert_eq!(fx.iter().map(|g| g.kind.as_str()).collect::<Vec<_>>(), ["fx.wave", "fx.shadow"]);
+    assert_eq!(fx.iter().map(|g| g.kind.as_str()).collect::<Vec<_>>(), ["fx.wave", "fx.styles"]);
     let v = |g: &Group, k: &str| g.prop(k).unwrap().value.num();
     assert_eq!((v(fx[0], "type"), v(fx[0], "height"), v(fx[0], "width"), v(fx[0], "dir")), (4., 25., 40., 90.));
-    // Cahaya dari atas menjatuhkan bayangan ke bawah (180 derajat kompas).
-    assert_eq!((v(fx[1], "dist"), v(fx[1], "dir"), v(fx[1], "opacity")), (20., 180., 75.));
-    assert!(notes.iter().any(|n| n.contains("Pinning")) && notes.iter().any(|n| n.contains("Bevel")), "{notes:?}");
+    let st: Vec<_> = fx[1].groups().collect();
+    assert_eq!(st.iter().map(|g| g.kind.as_str()).collect::<Vec<_>>(), ["style.shadow", "style.bevel"]);
+    assert_eq!((v(st[0], "dist"), v(st[0], "angle"), v(st[0], "global"), v(st[0], "opacity")), (20., 90., 0., 75.));
+    assert!(notes.iter().any(|n| n.contains("Pinning")), "{notes:?}");
 }

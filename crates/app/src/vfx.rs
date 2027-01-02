@@ -28,7 +28,8 @@ pub struct FxUi {
     pub minus: bool,
     /// Roto Brush memilih benda dengan kotak, bukan coretan.
     pub object: bool,
-    pub stiff: bool,
+    /// Jenis pin baru: urutannya sama dengan properti Pin Type.
+    pub pin: u8,
     pub mesh_on: bool,
     pub pts: Vec<usize>,
     pub rec: Option<(std::time::Instant, f64)>,
@@ -40,7 +41,7 @@ pub struct FxUi {
 }
 impl Default for FxUi {
     fn default() -> Self {
-        FxUi { brush: 24., minus: false, object: false, stiff: false, mesh_on: true, pts: vec![], rec: None, outline: None, mesh: None, insert: 0, next: vec![] }
+        FxUi { brush: 24., minus: false, object: false, pin: 0, mesh_on: true, pts: vec![], rec: None, outline: None, mesh: None, insert: 0, next: vec![] }
     }
 }
 const PICK: &str = "Roto Brush";
@@ -472,11 +473,12 @@ impl App {
         let g = self.fx_on(l, "fx.puppet").cloned();
         let rest = match &g { Some(g) if g.groups().any(|p| p.kind == "pin") => match self.mesh(c, l, g).and_then(|m| unbend(&m, x)) { Some(r) => r, None => return self.err("Pin harus ditaruh di atas gambarnya") }, _ => x };
         let Some(fx) = self.ensure_fx(lid, "fx.puppet") else { return };
-        let stiff = self.fxui.stiff;
-        let mut n = new_group("pin", [1.; 2]).with("rest", Value::V2(rest)).with("position", Value::V2(x)).with("type", Value::Num(stiff as u8 as f64));
+        let kind = self.fxui.pin;
+        let mut n = new_group("pin", [1.; 2]).with("rest", Value::V2(rest)).with("position", Value::V2(x)).with("type", Value::Num(kind as f64));
         let k = g.map_or(0, |g| g.groups().count()) + 1;
-        n.name = format!("{} {k}", if stiff { "Starch Pin" } else { "Puppet Pin" });
-        if !stiff { if let Some(p) = n.prop_mut("position") { p.set_key(t, Value::V2(x)); } }
+        n.name = format!("{} {k}", ["Puppet Pin", "Starch Pin", "Bend Pin", "Advanced Pin"][kind.min(3) as usize]);
+        if matches!(kind, 0 | 3) { if let Some(p) = n.prop_mut("position") { p.set_key(t, Value::V2(x)); } }
+        if kind >= 2 { for (k, v) in [("rotation", 0.), ("scale", 100.)] { if let Some(p) = n.prop_mut(k) { p.set_key(t, Value::Num(v)); } } }
         let u = n.uid;
         self.edit_layers("New Pin", false, &[lid], |l| if let Some(g) = l.root.find_group_mut(fx) { g.items.push(Node::Group(n.clone())) });
         self.group = Some(u);
@@ -488,9 +490,38 @@ impl App {
         let map = Map::new(p, c, l, self.time);
         l.effects().filter(|g| g.kind == "fx.puppet" && g.enabled).flat_map(|g| g.groups()).filter_map(|g| {
             let q = g.prop("position")?;
-            let d = to(map.fwd(eval_prop(p, c, l, q, self.time).v2())?).distance(m);
+            let d = to(map.fwd(self.pin_spot(p, c, l, g)).filter(|_| g.kind == "pin")?).distance(m);
             (d < 11.).then_some((d, (l.id, g.uid, q.uid)))
         }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+    }
+    /// Letak pin yang tampak, dalam koordinat layer.
+    fn pin_spot(&self, p: &Project, c: &Comp, l: &Layer, g: &Group) -> [f64; 2] {
+        let q = Params { proj: p, comp: c, layer: l, group: g, t: self.time };
+        match q.i("type") {
+            1 => q.v2("rest"),
+            2 => { let r = q.v2("rest"); self.fxui.mesh.as_ref().and_then(|m| m.1.clone()).and_then(|m| { let k = (0..m.rest.len()).min_by(|a, b| { let d = |i: usize| (m.rest[i][0] - r[0] as f32).hypot(m.rest[i][1] - r[1] as f32); d(*a).total_cmp(&d(*b)) })?; Some([r[0] + (m.pos[k][0] - m.rest[k][0]) as f64, r[1] + (m.pos[k][1] - m.rest[k][1]) as f64]) }).unwrap_or(r) }
+            _ => q.v2("position"),
+        }
+    }
+    /// Pegangan putar (lingkaran) dan skala (kotak) milik pin Bend dan Advanced: (layer, pin, pusat, skala?).
+    pub fn pin_ring(&self, p: &Project, c: &Comp, m: Pos2, to: &dyn Fn([f64; 2]) -> Pos2) -> Option<(u64, u64, [f64; 2], bool)> {
+        let l = self.one().filter(|l| !l.lock)?;
+        let map = Map::new(p, c, l, self.time);
+        l.effects().filter(|g| g.kind == "fx.puppet" && g.enabled).flat_map(|g| g.groups()).filter(|g| g.kind == "pin").find_map(|g| {
+            let q = Params { proj: p, comp: c, layer: l, group: g, t: self.time };
+            if q.i("type") < 2 { return None }
+            let z = map.fwd(self.pin_spot(p, c, l, g))?;
+            let o = to(z);
+            if (o + egui::Vec2::angled(q.f("rotation").to_radians()) * RING).distance(m) < 9. { return Some((l.id, g.uid, z, true)) }
+            ((o.distance(m) - RING).abs() < 6.).then_some((l.id, g.uid, z, false))
+        })
+    }
+    pub fn turn_pin(&mut self, lid: u64, pin: u64, key: &'static str, v: f64) {
+        let now = self.time;
+        self.edit_comp(if key == "scale" { "Scale Pin" } else { "Rotate Pin" }, true, |c| if let Some(l) = c.layer_mut(lid) {
+            let t = l.local(now);
+            if let Some(p) = l.root.find_group_mut(pin).and_then(|g| g.prop_mut(key)) { p.set(t, Value::Num(v)) }
+        });
     }
     pub fn drag_pin(&mut self, lid: u64, pin: u64, prop: u64, q: [f64; 2]) {
         let p = self.proj.clone();
@@ -505,9 +536,9 @@ impl App {
         let Some((l, g)) = c.layer(lid).and_then(|l| Some((l, l.root.find_group(pin)?))) else { return };
         let Some(x) = Map::new(&p, c, l, self.time).inv(q) else { return };
         let (a, t) = (from.map(|f| l.local(f)), l.local(self.time));
-        let stiff = g.prop("type").is_some_and(|p| p.value.num() > 0.5);
+        let stiff = g.prop("type").is_some_and(|p| matches!(p.value.num() as i32, 1 | 2));
         self.edit_comp("Move Pin", true, |c| if let Some(l) = c.layer_mut(lid) {
-            if stiff { if let Some(r) = l.root.find_group_mut(pin).and_then(|g| g.prop_mut("rest")) { r.value = Value::V2(x) } }
+            if stiff { if let Some(r) = l.root.find_group_mut(pin).and_then(|g| g.prop_mut("rest")) { r.value = Value::V2(x) } return }
             if let Some(p) = l.root.find_prop_mut(prop) {
                 if let Some(a) = a { p.keys.retain(|k| k.t <= a + 1e-6 || k.t > t + 1e-6) }
                 p.set(t, Value::V2(x));
@@ -556,8 +587,9 @@ impl App {
             }
             if self.tool == Tool::Puppet {
                 if let Some(g) = self.fx_on(l, "fx.puppet").filter(|g| g.enabled) {
+                    let m = self.mesh(c, l, g);
                     if self.fxui.mesh_on {
-                        if let Some(m) = self.mesh(c, l, g) {
+                        if let Some(m) = m {
                             let v: Vec<Pos2> = m.pos.iter().map(|q| to(map.fwd([q[0] as f64, q[1] as f64]).unwrap_or([-1e5; 2]))).collect();
                             for t in &m.tris { pt.add(Shape::closed_line(t.map(|i| v[i as usize]).to_vec(), Stroke::new(1f32, MINT.gamma_multiply(0.35)))); }
                         }
@@ -565,10 +597,16 @@ impl App {
                     for n in g.groups().filter(|n| n.kind == "pin") {
                         let q = Params { proj: p, comp: c, layer: l, group: n, t: self.time };
                         let stiff = q.i("type") == 1;
-                        let Some(o) = map.fwd(q.v2(if stiff { "rest" } else { "position" })).map(to) else { continue };
+                        let Some(o) = map.fwd(self.pin_spot(p, c, l, n)).map(to) else { continue };
                         let on = self.group == Some(n.uid);
                         if stiff { if let Some(e) = map.fwd([q.v2("rest")[0] + q.n("radius"), q.v2("rest")[1]]).map(to) { pt.circle(o, o.distance(e), ROSE.gamma_multiply(0.12), Stroke::new(1f32, ROSE.gamma_multiply(0.6))); } }
-                        pt.circle(o, 6., if on { TEXT } else if stiff { ROSE } else { EMBER }, Stroke::new(2f32, BG));
+                        pt.circle(o, 6., if on { TEXT } else { [EMBER, ROSE, MINT, SKY][q.i("type").min(3)] }, Stroke::new(2f32, BG));
+                        if q.i("type") >= 2 {
+                            let col = if on { TEXT } else { MUTED };
+                            pt.circle_stroke(o, RING, Stroke::new(3f32, Color32::from_black_alpha(120)));
+                            pt.circle_stroke(o, RING, Stroke::new(1.5f32, col));
+                            pt.rect(Rect::from_center_size(o + egui::Vec2::angled(q.f("rotation").to_radians()) * RING, egui::vec2(8., 8.)), 1., col, Stroke::new(1f32, BG));
+                        }
                     }
                 }
             }
@@ -648,8 +686,10 @@ impl App {
                 if more { self.get_model() }
             }
             Tool::Puppet => bar(ctx, "fxpup", area, Align2::CENTER_TOP, |ui| {
-                ui.selectable_value(&mut self.fxui.stiff, false, "Position Pin");
-                ui.selectable_value(&mut self.fxui.stiff, true, "Starch Pin").on_hover_text("Menahan daerah di sekitarnya supaya tidak ikut melentur");
+                ui.selectable_value(&mut self.fxui.pin, 0, "Position Pin");
+                ui.selectable_value(&mut self.fxui.pin, 3, "Advanced Pin").on_hover_text("Mengatur letak, putaran, dan skala. Tarik lingkarannya untuk memutar, kotaknya untuk mengubah skala");
+                ui.selectable_value(&mut self.fxui.pin, 2, "Bend Pin").on_hover_text("Letaknya mengikuti pin lain; yang diatur hanya putaran dan skala. Cocok untuk dada atau ekor");
+                ui.selectable_value(&mut self.fxui.pin, 1, "Starch Pin").on_hover_text("Menahan daerah di sekitarnya supaya tidak ikut melentur");
                 ui.separator();
                 ui.checkbox(&mut self.fxui.mesh_on, "Show Mesh");
                 ui.label(RichText::new("Ctrl + seret merekam gerak. Delete menghapus pin.").color(MUTED));
@@ -765,11 +805,13 @@ pub fn bar(ctx: &egui::Context, id: &'static str, area: Rect, at: Align2, f: imp
         egui::Frame::none().fill(PANEL).rounding(8.).inner_margin(egui::Margin::symmetric(10., 6.)).stroke(Stroke::new(1f32, LINE)).show(ui, |ui| ui.horizontal(f));
     });
 }
+/// Jari-jari lingkaran putar pin di layar.
+const RING: f32 = 30.;
 fn pins(p: &Params) -> Vec<puppet::Pin> {
     p.group.groups().filter(|g| g.kind == "pin" && g.enabled).map(|g| {
         let q = Params { group: g, ..*p };
         let f = |k: &str| q.v2(k).map(|v| v as f32);
-        puppet::Pin { rest: f("rest"), pos: f("position"), stiff: q.i("type") == 1, depth: q.f("depth"), radius: q.f("radius") }
+        puppet::Pin { rest: f("rest"), pos: f("position"), kind: q.i("type") as u8, depth: q.f("depth"), radius: q.f("radius"), turn: q.f("rotation"), scale: q.f("scale") / 100. }
     }).collect()
 }
 /// Titik pada gambar yang sudah melentur → posisi semula. Segitiga terdepan menang.

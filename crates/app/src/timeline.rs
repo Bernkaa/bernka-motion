@@ -1031,7 +1031,7 @@ pub fn label(g: &Group, p: &Prop) -> &'static str {
     prop_spec(&g.kind, &p.key).map_or("?", |s| s.label)
 }
 pub fn removable(k: &str) -> bool {
-    k == "mask" || k == "pin" || k == "animator" || k.starts_with("sel.") || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("paint.") || k.starts_with("liq.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || (k.starts_with("shape.") && k != "shape.transform")
+    k == "mask" || k == "pin" || k == "animator" || k.starts_with("sel.") || k.starts_with("fx.") || k.starts_with("flare.") || k.starts_with("paint.") || k.starts_with("liq.") || k.starts_with("part.") || k.starts_with("obj.") || k.starts_with("opt.") || k.starts_with("style.") || (k.starts_with("shape.") && k != "shape.transform")
 }
 /// Sembunyikan properti yang tidak berpengaruh pada layer 2D.
 /// Ekspresi yang menunjuk ke properti ini.
@@ -1121,6 +1121,7 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
             match p.key.as_str() { "group" | "position" | "rotation_x" | "rotation_y" | "rotation_z" | "size" | "array" => p.key != "group", "nx" | "ny" | "nz" => on && m == 0., "spacing" => on && (m == 0. || m == 3.), "count" => on && m != 0., "radius" | "face" => on && m > 0. && m < 4., _ => on }
         }
         "fx.formula" => p.key != "code",
+        "fx.hue" => p.key != "ranges",
         "fx.symbols" => p.key != "ink" || g.prop("color").is_some_and(|p| p.value.num() == 1.),
         "fx.swarm" => p.key != "sprite" || g.prop("shape").is_some_and(|p| p.value.num() == 2.),
         "text" if p.key == "runs" => false,
@@ -1132,7 +1133,7 @@ pub fn visible_prop(l: &Layer, g: &Group, p: &Prop) -> bool {
         "fx.retimer" => { let n = |k: &str| g.prop(k).map_or(0., |p| p.value.num()); match p.key.as_str() { "speed" => n("mode") == 0., "frame" => n("mode") == 1., "reach" => n("guides") > 0. || n("splines") > 0.5, "vec_scale" | "vec_flip" => n("vectors") > 0.5, k if k.len() == 2 && k.starts_with('g') => k[1..].parse::<f64>().is_ok_and(|i| i <= n("guides")), _ => true } }
         "fx.planar" | "fx.roto" if p.key == "data" => false,
         "fx.planar" => { let m = g.prop("mode").map_or(0., |p| p.value.num()); match p.key.as_str() { "layer" | "opacity" | "blend" | "feather" => m == 1., "zoom" => m == 2., _ => true } }
-        "pin" => { let s = g.prop("type").is_some_and(|p| p.value.num() > 0.5); match p.key.as_str() { "radius" => s, "position" => !s, _ => true } }
+        "pin" => { let s = g.prop("type").map_or(0, |p| p.value.num() as i32); match p.key.as_str() { "radius" => s == 1, "position" => s == 0 || s == 3, "rotation" | "scale" => s >= 2, _ => true } }
         _ => true,
     }
 }

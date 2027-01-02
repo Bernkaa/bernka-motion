@@ -89,6 +89,8 @@ enum Drag {
     PointParam { layer: u64, prop: u64 },
     Brush { add: bool, pts: Vec<[f64; 2]> },
     Pin { layer: u64, pin: u64, prop: u64 },
+    /// Putar atau ubah skala pin: pusat, nilai awal, sudut atau jarak awal.
+    PinTurn { layer: u64, pin: u64, o: [f64; 2], size: bool, v0: f64, a0: f64, last: f64 },
     /// Keyframe (0) atau gagang masuk (1) dan keluar (2) pada lintasan gerak.
     Path { id: u64, i: usize, part: u8, start: [f64; 2], v: [f64; 3], ti: [f64; 3], to: [f64; 3] },
     Surface { layer: u64, fx: u64, i: usize },
@@ -793,6 +795,13 @@ impl App {
             Tool::Points => return Some(Drag::Box3 { start: q }),
             Tool::Puppet => {
                 let hit = self.pin_at(p, c, m, to);
+                if let (None, Some((layer, pin, o, size))) = (&hit, self.pin_ring(p, c, m, to)) {
+                    self.group = Some(pin);
+                    let v0 = c.layer(layer).and_then(|l| Some(eval_prop(p, c, l, l.root.find_group(pin)?.prop(if size { "scale" } else { "rotation" })?, self.time).num())).unwrap_or(0.);
+                    let (dx, dy) = (q[0] - o[0], q[1] - o[1]);
+                    let a0 = if size { dx.hypot(dy).max(1e-3) } else { dy.atan2(dx).to_degrees() };
+                    return Some(Drag::PinTurn { layer, pin, o, size, v0, a0, last: a0 });
+                }
                 if hit.is_none() { self.add_pin(q) }
                 let np = self.vproj();
                 let nc = np.comp(self.comp?)?;
@@ -1039,6 +1048,14 @@ impl App {
                 if let Some(k) = self.layer(id).and_then(|l| l.tr("position").keys.get(i).map(|k| k.t)) { self.keys = vec![KeySel { layer: id, prop: uid, t: us(k) }] }
             }
             Drag::Pin { layer, pin, prop } => self.drag_pin(layer, pin, prop, q),
+            Drag::PinTurn { layer, pin, o, size, v0, a0, last } => {
+                let (dx, dy) = (q[0] - o[0], q[1] - o[1]);
+                if size { return self.turn_pin(layer, pin, "scale", (v0 * dx.hypot(dy) / a0).clamp(0., 1000.)) }
+                let a = dy.atan2(dx).to_degrees();
+                let (v0, last) = (v0 + (a - last + 180.).rem_euclid(360.) - 180., a);
+                self.view.drag = Some(Drag::PinTurn { layer, pin, o, size, v0, a0, last });
+                self.turn_pin(layer, pin, "rotation", if shift { (v0 / 15.).round() * 15. } else { (v0 * 10.).round() / 10. });
+            }
             Drag::Surface { layer, fx, i } => self.drag_surface(layer, fx, i, q),
             Drag::Axis { id, dir, o, p0, start } => self.gizmo_move(p, c, id, dir, o, p0, [q[0] - start[0], q[1] - start[1]], shift),
             Drag::Ring { id, ax, center, last, sum, v0, sign } => {

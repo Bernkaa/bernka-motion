@@ -269,7 +269,7 @@ impl App {
         self.prop_list(ui, p, c, l, g);
         if g.kind == "opt.mask" && g.prop("mask").is_some_and(|m| m.value.num() > l.masks().count() as f64) { ui.label(RichText::new("Mask itu belum ada di layer ini. Gambar mask dulu dengan Pen atau Rectangle Tool.").small().color(ROSE)); }
         ui.add_space(4.);
-        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("paint.") || x.kind.starts_with("liq.") || x.kind.starts_with("part.") || x.kind.starts_with("opt.")) {
+        for x in g.groups().filter(|x| x.kind.starts_with("fx.") || x.kind.starts_with("flare.") || x.kind.starts_with("paint.") || x.kind.starts_with("liq.") || x.kind.starts_with("part.") || x.kind.starts_with("opt.") || x.kind.starts_with("style.")) {
             ui.horizontal(|ui| { ui.add_space(12.); ui.vertical(|ui| self.group_box(ui, p, c, l, x)) });
         }
     }
@@ -681,6 +681,10 @@ impl App {
                 let k = g.groups().filter(|x| x.kind == kind).count();
                 if k > 0 { n.name = format!("{} {}", n.name, k + 1) }
                 if let (true, Some(p)) = (fine, n.prop_mut("model")) { p.value = Value::Num(1.) }
+                // Efek yang baru dipasang memakai rumus After Effects; proyek lama tetap seperti semula.
+                if kind == "fx.brightness" { if let Some(p) = n.prop_mut("legacy") { p.value = Value::Num(0.) } }
+                if kind == "fx.hue" { if let Some(p) = n.prop_mut("ps") { p.value = Value::Num(1.) } }
+                if kind == "fx.bw" { for (k, v) in [("ps", 1.), ("r", 40.), ("yy", 60.), ("g", 40.), ("cc", 60.), ("b", 20.), ("mm", 80.)] { if let Some(p) = n.prop_mut(k) { p.value = Value::Num(v) } } }
                 last = Some(n.uid);
                 g.items.push(Node::Group(n));
             }

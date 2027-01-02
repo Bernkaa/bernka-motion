@@ -421,7 +421,13 @@ impl App {
         let Some(id) = self.comp else { return };
         self.edit(label, merge, |p| {
             if let Some(c) = p.comp_mut(id) {
-                f(c)
+                f(c);
+                // Layer Styles selalu dikerjakan sesudah semua efek.
+                for l in &mut c.layers {
+                    let Some(e) = l.root.child_mut("effects") else { continue };
+                    let is = |n: &Node| matches!(n, Node::Group(g) if g.kind == "fx.styles");
+                    if let Some(i) = e.items.iter().position(is).filter(|i| !e.items[*i..].iter().all(is)) { let s = e.items.remove(i); e.items.push(s) }
+                }
             }
         });
     }

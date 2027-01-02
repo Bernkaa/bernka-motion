@@ -590,40 +590,40 @@ fn by_name(e: &Ent, vals: &Ch, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &H
     n.add(if lost.is_empty() { format!("efek \"{own}\" dicocokkan menurut nama kendalinya") } else { format!("efek \"{own}\" ikut tanpa kendali {}", lost.join(", ")) });
     Some(g)
 }
-/// Layer Style yang punya padanan menjadi efek di ujung daftar.
+/// Layer Styles menjadi grup Layer Styles yang sama di ujung daftar efek.
 fn styles(l: &mut Layer, c: &Ch, n: &mut Notes) {
+    const W: [f64; 3] = [1., 1., 0.745];
     const ROWS: &[(&str, &str, &[Row])] = &[
-        ("solidFill", "fx.fill", &[("solidFill/color", "color", C::Col([1., 0., 0.])), ("solidFill/opacity", "opacity", C::N(1., 100.))]),
-        ("frameFX", "fx.outline", &[("frameFX/color", "color", C::Col([1., 0., 0.])), ("frameFX/size", "width", C::N(1., 3.)), ("frameFX/opacity", "opacity", C::N(1., 100.)), ("frameFX/style", "pos", C::Pop(&[0, 1, 0], 0))]),
-        ("dropShadow", "fx.shadow", &[("dropShadow/color", "color", C::Col(B3)), ("dropShadow/opacity", "opacity", C::N(1., 75.)), ("dropShadow/localLightingAngle", "dir", C::N(1., 120.)), ("dropShadow/distance", "dist", C::N(1., 5.)), ("dropShadow/blur", "soft", C::N(1., 5.))]),
+        ("dropShadow", "style.shadow", &[("dropShadow/color", "color", C::Col(B3)), ("dropShadow/opacity", "opacity", C::N(1., 75.)), ("dropShadow/useGlobalAngle", "global", C::Chk(true)), ("dropShadow/localLightingAngle", "angle", C::N(1., 120.)), ("dropShadow/distance", "dist", C::N(1., 5.)), ("dropShadow/chokeMatte", "spread", C::N(1., 0.)), ("dropShadow/blur", "size", C::N(1., 5.)), ("dropShadow/noise", "noise", C::N(1., 0.)), ("dropShadow/layerConceals", "knock", C::Chk(true))]),
+        ("innerShadow", "style.ishadow", &[("innerShadow/color", "color", C::Col(B3)), ("innerShadow/opacity", "opacity", C::N(1., 75.)), ("innerShadow/useGlobalAngle", "global", C::Chk(true)), ("innerShadow/localLightingAngle", "angle", C::N(1., 120.)), ("innerShadow/distance", "dist", C::N(1., 5.)), ("innerShadow/chokeMatte", "choke", C::N(1., 0.)), ("innerShadow/blur", "size", C::N(1., 5.)), ("innerShadow/noise", "noise", C::N(1., 0.))]),
+        ("outerGlow", "style.glow", &[("outerGlow/opacity", "opacity", C::N(1., 75.)), ("outerGlow/noise", "noise", C::N(1., 0.)), ("outerGlow/color", "color", C::Col(W)), ("outerGlow/chokeMatte", "spread", C::N(1., 0.)), ("outerGlow/blur", "size", C::N(1., 5.)), ("outerGlow/inputRange", "range", C::N(1., 50.))]),
+        ("innerGlow", "style.iglow", &[("innerGlow/opacity", "opacity", C::N(1., 75.)), ("innerGlow/noise", "noise", C::N(1., 0.)), ("innerGlow/color", "color", C::Col(W)), ("innerGlow/innerGlowSource", "source", C::Pop(&[1, 0], 0)), ("innerGlow/chokeMatte", "choke", C::N(1., 0.)), ("innerGlow/blur", "size", C::N(1., 5.)), ("innerGlow/inputRange", "range", C::N(1., 50.))]),
+        ("bevelEmboss", "style.bevel", &[("bevelEmboss/bevelStyle", "style", C::Pop(&[0, 1, 2, 3, 2], 1)), ("bevelEmboss/bevelTechnique", "tech", C::Pop(&[0, 1, 2], 0)), ("bevelEmboss/strengthRatio", "depth", C::N(1., 100.)), ("bevelEmboss/bevelDirection", "dir", C::Pop(&[0, 1], 0)), ("bevelEmboss/blur", "size", C::N(1., 5.)), ("bevelEmboss/softness", "soften", C::N(1., 0.)), ("bevelEmboss/useGlobalAngle", "global", C::Chk(true)), ("bevelEmboss/localLightingAngle", "angle", C::N(1., 120.)), ("bevelEmboss/localLightingAltitude", "alt", C::N(1., 30.)),
+            ("bevelEmboss/highlightColor", "hi_color", C::Col([1.; 3])), ("bevelEmboss/highlightOpacity", "hi_op", C::N(1., 75.)), ("bevelEmboss/shadowColor", "lo_color", C::Col(B3)), ("bevelEmboss/shadowOpacity", "lo_op", C::N(1., 75.))]),
+        ("chromeFX", "style.satin", &[("chromeFX/color", "color", C::Col(B3)), ("chromeFX/opacity", "opacity", C::N(1., 50.)), ("chromeFX/localLightingAngle", "angle", C::N(1., 19.)), ("chromeFX/distance", "dist", C::N(1., 11.)), ("chromeFX/blur", "size", C::N(1., 14.)), ("chromeFX/invert", "invert", C::Chk(true))]),
+        ("solidFill", "style.color", &[("solidFill/color", "color", C::Col([1., 0., 0.])), ("solidFill/opacity", "opacity", C::N(1., 100.))]),
+        ("gradientFill", "style.gradient", &[("gradientFill/opacity", "opacity", C::N(1., 100.)), ("gradientFill/angle", "angle", C::N(1., 90.)), ("gradientFill/type", "style", C::Pop(&[0, 1, 2, 3, 4], 0)), ("gradientFill/reverse", "reverse", C::Chk(false)), ("gradientFill/align", "align", C::Chk(true)), ("gradientFill/scale", "scale", C::N(1., 100.))]),
+        ("frameFX", "style.stroke", &[("frameFX/color", "color", C::Col([1., 0., 0.])), ("frameFX/size", "size", C::N(1., 3.)), ("frameFX/opacity", "opacity", C::N(1., 100.)), ("frameFX/style", "pos", C::Pop(&[0, 1, 2], 0))]),
     ];
-    const NAMES: &[(&str, &str)] = &[("innerShadow", "Inner Shadow"), ("outerGlow", "Outer Glow"), ("innerGlow", "Inner Glow"), ("bevelEmboss", "Bevel and Emboss"), ("chromeFX", "Satin"), ("gradientFill", "Gradient Overlay"), ("patternFill", "Pattern Overlay")];
     let all = props(c);
     let used = |k: &str| all.iter().find(|e| e.name == format!("{k}/enabled") && flags(e.c) & 3 != 2).map(|e| e.c);
-    for (k, label) in NAMES { if used(k).is_some() { n.add(format!("Layer Style {label} dilewati")) } }
+    if used("patternFill").is_some() { n.add("Layer Style Pattern Overlay dilewati") }
+    let mut o = new_group("fx.styles", Z);
+    let opt = get(c, "ADBE Blend Options Group");
+    for (name, key) in [("ADBE Global Angle2", "angle"), ("ADBE Global Altitude2", "alt")] { if let (Some(v), Some(p)) = (opt.and_then(|b| get(b, name)).and_then(|c| c.kid("cdat")), o.prop_mut(key)) { p.value = Value::Num(v.f64(0)) } }
+    let adv = opt.and_then(|b| get(b, "ADBE Adv Blend Group"));
+    if let (Some(v), Some(p)) = (adv.and_then(|b| get(b, "ADBE Layer Fill Opacity2")).and_then(|c| c.kid("cdat")), o.prop_mut("fill")) { let v = v.f64(0); p.value = Value::Num(if v <= 1. { v * 100. } else { v }) }
     for (k, kind, rows) in ROWS {
         let Some(s) = used(k) else { continue };
         let mut g = new_group(kind, Z);
         g.enabled = flags(s) & 1 == 1;
         fill(&mut g, s, rows, Z, n);
-        if get(s, &format!("{k}/mode2")).is_some_and(|m| flags(m) & 2 == 0) { n.add("mode blend pada Layer Style memakai Normal") }
-        if *k == "dropShadow" {
-            let shared = get(s, "dropShadow/useGlobalAngle").and_then(|c| c.kid("cdat")).is_none_or(|d| d.f64(0) > 0.5);
-            if let Some(p) = g.prop_mut("dir") {
-                if shared {
-                    p.keys.clear();
-                    p.expr = None;
-                    p.value = Value::Num(get(c, "ADBE Blend Options Group").and_then(|b| get(b, "ADBE Global Angle2")).and_then(|c| c.kid("cdat")).map_or(120., |d| d.f64(0)));
-                }
-                // Sudut cahaya di Photoshop berlawanan dengan arah jatuhnya bayangan.
-                let turn = |v: &Value| Value::Num((270. - v.num()).rem_euclid(360.));
-                p.value = turn(&p.value);
-                for q in &mut p.keys { q.v = Value::Num(270. - q.v.num()) }
-            }
-        }
-        n.add("Layer Style menjadi efek biasa, periksa tampilannya");
-        if let Some(e) = l.root.child_mut("effects") { e.items.push(Node::Group(g)) }
+        if get(s, &format!("{k}/mode2")).is_some_and(|m| flags(m) & 2 == 0) { n.add("mode blend pada Layer Style memakai nilai bawaannya") }
+        if *k == "gradientFill" { n.add("warna gradien pada Layer Style Gradient Overlay memakai hitam ke putih") }
+        o.items.push(Node::Group(g));
     }
+    if o.groups().next().is_none() { return }
+    if let Some(e) = l.root.child_mut("effects") { e.items.push(Node::Group(o)) }
 }
 fn effect(e: &Ent, size: [f64; 2], ids: &HashMap<u32, u64>, defs: &HashMap<String, Vec<Par>>, n: &mut Notes) -> Option<Group> {
     let vals = e.c.kid("tdgp")?;
