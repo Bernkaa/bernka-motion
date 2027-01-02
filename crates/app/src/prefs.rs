@@ -31,13 +31,15 @@ pub struct More {
     pub cache_dir: Option<PathBuf>,
     /// Efek yang baru dipasang tertutup di Effect Controls.
     pub fold_fx: bool,
+    /// Allow Scripts to Write Files.
+    pub script_write: bool,
     /// Ukuran komposisi baru saat proyek kosong.
     pub comp: [u32; 2],
     pub fps: f64,
 }
 pub const KINDS: [&str; 10] = ["Composition", "Video", "Audio", "Still", "Folder", "Solid", "Text and Shape", "Camera", "Light", "Null and Adjustment"];
 impl Default for More {
-    fn default() -> Self { More { still_len: 0., seq_fps: 0., at_start: false, alpha: 0, labels: [5, 1, 9, 10, 7, 2, 8, 4, 12, 0], grid_px: 120., grid_sub: 4, grid_color: [255; 3], audio_dev: String::new(), cache_dir: None, fold_fx: false, comp: [1920, 1080], fps: 30. } }
+    fn default() -> Self { More { still_len: 0., seq_fps: 0., at_start: false, alpha: 0, labels: [5, 1, 9, 10, 7, 2, 8, 4, 12, 0], grid_px: 120., grid_sub: 4, grid_color: [255; 3], audio_dev: String::new(), cache_dir: None, fold_fx: false, script_write: false, comp: [1920, 1080], fps: 30. } }
 }
 impl More {
     pub fn item_kind(k: &bm_core::ItemKind) -> usize {
@@ -53,7 +55,7 @@ impl More {
         l.color = self.labels[k];
     }
 }
-const PAGES: [&str; 9] = ["General", "Previews", "Display", "Import", "New Compositions", "Grids & Labels", "Media & Disk Cache", "Audio Hardware", "Auto-Save & Updates"];
+const PAGES: [&str; 10] = ["General", "Previews", "Display", "Import", "New Compositions", "Grids & Labels", "Media & Disk Cache", "Audio Hardware", "Auto-Save & Updates", "Scripting"];
 
 impl App {
     pub fn prefs_dialog(&mut self, ctx: &egui::Context) -> bool {
@@ -68,6 +70,14 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_min_size(egui::vec2(430., 320.));
                     egui::Grid::new(("pf", page)).num_columns(2).spacing([14., 10.]).show(ui, |ui| match page {
+                        9 => {
+                            ui.label("Scripts");
+                            ui.checkbox(&mut p.more.script_write, "Allow Scripts to Write Files").on_hover_text("Mati = skrip tetap bisa mengubah proyek dan membaca berkas, tetapi tidak menulis apa pun ke komputer ini. Nyalakan hanya untuk skrip yang Anda percayai.");
+                            ui.end_row();
+                            ui.label("Installed Scripts");
+                            ui.horizontal(|ui| { ui.label(format!("{}", crate::script::installed().len())); if ui.button("Open Folder").clicked() { crate::script::open_folder() } });
+                            ui.end_row();
+                        }
                         0 => {
                             ui.label("UI Scale");
                             ui.horizontal(|ui| for (z, n) in [(0.85, "Small"), (1., "Normal"), (1.2, "Large"), (1.4, "Extra Large")] { if ui.selectable_label((p.zoom - z).abs() < 0.03, n).clicked() { p.zoom = z; ctx.set_zoom_factor(z) } });

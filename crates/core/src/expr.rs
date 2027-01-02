@@ -10,6 +10,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+pub mod script;
+
 // ---------- Leksikal ----------
 #[derive(Clone, Debug, PartialEq)]
 enum T {
@@ -177,6 +179,8 @@ enum E {
     Arr(Vec<E>),
     Obj(Vec<(String, E)>),
     Un(&'static str, Box<E>),
+    /// `new F(...)`, hanya di skrip.
+    New(Box<E>, Vec<E>),
     Bin(&'static str, Box<E>, Box<E>),
     And(Box<E>, Box<E>),
     Or(Box<E>, Box<E>),
@@ -228,14 +232,19 @@ enum S {
     Block(Vec<S>),
     Fun(String, Rc<Fun>),
     Try(Vec<S>, Option<String>, Vec<S>, Vec<S>),
+    /// Nomor baris asal; hanya dicatat untuk skrip.
+    At(usize, Box<S>),
 }
 struct Parser {
     t: Vec<Tok>,
     i: usize,
     depth: u32,
+    /// Aturan skrip: nomor baris dicatat dan `new` membuat objek.
+    script: bool,
 }
-fn parse(src: &str) -> R<Vec<S>> {
-    let mut p = Parser { t: lex(src)?, i: 0, depth: 0 };
+fn parse(src: &str) -> R<Vec<S>> { parse_as(src, false) }
+fn parse_as(src: &str, script: bool) -> R<Vec<S>> {
+    let mut p = Parser { t: lex(src)?, i: 0, depth: 0, script };
     let mut out = vec![];
     while p.t[p.i].t != T::Eof {
         out.push(p.stmt()?);
@@ -340,7 +349,8 @@ impl Parser {
     fn stmt(&mut self) -> R<S> {
         self.depth += 1;
         if self.depth > 60 { return self.err("ekspresi bersarang terlalu dalam") }
-        let r = self.stmt_inner();
+        let line = self.t[self.i].line;
+        let r = self.stmt_inner().map(|s| if self.script && !matches!(s, S::Fun(..)) { S::At(line, Box::new(s)) } else { s });
         self.depth -= 1;
         r
     }
@@ -612,6 +622,14 @@ impl Parser {
                 return Ok(E::Inc(Box::new(self.unary()?), d, true));
             }
         }
+        if self.script && self.is_id("new") {
+            self.next();
+            // Nama pembuatnya boleh bertitik; argumennya milik `new`, sisanya rantai biasa.
+            let mut f = if self.eat("(") { let e = self.expr()?; self.want(")")?; e } else if self.is_id("function") { self.primary()? } else { E::Var(self.id()?) };
+            while self.eat(".") { f = E::Mem(Box::new(f), self.id()?) }
+            let a = if self.eat("(") { self.list(")")? } else { vec![] };
+            return self.chain(E::New(Box::new(f), a));
+        }
         if self.is_id("new") && matches!(self.t.get(self.i + 1).map(|t| &t.t), Some(T::Id(_))) { self.next(); }
         let e = self.primary()?;
         self.chain(e)
@@ -663,7 +681,7 @@ impl Parser {
                 let mut v = vec![];
                 for (s, e) in p {
                     let e = match e {
-                        Some(x) => Some(Parser { t: lex(&x)?, i: 0, depth: 0 }.expr()?),
+                        Some(x) => Some(Parser { t: lex(&x)?, i: 0, depth: 0, script: self.script }.expr()?),
                         None => None,
                     };
                     v.push((s, e));
@@ -746,6 +764,8 @@ enum V {
     /// Gaya teks: properti Source Text asalnya dan nilai yang sudah diganti.
     Style(u64, u64, u64, Rc<BTreeMap<String, Value>>),
     Foot(u64),
+    /// Benda milik skrip: aplikasi, item, layer, jendela, berkas.
+    H(script::H),
 }
 struct Pattern {
     re: Rc<regex::Regex>,
@@ -807,6 +827,9 @@ struct Vm<'a> {
     seed: Cell<u64>,
     calls: Cell<u64>,
     cid: u64,
+    /// Ada hanya saat menjalankan skrip.
+    host: Option<&'a script::Host<'a>>,
+    line: Cell<usize>,
 }
 
 /// Pembaca piksel layer untuk `sampleImage`: (proyek, comp, layer, titik, radius, sesudah efek, waktu).
@@ -844,6 +867,10 @@ thread_local! {
 const MAX_STEPS: u32 = 400_000;
 /// Batas gabungan rekursi fungsi dan referensi antar properti; menjaga stack thread.
 const MAX_DEPTH: u32 = 72;
+thread_local! {
+    /// Skrip berjalan di thread bertumpukan besar, jadi batasnya dinaikkan di sana.
+    static DEEP: Cell<u32> = const { Cell::new(MAX_DEPTH) };
+}
 
 /// Periksa sintaks tanpa menjalankan.
 pub fn check(src: &str) -> R<()> {
@@ -872,7 +899,7 @@ fn eval<X>(src: &str, e: &Env, base: Value, f: impl FnOnce(&Vm, V) -> R<X>) -> R
     DEPTH.set(DEPTH.get() + 6);
     let cid = e.proj.comps().find(|c| std::ptr::eq(c.2, e.comp)).map_or(0, |c| c.0);
     let seed = hash(e.layer.id) ^ e.prop.key.bytes().fold(7, |a, b| hash(a ^ b as u64));
-    let vm = Vm { e, base: RefCell::new(base), t: Cell::new(e.t), steps: Cell::new(0), seed: Cell::new(seed), calls: Cell::new(0), cid };
+    let vm = Vm { e, base: RefCell::new(base), t: Cell::new(e.t), steps: Cell::new(0), seed: Cell::new(seed), calls: Cell::new(0), cid, host: None, line: Cell::new(0) };
     let r = vm.program(&ast).and_then(|v| f(&vm, v));
     DEPTH.set(DEPTH.get() - 6);
     r
@@ -932,11 +959,13 @@ impl<'a> Vm<'a> {
         })
     }
     fn tick(&self) -> R<()> {
+        if let Some(h) = self.host { return h.tick(&self.steps) }
         self.steps.set(self.steps.get() + 1);
         if self.steps.get() > MAX_STEPS { Err("Ekspresi terlalu lama (loop tak berujung?)".into()) } else { Ok(()) }
     }
     fn hoist(&self, b: &[S], sc: &Rc<Scope>) {
         for s in b {
+            let s = if let S::At(_, s) = s { s } else { s };
             if let S::Fun(n, f) = s {
                 sc.vars.borrow_mut().insert(n.clone(), V::F(f.clone(), sc.clone()));
             }
@@ -1010,7 +1039,7 @@ impl<'a> Vm<'a> {
                 let v = self.deref(self.ev(e, sc)?)?;
                 let list = match (&v, keys) {
                     (V::A(a), true) => (0..a.borrow().len()).map(|i| st(i.to_string())).collect(),
-                    (V::O(o), true) => o.borrow().keys().map(st).collect(),
+                    (V::O(o), true) => o.borrow().keys().filter(|k| !k.starts_with(script::HIDE)).map(st).collect(),
                     (_, true) => return Err("for..in butuh objek atau larik".into()),
                     _ => self.list(v)?,
                 };
@@ -1024,11 +1053,12 @@ impl<'a> Vm<'a> {
             S::Continue => return Ok(Flow::Cont),
             S::Block(b) => return self.block(b, sc, last),
             S::Fun(..) => {}
+            S::At(n, s) => { self.line.set(*n); return self.stmt(s, sc, last) }
             S::Try(a, n, c, f) => {
                 let mut r = self.block(a, sc, last);
                 if let Err(m) = &r {
-                    if self.steps.get() > MAX_STEPS { return r }
-                    if let Some(n) = n { sc.vars.borrow_mut().insert(n.clone(), obj([("message", st(m)), ("name", st("Error"))])); }
+                    if self.steps.get() > MAX_STEPS && self.host.is_none() || m.as_str() == script::STOP { return r }
+                    if let Some(n) = n { sc.vars.borrow_mut().insert(n.clone(), obj([("message", st(m)), ("name", st("Error")), ("description", st(m)), ("line", V::N(self.line.get() as f64))])); }
                     r = if c.is_empty() && !f.is_empty() && n.is_none() { r } else { self.block(c, sc, last) };
                 }
                 match self.block(f, sc, last)? { Flow::Next => return r, f => return Ok(f) }
@@ -1081,6 +1111,7 @@ impl<'a> Vm<'a> {
             (V::Comp(x), V::Comp(y)) => x == y,
             (V::A(x), V::A(y)) => Rc::ptr_eq(x, y),
             (V::O(x), V::O(y)) => Rc::ptr_eq(x, y),
+            (V::H(x), V::H(y)) => x == y,
             (V::N(_) | V::B(_) | V::S(_) | V::A(_), V::N(_) | V::B(_) | V::S(_) | V::A(_)) => self.num(&a)? == self.num(&b)?,
             _ => false,
         })
@@ -1098,6 +1129,7 @@ impl<'a> Vm<'a> {
             V::B(b) => Ok(b as u8 as f64),
             V::S(s) => Ok(s.trim().parse().unwrap_or(f64::NAN)),
             V::A(a) => a.borrow().first().map_or(Ok(0.), |x| self.num(x)),
+            V::U if self.host.is_some() => Ok(f64::NAN),
             V::U => Err("Nilai tidak terdefinisi dipakai sebagai angka".into()),
             _ => Err("Nilai ini bukan angka".into()),
         }
@@ -1113,6 +1145,8 @@ impl<'a> Vm<'a> {
             V::U => "undefined".into(),
             V::A(a) => a.borrow().iter().map(|x| self.text(x)).collect::<R<Vec<_>>>()?.join(","),
             V::Style(c, l, p, m) => match m.get("text") { Some(v) => v.text().to_string(), None => self.prop(c, l, p)?.at(self.layer(c, l)?.local(self.t.get())).text().to_string() },
+            V::H(h) => self.h_text(&h),
+            V::O(o) if self.host.is_some() => match o.borrow().get("message") { Some(V::S(s)) => format!("Error: {s}"), _ => "[object Object]".into() },
             _ => "[object]".into(),
         })
     }
@@ -1133,7 +1167,8 @@ impl<'a> Vm<'a> {
                 }
                 st(o)
             }
-            E::Var(n) => match sc.get(n) { Some(v) => v, None => self.global(n)? },
+            E::New(f, a) => { let f = self.ev(f, sc)?; let a = self.args(a, sc)?; self.make(f, a)? }
+            E::Var(n) => match sc.get(n) { Some(v) => v, None => match self.host { Some(h) => self.host_global(h, n)?, None => self.global(n)? } },
             E::Arr(v) => arr(self.args(v, sc)?.into_iter().map(|v| self.deref(v)).collect::<R<_>>()?),
             E::Obj(v) => {
                 let mut m = BTreeMap::new();
@@ -1155,6 +1190,8 @@ impl<'a> Vm<'a> {
                 s.vars.borrow_mut().insert(HOLE.into(), v);
                 self.ev(rest, &s)?
             }
+            // `typeof` nama yang tidak ada bukan galat.
+            E::Un("typeof", x) if self.host.is_some() && matches!(**x, E::Var(_)) => match self.ev(x, sc) { Ok(v) => self.ev(&E::Un("typeof", Box::new(E::Var(HOLE.into()))), &{ let s = Rc::new(Scope { vars: Default::default(), up: Some(sc.clone()) }); s.vars.borrow_mut().insert(HOLE.into(), v); s }).or(Ok::<V, String>(st("object")))?, Err(_) => st("undefined") },
             E::Un(op, x) => {
                 let v = self.ev(x, sc)?;
                 match *op {
@@ -1205,10 +1242,21 @@ impl<'a> Vm<'a> {
                     (V::A(a), V::N(n)) => if *n >= 0. { a.borrow().get(*n as usize).cloned().unwrap_or(V::U) } else { V::U },
                     (V::S(s), V::N(n)) => s.chars().nth(n.max(0.) as usize).map_or(V::U, |c| st(c.to_string())),
                     (V::N(_), V::N(n)) if *n == 0. => o,
+                    (V::H(h), _) => self.h_index(h, &i)?,
                     _ => self.member(o, &self.text(&i)?)?,
                 }
             }
             E::Call(f, a) => {
+                if self.host.is_some() {
+                    // `this` di dalam fungsi adalah benda tempat fungsi itu dipanggil.
+                    let (this, f) = match &**f {
+                        E::Mem(o, k) => { let o = self.ev(o, sc)?; (Some(o.clone()), self.member(o, k)?) }
+                        E::Idx(o, _) => (Some(self.ev(o, sc)?), self.ev(f, sc)?),
+                        f => (None, self.ev(f, sc)?),
+                    };
+                    let a = self.args(a, sc)?;
+                    return self.call_with(f, this, a);
+                }
                 let f = self.ev(f, sc)?;
                 let a = self.args(a, sc)?;
                 self.call(f, a)?
@@ -1220,6 +1268,9 @@ impl<'a> Vm<'a> {
         match l {
             E::Var(n) => {
                 if !sc.set(n, v.clone()) {
+                    // Nama tanpa `var` di skrip menjadi milik seluruh skrip.
+                    let mut sc = sc;
+                    if self.host.is_some() { while let Some(u) = &sc.up { sc = u } }
                     sc.vars.borrow_mut().insert(n.clone(), v);
                 }
                 Ok(())
@@ -1241,6 +1292,7 @@ impl<'a> Vm<'a> {
                     o.borrow_mut().insert(self.text(&i)?, v);
                     Ok(())
                 }
+                (V::H(h), i) => self.h_set(&h, &self.text(&i)?, v),
                 _ => Err("Tidak bisa menugaskan ke nilai ini".into()),
             },
             E::Mem(o, k) => match self.ev(o, sc)? {
@@ -1248,6 +1300,9 @@ impl<'a> Vm<'a> {
                     o.borrow_mut().insert(k.clone(), v);
                     Ok(())
                 }
+                V::H(h) => self.h_set(&h, k, v),
+                V::A(a) if k == "length" => { let n = self.num(&v)?.clamp(0., 1e6) as usize; a.borrow_mut().resize(n, V::U); Ok(()) }
+                V::F(f, _) => { self.host.map(|h| h.own(&f)).ok_or("Fungsi tidak bisa diberi properti")?.borrow_mut().insert(k.clone(), v); Ok(()) }
                 _ => Err(format!("Properti '{k}' hanya bisa dibaca")),
             },
             E::Arr(t) => {
@@ -1276,6 +1331,7 @@ impl<'a> Vm<'a> {
                 V::A(v) => { let i = self.num(&a)?; V::B(i >= 0. && i < v.borrow().len() as f64) }
                 _ => return Err("'in' butuh objek atau larik".into()),
             },
+            "instanceof" if self.host.is_some() => V::B(self.instance(&a, &b)),
             "instanceof" => V::B(match &b { V::Nat(n, None) => match &**n { "Array" => matches!(a, V::A(_)), "Object" => matches!(a, V::A(_) | V::O(_)), _ => false }, _ => false }),
             "<" | ">" | "<=" | ">=" => {
                 if let (V::S(x), V::S(y)) = (&a, &b) {
@@ -1417,6 +1473,7 @@ impl<'a> Vm<'a> {
             V::Nat(n, None) => Ok(match (&**n, k) {
                 ("Number", "MAX_SAFE_INTEGER") => V::N(9_007_199_254_740_991.),
                 ("Number", "EPSILON") => V::N(f64::EPSILON),
+                _ if self.host.is_some() && script::constant(n) => st(format!("{n}.{k}")),
                 _ => V::Nat(format!("{n}.{k}").into(), None),
             }),
             V::Foot(i) => {
@@ -1530,7 +1587,12 @@ impl<'a> Vm<'a> {
                 "key" | "nearestKey" => Ok(V::Nat(k.into(), Some(Box::new(o)))),
                 _ => bad("Marker"),
             },
-            V::O(m) => Ok(m.borrow().get(k).cloned().unwrap_or(V::U)),
+            V::O(m) => { let v = m.borrow().get(k).cloned(); Ok(match v { Some(v) => v, None if self.host.is_some() && matches!(k, "hasOwnProperty" | "toString") => V::Nat(k.into(), Some(Box::new(o.clone()))), None => V::U }) }
+            V::H(h) => self.h_get(h, k),
+            V::F(f, _) => match self.host {
+                Some(h) => { let v = h.own(f).borrow().get(k).cloned(); Ok(match v { Some(v) => v, None if k == "prototype" => { let p = obj([]); h.own(f).borrow_mut().insert(k.into(), p.clone()); p } None if matches!(k, "call" | "apply") => V::Nat(k.into(), Some(Box::new(o.clone()))), None => V::U }) }
+                None => bad("Fungsi"),
+            },
             V::S(s) if k == "length" => Ok(V::N(s.chars().count() as f64)),
             V::A(a) if k == "length" => Ok(V::N(a.borrow().len() as f64)),
             V::S(_) | V::A(_) | V::N(_) => Ok(V::Nat(k.into(), Some(Box::new(o)))),
@@ -1550,13 +1612,23 @@ impl<'a> Vm<'a> {
         let d = self.bin("-", self.prop_value(c, l, p, t + h)?, self.prop_value(c, l, p, t - h)?)?;
         self.bin("/", d, V::N(2. * h))
     }
-    fn call(&self, f: V, a: Vec<V>) -> R<V> {
+    fn call(&self, f: V, a: Vec<V>) -> R<V> { self.call_with(f, None, a) }
+    fn call_with(&self, f: V, this: Option<V>, a: Vec<V>) -> R<V> {
         match f {
+            V::H(h) => self.h_call(&h, &a),
+            V::Nat(n, Some(o)) if matches!(*o, V::H(_)) => { let V::H(h) = *o else { return Ok(V::U) }; self.h_method(&h, &n, &a) }
+            V::Nat(n, Some(o)) if self.host.is_some() && matches!(*o, V::F(..) | V::O(_)) => self.own_method(*o, &n, a),
+            V::Nat(n, None) if self.host.is_some() => match self.host_func(&n, &a)? { Some(v) => Ok(v), None => self.func(&n, &a) },
             V::F(f, up) => {
-                if DEPTH.get() > MAX_DEPTH {
+                if DEPTH.get() > DEEP.get() {
                     return Err("Rekursi terlalu dalam".into());
                 }
                 let sc = Rc::new(Scope { vars: Default::default(), up: Some(up) });
+                if self.host.is_some() {
+                    let mut v = sc.vars.borrow_mut();
+                    if let Some(t) = this { v.insert("this".into(), t); }
+                    v.insert("arguments".into(), arr(a.clone()));
+                }
                 for (i, (n, d)) in f.params.iter().enumerate() {
                     let v = match (a.get(i), d) { (Some(v), _) if !matches!(v, V::U) => v.clone(), (_, Some(d)) => self.ev(d, &sc)?, _ => V::U };
                     self.bind(n, v, &sc)?;

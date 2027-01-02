@@ -12,6 +12,7 @@ mod nulls;
 mod prefs;
 mod preview;
 mod queue;
+mod script;
 mod panels;
 mod paint;
 mod pathed;
@@ -168,6 +169,7 @@ impl eframe::App for App {
         self.info_panel(ctx);
         self.preview_panel(ctx);
         self.designer(ctx);
+        self.script_ui(ctx);
         self.dialogs(ctx);
         if self.foot.is_none() { self.request_frame(ctx) }
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {

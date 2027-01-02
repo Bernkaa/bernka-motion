@@ -467,6 +467,10 @@ fn gradient(g: &mut Group, src: &Ch, n: &mut Notes) {
 const DIRS: &[u8] = &[0, 1, 2];
 const B3: [f64; 3] = [0.; 3];
 const MID: [f64; 2] = [0.5; 2];
+/// Nama internal After Effects untuk efek dan shape, dipakai skrip: `addProperty("ADBE Gaussian Blur 2")`.
+pub fn script_names() -> Vec<(String, &'static str, Vec<(String, &'static str)>)> {
+    EFFECTS.iter().chain(SHAPES).map(|(m, k, r)| (m.to_string(), *k, r.iter().map(|r| (r.0.to_string(), r.1)).collect())).collect()
+}
 const EFFECTS: &[Item3] = &[
     ("ADBE Slider Control", "fx.slider", &[("1", "slider", C::N(1., 0.))]),
     ("ADBE Angle Control", "fx.angle", &[("1", "angle", C::N(1., 0.))]),

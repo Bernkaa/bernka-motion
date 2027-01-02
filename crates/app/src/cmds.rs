@@ -58,6 +58,10 @@ cmds! {
     ColorSet, "File", "Project Settings (Color)...", k(CAS, Key::K);
     SaveTemplate, "File>Templates", "Save Composition as Template...", None;
     AddTemplate, "File>Templates", "Import Template or Preset...", None;
+    ScriptRun, "File>Scripts", "Run Script File...", None;
+    ScriptAdd, "File>Scripts", "Install Script File...", None;
+    ScriptEdit, "File>Scripts", "Open Script Editor", k(CS, Key::F11);
+    ScriptDir, "File>Scripts", "Open Scripts Folder", None;
     Quit, "File", "Exit", k(C, Key::Q);
     Undo, "Edit", "Undo", k(C, Key::Z);
     Redo, "Edit", "Redo", k(CS, Key::Z);
@@ -525,7 +529,7 @@ impl App {
     /// Baca pintasan; dilewati saat pengguna mengetik.
     pub fn shortcuts(&mut self, ctx: &egui::Context) {
         let typing = ctx.wants_keyboard_input();
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.script_busy() {
             return;
         }
         if self.view.text.is_some() && !typing { return self.text_keys(ctx) }
@@ -984,6 +988,10 @@ impl App {
             ManageFx => self.dialog = Some(Dialog::Plugins),
             MakeFx => self.make_plugin(None),
             SaveTemplate => self.ask_template(),
+            ScriptRun => if let Some(f) = rfd::FileDialog::new().add_filter("Script", &["jsx", "js", "jsxbin"]).pick_file() { self.script_file(ctx, &f) },
+            ScriptAdd => self.script_install(),
+            ScriptEdit => self.sed.open = true,
+            ScriptDir => crate::script::open_folder(),
             AddTemplate => if let Some(f) = rfd::FileDialog::new().add_filter("Template dan preset", crate::library::EXTS).pick_files() { f.iter().for_each(|f| self.install(f)) },
             SavePreset => match self.sel.first().and_then(|i| self.layer(*i)).map(|l| (l.name.clone(), bm_core::preset::Preset::available(l))) {
                 Some((n, w)) if w.effects || w.animators || w.transform => self.dialog = Some(Dialog::SavePreset { name: n, what: w }),

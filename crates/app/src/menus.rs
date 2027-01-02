@@ -729,6 +729,7 @@ impl App {
     // ---------- Submenu yang isinya mengikuti data ----------
     pub fn extra_sub(&mut self, ui: &mut Ui, path: &str) {
         if path == "Window>Workspace" { return self.space_menu(ui) }
+        if path == "File>Scripts" { return self.script_menu(ui) }
         if path != "Edit>Label" { return }
         ui.separator();
         for (i, (k, n)) in LABELS.iter().zip(LABEL_NAMES).enumerate() {

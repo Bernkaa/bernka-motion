@@ -310,6 +310,8 @@ pub struct App {
     /// Tombol pengubah pada frame ini, untuk alat di viewer.
     pub alt: bool,
     pub ctrl: bool,
+    pub script: Option<crate::script::Running>,
+    pub sed: crate::script::Editor,
     pub title: String,
     pub bounds: std::collections::HashMap<u64, (u64, i64, Option<[f64; 4]>)>,
 }
@@ -328,7 +330,7 @@ impl App {
         let mut a = App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, look: 1, looks: Default::default(), look_last: 1, span: (0., 0.), play_from: 0., warm: false, only_audio: false, scrub: None, last_touch: 0., waves: Default::default(), snaps: Default::default(), full: false, paste_how: 0, shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
             items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
-            audio: AudioOut::new(&prefs.more.audio_dev), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], qui: Default::default(), queue_stop: Arc::default(), show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
+            audio: AudioOut::new(&prefs.more.audio_dev), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], qui: Default::default(), queue_stop: Arc::default(), script: None, sed: Default::default(), show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., was: None, focus_text: false, text_sel: None, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), adapted: false, swapped: false, play_tab: false, alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
         a.load_mine();

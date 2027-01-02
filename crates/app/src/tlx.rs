@@ -351,7 +351,7 @@ impl App {
         if let Some(s) = put { self.expr_put(ui, id, src, &s, None) }
     }
 }
-fn paint_code(s: &str) -> egui::text::LayoutJob {
+pub fn paint_code(s: &str) -> egui::text::LayoutJob {
     const KEYS: &[&str] = &["var", "let", "const", "if", "else", "for", "while", "do", "return", "function", "true", "false", "null", "undefined", "try", "catch", "throw", "switch", "case", "break", "continue", "new", "typeof", "in", "of", "class", "this", "default"];
     let mut j = egui::text::LayoutJob::default();
     let v: Vec<char> = s.chars().collect();
