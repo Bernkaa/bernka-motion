@@ -17,7 +17,7 @@ impl App {
         // Nama layer membedakan properti yang sama dari layer yang berbeda.
         let name = match &self.layer(lid) { Some(l) if g.kind == "text" && q.key == "text" => l.name.clone(), Some(l) => format!("{} {label}", l.name), None => label.to_string() };
         self.edit_comp("Add to Essential Graphics", false, |c| c.essential.push(Essential { name, prop: u }));
-        self.right = RightTab::Essential;
+        self.open_pane(crate::dock::Pane::Essential);
     }
     pub fn essential_menu(&mut self, ui: &mut Ui, l: &Layer, q: &Prop) {
         if l.root.find_prop(q.uid).is_some_and(|(g, _)| g.kind == essential::KIND) {

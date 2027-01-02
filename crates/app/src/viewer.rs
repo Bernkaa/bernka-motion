@@ -24,7 +24,6 @@ pub struct View {
     pub snap_lines: bool,
     pub lock_lines: bool,
     pub snap_grid: bool,
-    pub info: bool,
     /// Tampilan 3D petak aktif (lihat `views::VIEWS`), susunan petak, dan sumbu gizmo.
     pub eye: usize,
     pub eyes: [crate::views::Eye; 10],
@@ -36,7 +35,6 @@ pub struct View {
     pub layer: Option<u64>,
     /// Fast Previews: 0 Off, 1 Adaptive Resolution, 2 Draft, 3 Wireframe.
     pub fast: usize,
-    pub wins: crate::typo::Wins,
     pub raw: bool,
     /// Region of Interest: kiri, atas, kanan, bawah dalam piksel komposisi.
     pub roi: Option<[f64; 4]>,
@@ -56,7 +54,7 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, info: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, fast: 1, wins: Default::default(), raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, text: None, verts: Default::default(), area: Rect::ZERO }
+        View { zoom: 0.5, pan: Vec2::ZERO, fit: true, res: 0, guides: false, grid: false, overlay: true, channel: 0, checker: false, rulers: false, lines: true, snap_lines: true, lock_lines: false, snap_grid: false, eye: 0, eyes: crate::views::eyes(), layout: 0, panes: vec![], on: 0, axis: 0, layer: None, fast: 1, raw: false, roi: None, img: Rect::ZERO, line: None, tex: None, snap: None, shown: None, drag: None, pen: None, text: None, verts: Default::default(), area: Rect::ZERO }
     }
 }
 impl View {
@@ -376,7 +374,7 @@ impl App {
             });
             ui.add_space(12.);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(egui::RichText::new(format!("{}  Browse Templates", ic::SQUARES_FOUR)).color(BG)).fill(EMBER)).clicked() { self.right = RightTab::Library; self.search.clear() }
+                if ui.add(egui::Button::new(egui::RichText::new(format!("{}  Browse Templates", ic::SQUARES_FOUR)).color(BG)).fill(EMBER)).clicked() { self.open_pane(crate::dock::Pane::Library); self.search.clear() }
                 if ui.button(format!("{}  Open Project...", ic::FOLDER_OPEN)).clicked() { self.run(crate::cmds::Cmd::Open, ui.ctx()) }
                 if ui.button(format!("{}  Import File...", ic::DOWNLOAD_SIMPLE)).clicked() { self.run(crate::cmds::Cmd::Import, ui.ctx()) }
                 if ui.button(format!("{}  Open Sample", ic::SPARKLE)).clicked() { self.open_sample() }

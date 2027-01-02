@@ -60,7 +60,7 @@ cmds! {
     AddTemplate, "File>Templates", "Import Template or Preset...", None;
     ScriptRun, "File>Scripts", "Run Script File...", None;
     ScriptAdd, "File>Scripts", "Install Script File...", None;
-    ScriptEdit, "File>Scripts", "Open Script Editor", k(CS, Key::F11);
+    ScriptEdit, "File>Scripts", "Open Script Editor", k(CA, Key::F11);
     ScriptDir, "File>Scripts", "Open Scripts Folder", None;
     Quit, "File", "Exit", k(C, Key::Q);
     Undo, "Edit", "Undo", k(C, Key::Z);
@@ -296,7 +296,7 @@ cmds! {
     ResThird, "View>Resolution", "Third", None;
     ResQuarter, "View>Resolution", "Quarter", k(CAS, Key::J);
     Zoom100, "View", "Zoom to 100%", k(N, Key::Slash);
-    FullView, "View", "Maximize Viewer", k(N, Key::Backtick);
+    FullView, "View", "Maximize Panel Under Pointer", k(N, Key::Backtick);
     ChR, "View>Show Channel", "Red", k(A, Key::Num1);
     ChG, "View>Show Channel", "Green", k(A, Key::Num2);
     ChB, "View>Show Channel", "Blue", k(A, Key::Num3);
@@ -380,6 +380,8 @@ cmds! {
     WinChar, "Window", "Character", k(C, Key::Num6);
     WinPara, "Window", "Paragraph", k(C, Key::Num7);
     WinTrack, "Window", "Tracker", None;
+    WinScope, "Window", "Lumetri Scopes", None;
+    WinView, "Window", "Composition", None;
     SpaceNew, "Window>Workspace", "Save as New Workspace...", None;
     SpaceSave, "Window>Workspace", "Save Changes to This Workspace", None;
     Space1, "Window>Workspace", "Workspace 1", k(S, Key::F10);
@@ -527,6 +529,43 @@ impl App {
         }
     }
     /// Baca pintasan; dilewati saat pengguna mengetik.
+    /// Papan angka: 0 pratinjau, titik untuk suara saja, tambah dan kurang untuk putaran, skala, dan opasitas.
+    fn keypad(&mut self, ctx: &egui::Context) {
+        let list: Vec<(Key, M)> = ctx.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::Key { key, pressed: true, modifiers, repeat, .. } if !*repeat || matches!(key, Key::F23 | Key::F24) => Some((*key, *modifiers)), _ => None }).collect());
+        const PAD: [Key; 10] = [Key::F26, Key::F27, Key::F28, Key::F29, Key::F30, Key::F31, Key::F32, Key::F33, Key::F34, Key::F35];
+        let now = ctx.input(|i| i.time);
+        let id = egui::Id::new("nomor-layer");
+        for (k, m) in list {
+            // Nomor layer: angka yang diketik beruntun digabung, jadi 1 lalu 2 memilih layer 12.
+            let (n, t) = ctx.data(|d| d.get_temp::<(usize, f64)>(id)).filter(|x| now - x.1 < 0.8).unwrap_or((0, 0.));
+            if let Some(d) = PAD.iter().position(|p| *p == k).filter(|d| m.is_none() && (*d > 0 || n > 0)) {
+                let n = (n * 10 + d) % 10_000;
+                ctx.data_mut(|x| x.insert_temp(id, (n, now.max(t))));
+                if let Some(l) = self.cur().and_then(|c| c.layers.get(n - 1)).map(|l| l.id) { self.select(l, false); if self.cur().is_some_and(|c| c.layers.len() > 8) { self.tl.top = Some(l) } }
+                continue;
+            }
+            match k {
+                Key::F26 if m.is_none() => self.run(Cmd::Play, ctx),
+                // Shift+0 memakai pengaturan kedua di panel Preview.
+                Key::F26 if m.shift && !m.command => self.run(Cmd::PlayB, ctx),
+                Key::F21 if !m.command => if self.playing { self.stop() } else { self.start(true) },
+                Key::F23 | Key::F24 => {
+                    let d = if k == Key::F23 { 1. } else { -1. } * if m.shift { 10. } else { 1. };
+                    let (key, n) = match (m.command, m.alt) { (true, true) => ("opacity", "Opacity"), (true, false) => ("scale", "Scale"), (false, false) => ("rotation", "Rotation"), _ => continue };
+                    let (t, ids) = (self.time, self.sel.clone());
+                    self.edit_layers(n, true, &ids, |l| {
+                        if l.lock || !l.is_visual() { return }
+                        let lt = l.local(t);
+                        let p = l.tr_mut(key);
+                        let v: Vec<f64> = p.at(lt).comps().iter().map(|v| if key == "opacity" { (v + d).clamp(0., 100.) } else { v + d * if key == "scale" && *v < 0. { -1. } else { 1. } }).collect();
+                        let v = p.value.with_comps(&v);
+                        p.set(lt, v);
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
     pub fn shortcuts(&mut self, ctx: &egui::Context) {
         let typing = ctx.wants_keyboard_input();
         if self.dialog.is_some() || self.script_busy() {
@@ -556,6 +595,7 @@ impl App {
             return;
         }
         self.marker_keys(ctx);
+        self.keypad(ctx);
         if ctx.input(|i| i.key_pressed(Key::Escape)) { if self.paint.sketch.take().is_some() { self.say("Motion Sketch dibatalkan") } else if self.full { self.full = false } else { self.stop() } }
         if ctx.input(|i| i.key_pressed(Key::Backspace)) {
             self.run(Cmd::Delete, ctx);
@@ -793,7 +833,7 @@ impl App {
                 l.tr_mut("rotation_y").value = Value::Num(25.);
                 for (g, k, v) in [("text", "size", (size[0].min(size[1]) * 0.2).round()), ("geometry", "depth", (size[0].min(size[1]) * 0.05).round()), ("geometry", "bevel_size", 3.)] { if let Some(p) = l.root.child_mut(g).and_then(|g| g.prop_mut(k)) { p.value = Value::Num(v) } }
                 self.add_layer(l);
-                self.right = RightTab::Props;
+                self.open_pane(crate::dock::Pane::Props);
                 self.focus_text = true;
             }
             NewText => self.text_new([size[0] / 2., size[1] / 2.], None),
@@ -821,7 +861,7 @@ impl App {
                 // Sedikit miring supaya kedalamannya langsung terlihat.
                 if !matches!(c, NewSphere | NewPlane) { l.tr_mut("rotation_x").value = Value::Num(-20.); l.tr_mut("rotation_y").value = Value::Num(30.) }
                 self.add_layer(l);
-                self.right = RightTab::Props;
+                self.open_pane(crate::dock::Pane::Props);
             }
             NewScene => {
                 let mut l = Layer::new("3D Scene", LayerKind::Mesh, dur, size);
@@ -974,14 +1014,14 @@ impl App {
             Cut => ctx.send_viewport_cmd(egui::ViewportCommand::RequestCut),
             Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             Purge => { self.engine.clear(); self.stale(); self.say("Cache memori dikosongkan") }
-            WinProject => self.left = LeftTab::Project,
-            WinFx => self.left = LeftTab::Effects,
-            WinProps => self.right = RightTab::Props,
-            WinEss => self.right = RightTab::Essential,
+            WinProject => self.open_pane(crate::dock::Pane::Project),
+            WinFx => self.open_pane(crate::dock::Pane::Effects),
+            WinProps => self.open_pane(crate::dock::Pane::Props),
+            WinEss => self.open_pane(crate::dock::Pane::Essential),
             AddEss => match self.prop { Some((l, u)) => self.essential_add(l, u), None => self.err("Pilih sebuah properti di timeline dulu") },
-            WinLib => self.right = RightTab::Library,
-            WinTime => self.show_queue = false,
-            WinQueue => self.show_queue = true,
+            WinLib => self.open_pane(crate::dock::Pane::Library),
+            WinTime => { self.show_queue = false; self.open_pane(crate::dock::Pane::Timeline) }
+            WinQueue => { self.show_queue = true; self.open_pane(crate::dock::Pane::Timeline) }
             Measure => self.work("Measuring Performance", |_, _, t| bm_render::speed::report(std::time::Duration::from_millis(1500), &|a, b| t(a, b)), |a, s| a.dialog = Some(Dialog::Speed(s))),
             WhatsNew => ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/Bernkaa/bernka-motion/releases/tag/v{}", env!("CARGO_PKG_VERSION")))),
             CheckUpdate => { self.dialog = Some(Dialog::Update); self.check_update(ctx) }
@@ -998,7 +1038,7 @@ impl App {
                 Some(_) => self.err("Layer ini belum punya efek, animator teks, atau keyframe untuk disimpan"),
                 None => self.err("Pilih layer yang efek atau animasinya mau disimpan"),
             },
-            Presets => { self.right = RightTab::Library; if self.sel.is_empty() { if let Some(i) = self.cur().and_then(|c| c.layers.first()).map(|l| l.id) { self.select(i, false) } } }
+            Presets => { self.open_pane(crate::dock::Pane::Library); if self.sel.is_empty() { if let Some(i) = self.cur().and_then(|c| c.layers.first()).map(|l| l.id) { self.select(i, false) } } }
             Graph => self.tl.graph = !self.tl.graph,
             ZoomFit => self.view.fit = true,
             TlFit => self.tl.fit = true,
@@ -1016,7 +1056,7 @@ impl App {
             ToolPanCam => self.set_tool(Tool::PanCam),
             ToolDolly => self.set_tool(Tool::Dolly),
             Keys => self.dialog = Some(Dialog::Keys(crate::space::KeyEdit { q: String::new(), rec: None, note: String::new() })),
-            Guide => { self.prefs.seen_welcome = false; self.prefs.save(); self.sel.clear(); self.right = RightTab::Props }
+            Guide => { self.prefs.seen_welcome = false; self.prefs.save(); self.sel.clear(); self.open_pane(crate::dock::Pane::Props) }
             LogDir => { let _ = std::fs::create_dir_all(config_dir()); reveal(&crate::crash::log_path()) }
             About => self.dialog = Some(Dialog::About),
             _ => self.extra(c, ctx),

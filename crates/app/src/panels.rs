@@ -67,18 +67,7 @@ impl App {
     }
 
     // ---------- Kiri ----------
-    pub fn left_panel(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.left, LeftTab::Project, "Project");
-            ui.selectable_value(&mut self.left, LeftTab::Effects, "Effect Controls");
-        });
-        ui.separator();
-        match self.left {
-            LeftTab::Project => self.project_panel(ui),
-            LeftTab::Effects => self.effect_controls(ui),
-        }
-    }
-    fn project_panel(&mut self, ui: &mut Ui) {
+    pub fn project_panel(&mut self, ui: &mut Ui) {
         let p = self.proj.clone();
         // Kepala panel selalu dua baris: daftar yang bergeser membuat klik kedua mengenai tombol lain.
         let it = self.items.first().and_then(|i| p.item(*i));
@@ -219,7 +208,7 @@ impl App {
         }
     }
 
-    fn effect_controls(&mut self, ui: &mut Ui) {
+    pub fn effect_controls(&mut self, ui: &mut Ui) {
         let p = self.proj.clone();
         let Some((c, l)) = self.comp.and_then(|i| p.comp(i)).and_then(|c| Some((c, c.layer(*self.sel.last()?)?))) else {
             ui.weak("Pilih layer untuk melihat efeknya.");
@@ -406,23 +395,7 @@ impl App {
     }
 
     // ---------- Kanan ----------
-    pub fn right_panel(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.right, RightTab::Props, "Properties");
-            ui.selectable_value(&mut self.right, RightTab::Library, "Effects & Presets");
-            // Tab ini hanya tampil saat dipakai supaya deretnya tidak sesak.
-            if self.right == RightTab::Essential { ui.selectable_value(&mut self.right, RightTab::Essential, "Essential"); }
-        });
-        ui.separator();
-        match self.right {
-            RightTab::Library => self.library(ui),
-            RightTab::Essential => self.essential_panel(ui),
-            RightTab::Props => {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.props(ui));
-            }
-        }
-    }
-    fn props(&mut self, ui: &mut Ui) {
+    pub fn props(&mut self, ui: &mut Ui) {
         let p = self.proj.clone();
         let Some(c) = self.comp.and_then(|i| p.comp(i)) else {
             ui.weak("Belum ada komposisi.");
@@ -552,7 +525,7 @@ impl App {
         });
         if let Some(c) = run { self.run(c, ui.ctx()) }
     }
-    fn library(&mut self, ui: &mut Ui) {
+    pub fn library(&mut self, ui: &mut Ui) {
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(format!("{} Cari efek atau preset", ic::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
         let q = self.search.to_lowercase();
         let usable = self.sel.iter().any(|i| self.layer(*i).is_some_and(|l| l.root.child("effects").is_some()));
@@ -693,7 +666,7 @@ impl App {
             }
         });
         self.group = last;
-        self.left = LeftTab::Effects;
+        self.open_pane(crate::dock::Pane::Effects);
         if cut { self.say("Mask diubah ke Subtract: bagian di dalamnya yang diisi.") } else if bare { self.say("Buat mask di sekeliling benda yang ingin dihapus; bagian di dalamnya akan diisi.") }
         if let ("fx.stack", Some(g)) = (kind, last) { if let Some(l) = self.sel.last().copied() { self.open_designer(l, g) } }
     }

@@ -31,10 +31,13 @@
 | 1.3 | Pemutaran mengikuti waktu, panel Footage, marker, menu lengkap, penggaris dan garis bantu | Selesai; kelancaran di komputer pengguna menunggu laporan |
 | 1.4 | Pratinjau yang bertahan dan siap saat diam, panel Preview, gelombang suara, 97 efek dan kontrol baru, audit | Selesai; kelancaran di komputer pengguna menunggu laporan |
 | 1.5 | Seluruh daftar audit: Paint, tampilan 3D, feather per titik, pelacakan mask, 48 efek, gaya per huruf, ruang kerja, pintasan, proxy, Output Module | Selesai; dekode kartu grafis dan kelancaran di komputer pengguna menunggu laporan |
+| 1.6 | Path dan mask lengkap, teks langsung di gambar, timeline dan keyframe | Selesai |
+| 1.7 | Layer Styles, PSD yang tetap bisa diubah, Illustrator dan PDF, Essential Properties, Bend dan Advanced Pin | Selesai; `.mogrt` asli belum pernah diuji |
+| 1.8 | Skrip dan ScriptUI, panel bebas, Lumetri Scopes, panel Audio, papan angka | Selesai; skrip dari pembuat lain belum banyak diuji |
 
 Versi 0.19 sampai 0.23 adalah tahap pengerjaan dan terbit sekaligus sebagai 1.0.
 
-## Setelah 1.5
-Sisa yang belum ada tercatat di [audit](11-AUDIT-AFTER-EFFECTS.md). Kandidat berikutnya: memperluas impor `.aep` dari proyek nyata, efek 1.5 di GPU, panel yang bisa dilepas, Region of Interest yang mempercepat render, bentuk kuas khusus, skrip, tampilan HDR, Mesh Warp dan koreksi lensa di pelacak bidang.
+## Setelah 1.8
+Sisa yang belum ada tercatat di [audit](11-AUDIT-AFTER-EFFECTS.md). Kandidat berikutnya: memperluas impor `.aep` dari proyek nyata, efek 1.5 di GPU, Region of Interest yang mempercepat render, bentuk kuas khusus, tampilan HDR, Mesh Warp dan koreksi lensa di pelacak bidang.
 
 Urutan bisa berubah menurut masukan pengguna.

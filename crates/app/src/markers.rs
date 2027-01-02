@@ -58,11 +58,12 @@ impl App {
         let (mut hit, mut star) = (None, None);
         ctx.input(|i| for e in &i.events {
             match e {
+                // F22 = bintang di papan angka (lihat vendor/egui-winit).
+                egui::Event::Key { key: Key::F22, pressed: true, repeat: false, modifiers, .. } => star = Some(modifiers.alt),
                 // Dengan Shift, tombol logisnya bisa berupa tanda baca; tombol fisiknya tetap angka.
                 egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } if !modifiers.command && !modifiers.alt => {
                     if let Some(n) = NUM.iter().position(|k| k == key || Some(*k) == *physical_key) { hit = Some((n, modifiers.shift)) }
                 }
-                egui::Event::Text(s) if s == "*" => star = Some(i.modifiers.alt),
                 _ => {}
             }
         });

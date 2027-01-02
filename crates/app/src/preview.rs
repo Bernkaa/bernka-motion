@@ -255,17 +255,14 @@ impl App {
         if let Some(n) = del { self.snaps[n] = None; self.say(format!("Snapshot {} dihapus", n + 1)) }
         show.and_then(|n| self.snaps[n].clone())
     }
-    pub fn preview_panel(&mut self, ctx: &egui::Context) {
-        if !self.prefs.play.open { return }
+    pub fn preview_panel(&mut self, ui: &mut egui::Ui) {
         // Saat Shift+Spasi sedang memutar, kedua pengaturan sedang bertukar tempat.
         let other = self.play_tab != self.swapped;
-        let (mut p, mut open) = (if other { self.prefs.play_b.clone() } else { self.prefs.play.clone() }, true);
+        let mut p = if other { self.prefs.play_b.clone() } else { self.prefs.play.clone() };
         (p.idle, p.wave) = (self.prefs.play.idle, self.prefs.play.wave);
         let before = serde_json::to_string(&p).ok();
-        let at = self.view.area.left_top() + vec2(14., 30.);
+        let wide = ui.available_width().clamp(200., 420.);
         let res = ["Auto", "Full", "Half", "Third", "Quarter"];
-        egui::Window::new("Preview").open(&mut open).resizable(false).collapsible(false).default_pos(at).show(ctx, |ui| {
-            ui.set_width(286.);
             ui.horizontal(|ui| {
                 use crate::cmds::Cmd;
                 for (c, i, n) in [(Cmd::Home, ic::SKIP_BACK, "First Frame"), (Cmd::PrevFrame, ic::CARET_LEFT, "Previous Frame"), (Cmd::Play, if self.playing { ic::PAUSE } else { ic::PLAY }, "Play/Stop"), (Cmd::NextFrame, ic::CARET_RIGHT, "Next Frame"), (Cmd::End, ic::SKIP_FORWARD, "Last Frame"), (Cmd::PlayAudio, ic::MUSIC_NOTES, "Audio Only")] {
@@ -278,7 +275,7 @@ impl App {
             // Pengukur suara.
             let on = self.audio.sh.play.load(Relaxed);
             for c in 0..2 {
-                let (r, _) = ui.allocate_exact_size(vec2(286., 5.), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(wide, 5.), Sense::hover());
                 let v = if on { (self.audio.sh.peak[c].load(Relaxed) as f32 / 1000.).min(1.) } else { 0. };
                 ui.painter().rect_filled(r, 2., RAISED);
                 ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width() * v.sqrt(), r.height())), 2., if v > 0.98 { ROSE } else { MINT });
@@ -313,11 +310,9 @@ impl App {
                 let n = self.engine.cached(k).iter().filter(|f| (a..=z).contains(*f)).count();
                 ui.label(RichText::new(format!("{n} dari {} frame siap di memori", z - a + 1)).small().color(MUTED));
             }
-        });
-        if !open { self.prefs.play.open = false; self.prefs.save() }
         if serde_json::to_string(&p).ok() != before {
             (self.prefs.play.idle, self.prefs.play.wave) = (p.idle, p.wave);
-            if other { self.prefs.play_b = p } else { p.open = open; self.prefs.play = p }
+            if other { self.prefs.play_b = p } else { self.prefs.play = p }
             self.prefs.save();
         }
     }

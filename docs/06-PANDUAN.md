@@ -83,8 +83,33 @@ Font variabel punya kendali ketebalan di panel yang sama, dan animator teks puny
 ## Video 360 dan OpenEXR
 Kategori **Immersive Video** bekerja pada video equirectangular 2:1 dan menyambung di tepi serta kutubnya. Kategori **3D Channel** membaca kanal tambahan OpenEXR. Di Cryptomatte, tulis nama objeknya atau nyalakan Pick From Point.
 
+## Menyusun panel
+Seret nama panel ke tepi panel lain untuk membaginya, atau ke tengahnya untuk menumpuk sebagai tab. Lepaskan sambil menahan Ctrl supaya panelnya mengambang. Composition dan Timeline tidak punya deret tab; seret pegangan titik-titik di pojok kanan atasnya.
+
+Klik kanan nama panel untuk Close Panel, Undock Panel, Move to Separate Window, dan Maximize Panel. Panel yang ditutup dibuka lagi dari menu Window. Bila susunannya berantakan, pilih Window > Workspace > Reset Workspace to Saved Layout.
+
+## Skrip
+File > Scripts > Run Script File menjalankan berkas `.jsx` atau `.js`. Install Script File menyalinnya ke menu supaya tinggal diklik. Untuk menulis sendiri, buka Script Editor (Ctrl+Alt+F11); tombol Samples memuat contoh yang bisa diubah.
+
+```js
+var comp = app.project.activeItem;
+app.beginUndoGroup("Judul");
+var t = comp.layers.addText("Halo");
+var p = t.property("Position");
+p.setValueAtTime(0, [0, 540]);
+p.setValueAtTime(1, [960, 540]);
+p.setTemporalEaseAtKey(2, [new KeyframeEase(0, 80)]);
+app.endUndoGroup();
+```
+
+Yang didukung: `app.project`, `items`, `CompItem`, `layers`, `property` dengan nama tampilan maupun nama internal (`ADBE ...`), keyframe dan ease, ekspresi, efek, mask, shape, teks, marker, `renderQueue.items.add`, `File` untuk membaca, dan jendela ScriptUI.
+
+Yang belum: skrip terkunci `.jsxbin`, `app.executeCommand`, `#include`, `system.callSystem`, soket, preset `.ffx`, gambar di dalam jendela, dan panel yang menempel di susunan panel. Skrip yang memakainya berhenti dengan pesan yang menyebut nama dan barisnya; Ctrl+Z membatalkan yang sudah dikerjakan.
+
+Skrip bisa membaca berkas Anda, jadi jalankan hanya yang Anda percayai. Menulis berkas dikunci sampai Anda menyalakan Preferences > Scripting > Allow Scripts to Write Files.
+
 ## Ruang kerja dan pintasan
-- Window > **Workspace** berisi tujuh susunan. Atur panel sesuka Anda, lalu Save as New Workspace.
+- Window > **Workspace** berisi sepuluh susunan. Atur panel sesuka Anda, lalu Save as New Workspace.
 - **F1** membuka daftar pintasan. Klik sebuah pintasan dan tekan tombol barunya. Delete mengosongkan, Reset All mengembalikan semuanya.
 - Ctrl+Spasi mencari perintah atau efek lalu langsung memasangnya.
 

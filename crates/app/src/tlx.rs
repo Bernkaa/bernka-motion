@@ -178,7 +178,7 @@ impl App {
         self.edit("Replace Layer Source", false, |p| for i in ids { if ops::replace_source(p, cid, *i, item) { n += 1 } });
         if n == 0 { self.err("Isi layer ini tidak bisa diganti dengan item itu") } else { self.say_undo("Isi layer diganti. Animasi dan efeknya tetap.") }
     }
-    pub fn tl_cmd(&mut self, c: Cmd, ctx: &egui::Context) {
+    pub fn tl_cmd(&mut self, c: Cmd, _: &egui::Context) {
         let (ids, t) = (self.sel.clone(), self.time);
         match c {
             Cmd::ReplaceSrc => if let Some(i) = self.items.iter().copied().find(|i| self.proj.item_size(*i).is_some()) { self.replace_src(&ids, i) },
@@ -224,7 +224,7 @@ impl App {
                 let on = ids.first().and_then(|i| self.layer(*i)).and_then(|l| l.root.child("material")?.prop("cast")).is_some_and(|p| p.value.num() > 0.5);
                 self.edit_layers("Casts Shadows", false, &ids, |l| if let Some(g) = l.root.child_mut("material") { if let Some(p) = g.prop_mut("cast") { p.value = Value::Num(!on as u8 as f64) } });
             }
-            Cmd::Space1 | Cmd::Space2 | Cmd::Space3 => { let v = self.spaces(); if let Some(s) = v.get(match c { Cmd::Space1 => 0, Cmd::Space2 => 1, _ => 2 }) { self.space_use(ctx, s); self.say(format!("Workspace: {}", s.name)) } }
+            Cmd::Space1 | Cmd::Space2 | Cmd::Space3 => { let v = self.spaces(); if let Some(s) = v.get(match c { Cmd::Space1 => 0, Cmd::Space2 => 1, _ => 2 }) { self.space_use(s); self.say(format!("Workspace: {}", s.name)) } }
             Cmd::CloseTab => if let Some(i) = self.comp { self.close_tab(i) },
             Cmd::LastComp => if let Some(i) = self.was.filter(|i| self.proj.comp(*i).is_some()) { self.open_comp(i) },
             _ => self.dialog = Some(Dialog::Mini),

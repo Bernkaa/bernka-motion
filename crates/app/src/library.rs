@@ -88,7 +88,7 @@ impl App {
                 Ok(to)
             });
             return match r {
-                Ok(f) => { self.lib.refresh(); self.right = RightTab::Library; self.open_template(&f) }
+                Ok(f) => { self.lib.refresh(); self.open_pane(crate::dock::Pane::Library); self.open_template(&f) }
                 Err(e) => self.err(e),
             };
         }
@@ -100,7 +100,7 @@ impl App {
             Ok(q.name)
         });
         match r {
-            Ok(n) => { self.lib.refresh(); self.right = RightTab::Library; self.say(format!("Preset {n} masuk ke My Presets")) }
+            Ok(n) => { self.lib.refresh(); self.open_pane(crate::dock::Pane::Library); self.say(format!("Preset {n} masuk ke My Presets")) }
             Err(e) => self.err(e),
         }
     }
@@ -133,7 +133,7 @@ impl App {
                 template::pack(&p, comp, &name, &note, fields, &png, &out)
             })();
             let _ = tx.send(Msg::Do(Box::new(move |a: &mut App| match r {
-                Ok(()) => { a.lib.refresh(); a.right = RightTab::Library; a.search.clear(); a.say(format!("Template {name} tersimpan di My Templates. Klik kanan > Show in Folder untuk membagikan berkasnya.")) }
+                Ok(()) => { a.lib.refresh(); a.open_pane(crate::dock::Pane::Library); a.search.clear(); a.say(format!("Template {name} tersimpan di My Templates. Klik kanan > Show in Folder untuk membagikan berkasnya.")) }
                 Err(e) => a.err(format!("Template gagal disimpan: {e}")),
             })));
         });

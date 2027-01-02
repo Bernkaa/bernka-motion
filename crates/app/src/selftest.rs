@@ -99,7 +99,7 @@ impl App {
                 self.set_time(2.9);
                 next = true;
             }
-            11 if ready && t.frames > 5 => { self.right = RightTab::Library; self.sel.clear(); next = true }
+            11 if ready && t.frames > 5 => { self.open_pane(crate::dock::Pane::Library); self.sel.clear(); next = true }
             12 if t.frames > 150 => snap("4-vertikal"),
             13 => {
                 self.add_template("kutipan");

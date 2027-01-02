@@ -1,6 +1,6 @@
 # Audit terhadap After Effects
 
-Disusun ulang 2 Januari 2027 untuk versi 1.7, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 388 ada, 257 sebagian, 116 belum; 19 lagi tidak berlaku.
+Disusun ulang 3 Januari 2027 untuk versi 1.8, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 394 ada, 255 sebagian, 112 belum; 19 lagi tidak berlaku.
 
 "Ada" berarti berfungsi untuk tujuan yang sama, bukan hasil yang identik. Kendali efek After Effects dibandingkan dari pengetahuan tentang efeknya, bukan dari aplikasinya yang dibuka berdampingan.
 
@@ -43,7 +43,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.7, per item, terhadap daftar perintah
 | Dependencies > Find Missing Effects, Find Missing Fonts | Belum | Sedang | Efek atau font yang hilang tidak bisa dicari lewat menu |
 | Dependencies > Find Missing Footage | Ada | - |  |
 | Watch Folder | Belum | Rendah | Render otomatis dari folder bersama |
-| Scripts (Run Script File, Install Script File, ScriptUI) | Belum | Tinggi | Tidak ada mesin skrip |
+| Scripts (Run Script File, Install Script File, ScriptUI) | Sebagian | Sedang | Run, Install, editor, dan ScriptUI ada. Belum: .jsxbin, executeCommand, #include, preset .ffx, dan panel skrip yang menempel |
 | Create Proxy > Still | Belum | Rendah | Hanya proxy video |
 | Create Proxy > Movie | Ada | - |  |
 | Set Proxy > File, None | Ada | - |  |
@@ -202,17 +202,17 @@ Disusun ulang 2 Januari 2027 untuk versi 1.7, per item, terhadap daftar perintah
 | Item | Status | Prioritas | Catatan |
 |---|---|---|---|
 | Align | Sebagian | Sedang | Align dan Distribute ada, selalu terhadap komposisi. Align to Selection serta Distribute menurut tepi belum ada |
-| Audio | Sebagian | Sedang | Meter suara ada di panel Preview. Panel Audio sendiri dan slider kiri/kanan belum ada; menunya hanya membuka Properties |
+| Audio | Ada | - |  |
 | Character, Paragraph, Info, Preview, Tracker, Effects & Presets, Effect Controls, Project, Render Queue, Timeline | Ada | - |  |
 | Brushes, Paint (sebagai panel) | Belum | Sedang | Hanya baris pengaturan saat alat dipakai |
 | Content-Aware Fill (panel) | Sebagian | Sedang | Menjadi efek dengan hasil langsung, tanpa Reference Frame |
 | Essential Graphics | Sebagian | Sedang | Daftar properti, ganti nama, urutan, dan Export Template sendiri (.bmtemplate) ada. Menulis berkas .mogrt dan kelompok kendali belum |
 | Mask Interpolation, Motion Sketch, Smoother, Wiggler | Sebagian | Rendah | Ada sebagai dialog di menu Animation |
 | Layer, Footage, Flowchart sebagai panel yang bisa diletakkan | Belum | Rendah | Menempati viewer bergantian |
-| Lumetri Scopes (Waveform, Vectorscope, Histogram, Parade) | Sebagian | Sedang | Parade, Waveform, Hue/Saturation, dan Histogram hanya ada di desainer Looks, tidak sebagai panel untuk komposisi |
+| Lumetri Scopes (Waveform, Vectorscope, Histogram, Parade) | Ada | - |  |
 | Media Browser, Learn, Libraries, Progress, Metadata, Review with Frame.io, Assistant | Belum | Rendah | Sebagian terikat layanan Adobe |
 | Extensions (UXP/CEP) | Tidak berlaku | - | Terikat ekosistem Adobe |
-| Workspace | Sebagian | Tinggi | Tujuh bawaan dan susunan sendiri, tetapi panel tidak bisa dilepas, ditumpuk, atau dipindah |
+| Workspace | Ada | - |  |
 | Properties | Ada | - |  |
 
 ## Menu Help
@@ -828,14 +828,14 @@ Disusun ulang 2 Januari 2027 untuk versi 1.7, per item, terhadap daftar perintah
 | Info, Preview, Audio, Effects & Presets, Character, Paragraph, Effect Controls, Project, Render Queue | Ada | - |  |
 | Pindah ruang kerja (Shift+F10, F11, F12) | Ada | - |  |
 | Tutup panel/viewer (Ctrl+W) | Ada | - |  |
-| Perbesar panel (`) | Ada | - | Hanya viewer |
+| Perbesar panel (`) | Ada | - |  |
 | Pindah Composition/Timeline (\) | Belum | Rendah | Belum ada |
 | Composition Mini-Flowchart (Tab), komposisi terakhir (Shift+Esc) | Ada | - |  |
 | Work area B/N, Ctrl+Alt+B, Trim Comp, New Comp from Selection | Ada | - |  |
 | J/K, Home/End, Page Up/Down, Shift, Ctrl+Panah, I/O, D | Ada | - |  |
 | In/Out point berikutnya (Ctrl+Alt+Shift+Kiri/Kanan) | Ada | - |  |
 | Spasi, Shift+Spasi | Ada | - |  |
-| Numpad 0, Shift+Numpad 0, Alt+Numpad 0, Numpad . dan * terpisah | Belum | Tinggi | Papan angka dianggap sama dengan angka biasa |
+| Numpad 0, Shift+Numpad 0, Alt+Numpad 0, Numpad . dan * terpisah | Ada | - |  |
 | Scrub audio (Ctrl+tarik) | Ada | - |  |
 | Snapshot F5 sampai F8 | Ada | - |  |
 | Fast Previews (Ctrl+Alt+1 sampai 5) | Ada | - |  |
@@ -855,7 +855,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.7, per item, terhadap daftar perintah
 | Menekan tombol alat berulang untuk berganti ragam | Sebagian | Sedang | Q, G, dan C perlu berputar antar bentuk seperti AE |
 | Zoom Tool (Z) | Belum | Rendah | Belum ada |
 | New Solid, Null, Adjustment, Text, Light, Camera, Layer Settings | Ada | - |  |
-| Pilih layer menurut nomor (papan angka) | Belum | Sedang | Belum ada |
+| Pilih layer menurut nomor (papan angka) | Ada | - |  |
 | Layer atas/bawah (Ctrl+Atas/Bawah), Lock, Unlock, [ ] Alt+[ Alt+] | Ada | - |  |
 | F4 dan Shift+F4 (kolom Switches/Modes, Parent) | Ada | - |  |
 | Kualitas (Ctrl+U), Sampling (Alt+B) | Ada | - |  |
@@ -867,7 +867,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.7, per item, terhadap daftar perintah
 | Alt+Shift+huruf menambah keyframe | Sebagian | Rendah | P, S, R, T saja |
 | Nilai pasti: Ctrl+Shift+P, Ctrl+Shift+R, Ctrl+Shift+O, Ctrl+Alt+O | Belum | Rendah | Belum ada |
 | Panah 1 piksel, Shift+Panah 10 piksel | Ada | - |  |
-| Numpad + dan - untuk putaran, skala, opasitas | Belum | Sedang | Belum ada |
+| Numpad + dan - untuk putaran, skala, opasitas | Ada | - |  |
 | Klik dua kali alat Selection/Rotation untuk mengembalikan nilai | Belum | Rendah | Belum ada |
 | Fit to Comp, Width, Height, Center | Ada | - |  |
 | F10, F11, F12 untuk tampilan 3D | Sebagian | Rendah | Ada; Esc ke tampilan sebelumnya belum |

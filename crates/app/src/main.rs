@@ -3,6 +3,7 @@ mod cmds;
 mod crash;
 mod designer;
 mod dialogs;
+mod dock;
 mod engine;
 mod essential;
 mod graph;
@@ -12,6 +13,7 @@ mod nulls;
 mod prefs;
 mod preview;
 mod queue;
+mod scopes;
 mod script;
 mod panels;
 mod paint;
@@ -136,9 +138,7 @@ impl eframe::App for App {
         }
 
         let fr = |m: f32| egui::Frame::none().fill(PANEL).inner_margin(m);
-        if self.full {
-            egui::CentralPanel::default().frame(fr(0.)).show(ctx, |ui| self.viewer(ui));
-        } else {
+        if !self.full {
         egui::TopBottomPanel::top("menu").frame(fr(4.)).show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 for m in cmds::MENUS {
@@ -152,22 +152,8 @@ impl eframe::App for App {
         });
         egui::TopBottomPanel::top("tools").frame(fr(5.)).show(ctx, |ui| self.toolbar(ui));
         egui::TopBottomPanel::bottom("hint").frame(egui::Frame::none().fill(BG).inner_margin(egui::Margin::symmetric(8., 3.))).show(ctx, |ui| self.hint_bar(ui));
-        let sc = ctx.screen_rect().size();
-        egui::TopBottomPanel::bottom("timeline").frame(fr(0.).inner_margin(egui::Margin { top: 5., ..Default::default() })).resizable(true).default_height((sc.y * 0.35).clamp(200., 380.)).height_range(120. ..=ctx.screen_rect().height() * 0.75).show(ctx, |ui| {
-            // Isi digambar di area tetap supaya tidak pernah mendorong tinggi panel.
-            let r = ui.available_rect_before_wrap();
-            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r));
-            c.set_clip_rect(r.intersect(ui.clip_rect()));
-            self.timeline(&mut c);
-            ui.allocate_rect(r, egui::Sense::hover());
-        });
-        egui::SidePanel::left("left").frame(fr(8.)).resizable(true).default_width((sc.x * 0.19).clamp(215., 300.)).width_range(200. ..=520.).show(ctx, |ui| self.left_panel(ui));
-        egui::SidePanel::right("right").frame(fr(8.)).resizable(true).default_width((sc.x * 0.2).clamp(240., 310.)).width_range(230. ..=520.).show(ctx, |ui| self.right_panel(ui));
-        egui::CentralPanel::default().frame(fr(0.)).show(ctx, |ui| self.viewer(ui));
         }
-        self.typo_windows(ctx);
-        self.info_panel(ctx);
-        self.preview_panel(ctx);
+        egui::CentralPanel::default().frame(fr(0.)).show(ctx, |ui| self.dock_ui(ui));
         self.designer(ctx);
         self.script_ui(ctx);
         self.dialogs(ctx);

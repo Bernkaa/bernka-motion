@@ -106,7 +106,7 @@ impl App {
     // ---------- Seleksi Kuas ----------
     pub fn start_roto(&mut self) {
         match self.one().filter(|l| !l.lock).map(Self::is_clip) {
-            Some(true) => { self.set_tool(Tool::Roto); self.left = LeftTab::Effects; self.say("Coret bagian dalam objek. Tahan Alt untuk membuang bagian yang ikut terpilih.") }
+            Some(true) => { self.set_tool(Tool::Roto); self.open_pane(crate::dock::Pane::Effects); self.say("Coret bagian dalam objek. Tahan Alt untuk membuang bagian yang ikut terpilih.") }
             _ => self.err("Pilih satu layer video atau gambar dulu"),
         }
     }
@@ -157,7 +157,7 @@ impl App {
         let Some(fx) = self.ensure_fx(lid, "fx.roto") else { return };
         self.group = Some(fx);
         self.set_tool(Tool::Roto);
-        self.left = LeftTab::Effects;
+        self.open_pane(crate::dock::Pane::Effects);
         self.work("Selecting Subject", move |p, e, _| {
             let src = vfx::Source::new(p, cid, lid, fx).ok_or("Layer tidak ditemukan")?;
             let c = p.comp(cid).ok_or("Komposisi tidak ditemukan")?;
@@ -182,7 +182,7 @@ impl App {
         if !add && old.is_none() { return self.err("Pilih bendanya dulu, baru kurangi bagian yang tidak perlu") }
         let Some(fx) = self.ensure_fx(lid, "fx.roto") else { return };
         self.group = Some(fx);
-        self.left = LeftTab::Effects;
+        self.open_pane(crate::dock::Pane::Effects);
         self.work("Selecting Object", move |p, e, _| {
             let src = vfx::Source::new(p, cid, lid, fx).ok_or("Layer tidak ditemukan")?;
             let c = p.comp(cid).ok_or("Komposisi tidak ditemukan")?;
@@ -266,7 +266,7 @@ impl App {
             a.edit_layers("Track Mask", true, &[lid], |l| if let Some(p) = l.root.find_group_mut(mask).and_then(|g| g.prop_mut("mode")) { p.value = Value::Num(4.) });
             a.sel = vec![lid];
             a.group = Some(fx);
-            a.left = LeftTab::Effects;
+            a.open_pane(crate::dock::Pane::Effects);
             a.set_tool(Tool::Select);
             a.dialog = Some(Dialog::PlanarUse { layer: lid, fx, mask, info: match lost { None => format!("{n} frame terlacak."), Some(k) => format!("{n} frame terlacak. Pelacakan berhenti di frame {} karena permukaannya hilang atau tertutup.", k + 1) } });
         });
@@ -455,7 +455,7 @@ impl App {
         self.sel.clear();
         self.add_layer(l);
         self.set_tool(Tool::Select);
-        if kind == LayerKind::Text { self.right = RightTab::Props; self.focus_text = true }
+        if kind == LayerKind::Text { self.open_pane(crate::dock::Pane::Props); self.focus_text = true }
     }
 
     // ---------- Boneka ----------

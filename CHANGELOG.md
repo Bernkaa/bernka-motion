@@ -1,5 +1,29 @@
 # Catatan perubahan
 
+## 1.8.0 (3 Januari 2027)
+Fokus: tiga item prioritas tinggi terakhir dari audit, yaitu skrip, panel yang bebas disusun, dan papan angka.
+
+**Skrip**
+- **File > Scripts** menjalankan skrip `.jsx` gaya After Effects: membuat komposisi dan layer, mengatur properti, keyframe, ease, ekspresi, efek, mask, shape, teks, marker, dan Render Queue
+- **Jendela skrip (ScriptUI)**: dialog dan panel dengan tombol, kotak isian, daftar, slider, dan pilihan. Panel tetap terbuka selama bekerja
+- **Script Editor** (Ctrl+Alt+F11) untuk menulis dan mencoba skrip; galat menunjukkan nomor barisnya
+- **Install Script File** menaruh skrip di menu. Empat contoh disertakan: Ease Panel, Grid Duplicate, Rename Layers, Stagger Layers
+- Satu kali jalan menjadi satu langkah Undo. Skrip tidak bisa menjalankan program lain atau menghapus berkas, dan baru boleh menulis berkas bila diizinkan di Preferences > Scripting
+
+**Panel**
+- **Seret tab panel ke mana saja**: ke tepi panel lain untuk membaginya, ke tengah untuk menumpuknya, atau ke luar supaya mengambang
+- **Move to Separate Window** memindahkan panel ke jendela sendiri, misalnya di monitor kedua
+- Panel Composition dan Timeline dipindah lewat pegangan titik-titik di pojok kanan atasnya
+- Tombol ` memaksimalkan panel di bawah penunjuk, bukan hanya gambarnya
+- Susunan terakhir diingat saat aplikasi dibuka lagi; Workspace menyimpan seluruh susunannya
+- Panel baru **Lumetri Scopes** (waveform, parade, vectorscope, histogram) dan **Audio** (meter dB dan level layer)
+- Workspace baru: Color, Essential Graphics, dan Audio
+
+**Papan angka**
+- 0 memutar, Shift+0 memakai pengaturan kedua, titik untuk suara saja, bintang menambah marker
+- Angka 1 sampai 9 memilih layer menurut nomornya; ketik beruntun untuk nomor dua angka
+- Tambah dan kurang memutar layer 1 derajat; dengan Ctrl mengubah skala, dengan Ctrl+Alt mengubah opasitas. Shift melipatkannya sepuluh kali
+
 ## 1.7.0 (2 Januari 2027)
 Fokus: gaya layer, berkas Photoshop dan Illustrator, serta item prioritas tinggi berikutnya dari audit.
 

@@ -1,4 +1,5 @@
 //! Perintah menu File, Edit, Layer, Animation, dan View yang tidak memerlukan alat khusus, beserta dialognya.
+use crate::dock::Pane;
 use crate::cmds::Cmd;
 use crate::dialogs::{primary, window};
 use crate::state::*;
@@ -81,7 +82,7 @@ impl App {
         if last.is_none() { return self.err("Pilih layer gambar, solid, shape, atau teks dulu") }
         self.tl.open.extend(open);
         self.group = last;
-        self.left = LeftTab::Effects;
+        self.open_pane(crate::dock::Pane::Effects);
     }
     fn style_all(&mut self) {
         let (ids, s) = (self.sel.clone(), self.size());
@@ -209,7 +210,7 @@ impl App {
             EveryFrame => self.every_frame,
             IdleCache => self.prefs.play.idle,
             CacheFirst => self.prefs.play.cache_first,
-            WinPreview | WinPrev => self.prefs.play.open,
+            WinPreview | WinPrev => self.pane_open(Pane::Preview),
             TlWave => self.prefs.play.wave,
             FullView => self.full,
             ChR | ChG | ChB | ChA => self.view.channel == match c { ChR => 1, ChG => 2, ChB => 3, _ => 4 },
@@ -238,11 +239,20 @@ impl App {
             VControls => self.view.overlay,
             VChecker => self.view.checker,
             Graph => self.tl.graph,
-            WinInfo => self.view.info,
-            WinAlign => self.view.wins.align,
-            WinChar => self.view.wins.character,
-            WinPara => self.view.wins.paragraph,
-            WinTrack => self.view.wins.tracker,
+            WinInfo => self.pane_open(Pane::Info),
+            WinAlign => self.pane_open(Pane::Align),
+            WinChar => self.pane_open(Pane::Character),
+            WinPara => self.pane_open(Pane::Paragraph),
+            WinTrack => self.pane_open(Pane::Tracker),
+            WinAudio => self.pane_open(Pane::Audio),
+            WinScope => self.pane_open(Pane::Scopes),
+            WinView => self.pane_open(Pane::Viewer),
+            WinProject => self.pane_open(Pane::Project),
+            WinFx => self.pane_open(Pane::Effects),
+            WinProps => self.pane_open(Pane::Props),
+            WinLib => self.pane_open(Pane::Library),
+            WinEss => self.pane_open(Pane::Essential),
+            WinTime => self.pane_open(Pane::Timeline),
             ResAuto => self.view.res == 0,
             ResFull => self.view.res == 1,
             ResHalf => self.view.res == 2,
@@ -283,7 +293,7 @@ impl App {
             MoveStart | MoveEnd | Later | Earlier | Later10 | Earlier10 | WorkSel => some,
             KeysLeft10 | KeysRight10 => !self.keys.is_empty(),
             IdleCache | CacheFirst | WinPreview | WinPrev | TlWave | FullView | Zoom100 | ChR | ChG | ChB | ChA => true,
-            CloseProj | SaveCopy | IncSave | Merge | Unused | PurgeAll | WinReset | WinInfo | WinAlign | WinAudio | WinChar | WinPara | WinTrack | VRulers | VGuides | VSnapGuides | VLockGuides | VGrid | VSnapGrid | VSafe | VControls | VChecker => true,
+            CloseProj | SaveCopy | IncSave | Merge | Unused | PurgeAll | WinReset | WinInfo | WinAlign | WinAudio | WinChar | WinPara | WinTrack | WinScope | WinView | VRulers | VGuides | VSnapGuides | VLockGuides | VGrid | VSnapGrid | VSafe | VControls | VChecker => true,
             Revert => self.path.is_some() && self.dirty(),
             Collect => !self.proj.items.is_empty() && self.task.is_none(),
             FromSel => self.items.iter().any(|i| self.proj.item_size(*i).is_some()),
@@ -400,7 +410,7 @@ impl App {
             AutoTrace => self.dialog = Some(Dialog::Tool(Tool::Trace(Default::default()))),
             MarkersSrc => self.markers_from_source(),
             SpaceNew => self.dialog = Some(Dialog::Tool(Tool::Space(String::new()))),
-            SpaceSave => { let n = self.prefs.space.clone(); self.space_save(ctx, &n) }
+            SpaceSave => { let n = self.prefs.space.clone(); self.space_save(&n) }
             OpenLayer => if let [i] = ids[..] { self.open_layer(i) },
             _ if view_no(c).is_some() => self.set_eye(view_no(c).unwrap_or(0)),
             _ if lay_no(c).is_some() => self.set_layout(lay_no(c).unwrap_or(0)),
@@ -420,9 +430,9 @@ impl App {
             PlayAudio => if self.playing { self.stop() } else { self.start(true) },
             IdleCache => { self.prefs.play.idle = !self.prefs.play.idle; self.prefs.save() }
             CacheFirst => { self.prefs.play.cache_first = !self.prefs.play.cache_first; self.prefs.save() }
-            WinPreview | WinPrev => { self.prefs.play.open = !self.prefs.play.open; self.prefs.save() }
+            WinPreview | WinPrev => self.toggle_pane(Pane::Preview),
             TlWave => { self.prefs.play.wave = !self.prefs.play.wave; self.prefs.save() }
-            FullView => { self.full = !self.full; if self.full { self.say("Tekan ` atau Esc untuk kembali") } }
+            FullView => self.maximize(ctx),
             ChR | ChG | ChB | ChA => { let n = match c { ChR => 1, ChG => 2, ChB => 3, _ => 4 }; self.view.channel = if self.view.channel == n { 0 } else { n } }
             Zoom100 => { (self.view.zoom, self.view.fit, self.view.pan) = (1., false, egui::Vec2::ZERO) }
             MoveStart => self.edit_layers("Move to Start", false, &ids, |l| l.shift(-l.tin)),
@@ -606,7 +616,7 @@ impl App {
                 self.edit_layers("Set Focus Distance", false, &[cam], |l| { let lt = l.local(t); if let Some(q) = l.root.child_mut("camera").and_then(|g| g.prop_mut("focus")) { q.set(lt, Value::Num(d.max(1.))) } });
                 self.say(format!("Jarak fokus kamera: {d:.0} px"));
             },
-            ShowSource => if let Some(LayerKind::Item(i)) = ids.first().and_then(|i| self.layer(*i)).map(|l| l.kind.clone()) { self.left = LeftTab::Project; self.item_search.clear(); self.items = vec![i] },
+            ShowSource => if let Some(LayerKind::Item(i)) = ids.first().and_then(|i| self.layer(*i)).map(|l| l.kind.clone()) { self.open_pane(crate::dock::Pane::Project); self.item_search.clear(); self.items = vec![i] },
             // ---------- Effect dan Animation ----------
             FxLast => if let Some((k, _)) = last_fx(self) { self.add_effect(&k, ctx) },
             FxNone => { self.edit_layers("Remove All Effects", false, &ids, |l| if let Some(g) = l.root.child_mut("effects") { g.items.retain(|n| matches!(n, Node::Group(g) if g.kind == "fx.styles")) }); self.group = None }
@@ -664,13 +674,15 @@ impl App {
             VSafe => self.view.guides = !self.view.guides,
             VControls => self.view.overlay = !self.view.overlay,
             VChecker => self.view.checker = !self.view.checker,
-            WinInfo => self.view.info = !self.view.info,
-            WinAlign | WinChar | WinPara | WinTrack => { let w = &mut self.view.wins; let b = match c { WinAlign => &mut w.align, WinChar => &mut w.character, WinPara => &mut w.paragraph, _ => &mut w.tracker }; *b = !*b }
-            WinAudio => {
-                self.right = RightTab::Props;
-                if self.sel.is_empty() { self.say("Pilih layer dulu; volumenya muncul di panel Properties") }
-            }
-            WinReset => self.space_reset(ctx),
+            WinInfo => self.toggle_pane(Pane::Info),
+            WinAlign => self.toggle_pane(Pane::Align),
+            WinChar => self.toggle_pane(Pane::Character),
+            WinPara => self.toggle_pane(Pane::Paragraph),
+            WinTrack => self.toggle_pane(Pane::Tracker),
+            WinAudio => self.toggle_pane(Pane::Audio),
+            WinScope => self.toggle_pane(Pane::Scopes),
+            WinView => self.open_pane(Pane::Viewer),
+            WinReset => self.space_reset(),
             _ => debug_assert!(false, "perintah {c:?} belum dilayani, {fd}"),
         }
     }
@@ -1123,7 +1135,7 @@ impl App {
                     ui.add_space(8.);
                     ok |= ui.add_enabled(!s.trim().is_empty(), primary("OK")).clicked();
                 });
-                if ok && !s.trim().is_empty() { let n = s.trim().to_string(); self.space_save(ctx, &n) } else { ok = false }
+                if ok && !s.trim().is_empty() { let n = s.trim().to_string(); self.space_save(&n) } else { ok = false }
                 keep
             }
             Tool::Trace(o) => {
@@ -1245,20 +1257,16 @@ impl App {
         self.keys.iter().any(|k| self.layer(k.layer).and_then(|l| l.root.find_prop(k.prop)).is_some_and(|(_, p)| p.spatial()))
     }
     /// Panel Info: koordinat dan warna di bawah kursor.
-    pub fn info_panel(&mut self, ctx: &egui::Context) {
-        if !self.view.info { return }
-        let Some(c) = self.cur() else { return };
+    pub fn info_panel(&mut self, ui: &mut Ui) {
+        let Some(c) = self.cur() else { ui.label(RichText::new("Belum ada komposisi.").color(MUTED)); return };
         let (w, h, img, z) = (c.w, c.h, self.view.img, self.view.zoom);
-        let m = ctx.input(|i| i.pointer.hover_pos()).filter(|m| self.view.area.contains(*m));
+        let m = ui.input(|i| i.pointer.hover_pos()).filter(|m| self.view.area.contains(*m));
         let at = m.map(|m| [((m.x - img.left()) / z).floor() as i64, ((m.y - img.top()) / z).floor() as i64]);
         let px = at.filter(|a| a[0] >= 0 && a[1] >= 0 && a[0] < w as i64 && a[1] < h as i64).and_then(|a| {
             let i: Arc<egui::ColorImage> = self.engine.near(&self.frame_key()?, 2)?.1;
             let (x, y) = (a[0] as usize * i.size[0] / w as usize, a[1] as usize * i.size[1] / h as usize);
             i.pixels.get(y * i.size[0] + x).copied()
         });
-        let mut open = true;
-        egui::Window::new("Info").open(&mut open).resizable(false).collapsible(false).default_pos(self.view.area.right_top() + vec2(-250., 30.)).default_width(220.).show(ctx, |ui| {
-            ui.set_min_width(210.);
             ui.horizontal(|ui| {
                 let (b, _) = ui.allocate_exact_size(vec2(34., 34.), Sense::hover());
                 ui.painter().rect(b, 3., px.unwrap_or(BG), Stroke::new(1f32, LINE));
@@ -1269,8 +1277,6 @@ impl App {
                 });
             });
             if let Some(l) = self.sel.first().and_then(|i| self.layer(*i)) { ui.label(RichText::new(format!("{}   {:.2} dtk", l.name, l.tout - l.tin)).small().color(MUTED)); }
-        });
-        self.view.info = open;
     }
 }
 fn flow(ui: &mut Ui, p: &Project, id: u64, d: usize, cur: Option<u64>, go: &mut Option<u64>) {

@@ -33,13 +33,15 @@ pub struct More {
     pub fold_fx: bool,
     /// Allow Scripts to Write Files.
     pub script_write: bool,
+    /// Scope yang tampil: waveform, parade, vectorscope, histogram.
+    pub scopes: [bool; 4],
     /// Ukuran komposisi baru saat proyek kosong.
     pub comp: [u32; 2],
     pub fps: f64,
 }
 pub const KINDS: [&str; 10] = ["Composition", "Video", "Audio", "Still", "Folder", "Solid", "Text and Shape", "Camera", "Light", "Null and Adjustment"];
 impl Default for More {
-    fn default() -> Self { More { still_len: 0., seq_fps: 0., at_start: false, alpha: 0, labels: [5, 1, 9, 10, 7, 2, 8, 4, 12, 0], grid_px: 120., grid_sub: 4, grid_color: [255; 3], audio_dev: String::new(), cache_dir: None, fold_fx: false, script_write: false, comp: [1920, 1080], fps: 30. } }
+    fn default() -> Self { More { still_len: 0., seq_fps: 0., at_start: false, alpha: 0, labels: [5, 1, 9, 10, 7, 2, 8, 4, 12, 0], grid_px: 120., grid_sub: 4, grid_color: [255; 3], audio_dev: String::new(), cache_dir: None, fold_fx: false, script_write: false, scopes: [false, true, true, false], comp: [1920, 1080], fps: 30. } }
 }
 impl More {
     pub fn item_kind(k: &bm_core::ItemKind) -> usize {

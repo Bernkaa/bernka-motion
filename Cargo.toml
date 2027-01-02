@@ -1,9 +1,10 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor"]
 members = ["crates/core", "crates/vision", "crates/render", "crates/media", "crates/ofx-host", "crates/ofx", "crates/cli", "crates/app"]
 
 [workspace.package]
-version = "1.7.0"
+version = "1.8.0"
 edition = "2021"
 license = "MIT"
 authors = ["Bernka"]
@@ -20,6 +21,10 @@ serde_yaml_ng = "0.10"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 glam = "0.29"
 rayon = "1.10"
+
+# egui-winit 0.29.1 dengan satu tambahan: papan angka dibedakan dari angka biasa.
+[patch.crates-io]
+egui-winit = { path = "vendor/egui-winit" }
 
 [profile.release]
 opt-level = 3

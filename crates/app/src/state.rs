@@ -36,17 +36,6 @@ pub enum Tool {
     /// Titik 3D hasil pelacakan kamera.
     Points,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LeftTab {
-    Project,
-    Effects,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum RightTab {
-    Props,
-    Library,
-    Essential,
-}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
@@ -77,6 +66,8 @@ pub struct Prefs {
     pub play_b: crate::preview::PlaySet,
     pub spaces: Vec<crate::space::Space>,
     pub space: String,
+    /// Susunan panel terakhir.
+    pub dock: Option<crate::dock::Layout>,
     pub keys: crate::space::Saved,
     /// Dekode video di kartu grafis.
     pub hw: bool,
@@ -93,7 +84,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false, last_text: None, cols: 0, shape_fill: Some([0.95, 0.55, 0.25, 1.]), shape_stroke: None, shape_width: 6., tpl: Default::default(), more: Default::default() }
+        Prefs { dock: None, cache_mb: 2048, autosave_min: 3, ffmpeg: None, recent: vec![], seen_welcome: false, zoom: 1., opengl: false, gpu: true, disk_gb: 10, auto_update: true, version: String::new(), update_try: None, stars: vec![], play: Default::default(), off_packs: vec![], play_b: crate::preview::PlaySet { range: 0, from_start: true, ..Default::default() }, spaces: vec![], space: "Default".into(), keys: vec![], hw: false, last_text: None, cols: 0, shape_fill: Some([0.95, 0.55, 0.25, 1.]), shape_stroke: None, shape_width: 6., tpl: Default::default(), more: Default::default() }
     }
 }
 pub fn config_dir() -> PathBuf {
@@ -258,8 +249,7 @@ pub struct App {
     pub group: Option<u64>,
     pub items: Vec<u64>,
     pub tool: Tool,
-    pub left: LeftTab,
-    pub right: RightTab,
+    pub dock: crate::dock::Dock,
     pub search: String,
     pub item_search: String,
     pub engine: Arc<Engine>,
@@ -312,6 +302,7 @@ pub struct App {
     pub ctrl: bool,
     pub script: Option<crate::script::Running>,
     pub sed: crate::script::Editor,
+    pub scopes: crate::scopes::Scopes,
     pub title: String,
     pub bounds: std::collections::HashMap<u64, (u64, i64, Option<[f64; 4]>)>,
 }
@@ -329,10 +320,11 @@ impl App {
         let proj = Arc::new(Project::default());
         let mut a = App {
             saved: proj.clone(), proj, hist: History::default(), rev: 1, path: None, comp: None, tabs: vec![], time: 0., playing: false, looping: true, every_frame: false, clock: None, foot: None, look: 1, looks: Default::default(), look_last: 1, span: (0., 0.), play_from: 0., warm: false, only_audio: false, scrub: None, last_touch: 0., waves: Default::default(), snaps: Default::default(), full: false, paste_how: 0, shown: Default::default(), last_fx: None, last_cmd: None, sel: vec![], keys: vec![], prop: None, group: None,
-            items: vec![], tool: Tool::Select, left: LeftTab::Project, right: RightTab::Props, search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
-            audio: AudioOut::new(&prefs.more.audio_dev), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], qui: Default::default(), queue_stop: Arc::default(), script: None, sed: Default::default(), show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
+            items: vec![], tool: Tool::Select, dock: crate::dock::Dock::load(prefs.dock.clone()), search: String::new(), item_search: String::new(), engine: Engine::start(cc.egui_ctx.clone(), prefs.cache_mb << 20, (prefs.disk_gb as u64) << 30),
+            audio: AudioOut::new(&prefs.more.audio_dev), audio_key: None, prefs, dialog: None, designer: None, toast: None, toast_undo: false, test: None, gesture: 0, jobs: vec![], qui: Default::default(), queue_stop: Arc::default(), script: None, sed: Default::default(), scopes: Default::default(), show_queue: false, tx, rx, pending: 0, view: Default::default(), tl: Default::default(),
             last_autosave: 0., was: None, focus_text: false, text_sel: None, force_close: false, thumbs: crate::thumbs::Thumbs::start(cc.egui_ctx.clone()), lib: crate::library::Library::load(), plugins: vec![], scanning: false, pm: Default::default(), updater: Default::default(), plugin_said: Default::default(), task: None, fxui: Default::default(), paint: Default::default(), seen: Default::default(), adapted: false, swapped: false, play_tab: false, alt: false, ctrl: false, title: String::new(), bounds: Default::default(),
         };
+        if a.prefs.dock.is_none() && a.prefs.play.open { a.open_pane(crate::dock::Pane::Preview) }
         a.load_mine();
         a.find_plugins();
         a.after_update();
@@ -622,7 +614,7 @@ impl App {
         self.edit("Import", false, |p| p.items.extend(s.items.into_iter().map(|(id, name, kind, f)| Arc::new(Item { id, name, folder: f.or(folder), kind, label: 0, note: String::new() }))));
         self.open_comp(root);
         self.items = vec![root];
-        self.left = LeftTab::Project;
+        self.open_pane(crate::dock::Pane::Project);
         let ae = name.rsplit('.').next().is_some_and(|e| e.eq_ignore_ascii_case("aep") || e.eq_ignore_ascii_case("aepx"));
         if ae && !s.notes.is_empty() {
             self.dialog = Some(Dialog::Imported { name: name.into(), notes: s.notes });
@@ -647,7 +639,7 @@ impl App {
                     if !ids.is_empty() {
                         self.say(format!("{} berkas diimpor", ids.len()));
                         self.items = ids;
-                        self.left = LeftTab::Project;
+                        self.open_pane(crate::dock::Pane::Project);
                     }
                     if let Some(Err(e)) = bad.into_iter().next() {
                         self.err(e);

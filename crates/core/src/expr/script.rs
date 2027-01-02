@@ -1096,7 +1096,11 @@ mod tests {
         }
     }
     fn go(src: &str) -> (Out, Result<String, String>, Vec<String>) { with(src, vec![]) }
+    /// Skrip memakai thread bertumpukan besar, sama seperti di aplikasi.
     fn with(src: &str, ev: Vec<(&'static str, Act)>) -> (Out, Result<String, String>, Vec<String>) {
+        std::thread::scope(|s| std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(s, || with_in(src, ev)).unwrap().join().unwrap())
+    }
+    fn with_in(src: &str, ev: Vec<(&'static str, Act)>) -> (Out, Result<String, String>, Vec<String>) {
         let mut p = Project::default();
         let c = p.add("Utama", ItemKind::Comp(Comp::new(1920, 1080, 25., 10.)), None);
         let io = Quiet(Default::default(), RefCell::new(ev));

@@ -31,7 +31,7 @@ Status per 1.4. Perbandingan satu per satu ada di [11-AUDIT-AFTER-EFFECTS.md](11
 | Mask Feather Tool dan Track Mask | Ada | |
 | Warp Stabilizer | Sebagian | Geser, putar, dan skala; tanpa Subspace Warp dan No Motion |
 | Proxy dan Output Module | Ada | |
-| Ruang kerja dan pintasan | Sebagian | Susunan bisa disimpan dan pintasan bisa diubah; panel belum bisa dilepas |
+| Ruang kerja dan pintasan | Ada | Panel bebas dipindah, ditumpuk, dan dilepas; susunan disimpan dan pintasan bisa diubah |
 | Marker komposisi dan layer | Ada | Durasi, warna, komentar, bernomor; tanpa Chapter dan Web Link |
 | Penggaris, garis bantu, grid | Ada | Perekatan hanya saat menggeser layer 2D tanpa induk; ukuran grid tetap |
 | Interpret Footage | Sebagian | Frame rate dan ulangan; tanpa pilihan alpha, field, dan pulldown |
@@ -44,7 +44,7 @@ Status per 1.4. Perbandingan satu per satu ada di [11-AUDIT-AFTER-EFFECTS.md](11
 | Template yang bisa dibagikan | Ada | Format sendiri `.bmtemplate`; berkas MOGRT tidak bisa dibuka |
 | Preset sendiri | Ada | Efek, animator teks, dan keyframe transform |
 | Plugin | Sebagian | Paket bawaan, plugin buatan pengguna (`.bmplugin`), dan standar OpenFX, hanya CPU. Tanpa kendali di viewer milik plugin dan plugin khusus GPU. Plugin After Effects (`.aex`) tidak bisa dipakai |
-| Skrip ExtendScript | Belum | |
+| Skrip ExtendScript | Sebagian | File > Scripts, ScriptUI, dan editor; tanpa `.jsxbin`, `executeCommand`, dan `#include` |
 | Impor PSD/PSB berlapis | Ada | Layer Style, adjustment layer, gradien, bentuk, mask, dan teks yang bisa diketik ulang; tanpa pola, Color Lookup, dan knockout |
 | Impor Illustrator (`.ai`) dan PDF | Sebagian | Menjadi shape layer; tanpa gambar di dalamnya, pola, dan EPS |
 | Essential Properties | Ada | Nilai per pemakaian, Pull, Push; tanpa penggantian footage |

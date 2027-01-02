@@ -1,10 +1,11 @@
 //! Ruang kerja yang bisa disimpan, pintasan yang bisa diubah, proxy, Auto-trace, dan pengaturan layer tambahan.
 use crate::cmds::{Cmd, ALIAS, ALL};
+use crate::dock::{Dock, Layout, Pane};
 use crate::state::*;
 use crate::theme::*;
 use crate::typo::Wins;
 use bm_core::*;
-use eframe::egui::{self, vec2, Key, KeyboardShortcut as Sc, Modifiers, Rect, RichText, Ui};
+use eframe::egui::{self, Key, KeyboardShortcut as Sc, Modifiers, RichText, Ui};
 use egui_phosphor::regular as ic;
 use serde::{Deserialize, Serialize};
 use std::sync::RwLock;
@@ -21,13 +22,17 @@ pub struct Space {
     pub names: f32,
     pub effects: bool,
     pub library: bool,
+    pub ess: bool,
     pub preview: bool,
     pub info: bool,
     pub layout: usize,
     pub wins: Wins,
+    pub dock: Option<Layout>,
+    /// Panel tambahan di bawah Properties.
+    pub more: Vec<Pane>,
 }
 impl Default for Space {
-    fn default() -> Self { Space { name: "Default".into(), left: 0., right: 0., timeline: 0., names: 560., effects: false, library: false, preview: false, info: false, layout: 0, wins: Wins::default() } }
+    fn default() -> Self { Space { name: "Default".into(), left: 0., right: 0., timeline: 0., names: 560., effects: false, library: false, ess: false, preview: false, info: false, layout: 0, wins: Wins::default(), dock: None, more: vec![] } }
 }
 /// Susunan bawaan; ukuran 0 = ukuran bawaan panelnya.
 pub fn builtin() -> Vec<Space> {
@@ -40,31 +45,35 @@ pub fn builtin() -> Vec<Space> {
         Space { name: "Text".into(), timeline: 240., wins: Wins { character: true, paragraph: true, ..w() }, ..d() },
         Space { name: "Motion Tracking".into(), wins: Wins { tracker: true, ..w() }, info: true, ..d() },
         Space { name: "3D".into(), layout: 3, timeline: 240., ..d() },
+        Space { name: "Color".into(), more: vec![Pane::Scopes], right: 360., ..d() },
+        Space { name: "Essential Graphics".into(), ess: true, right: 340., ..d() },
+        Space { name: "Audio".into(), more: vec![Pane::Audio], timeline: 380., ..d() },
         Space { name: "Small Screen".into(), left: 205., right: 235., timeline: 200., names: 430., ..d() },
     ]
 }
-const PANELS: [&str; 3] = ["left", "right", "timeline"];
-impl App {
-    fn space_now(&self, ctx: &egui::Context, name: &str) -> Space {
-        let size = |id: &str| egui::containers::panel::PanelState::load(ctx, egui::Id::new(id)).map_or(vec2(0., 0.), |s| s.rect.size());
-        Space { name: name.into(), left: size("left").x, right: size("right").x, timeline: size("timeline").y, names: self.tl.left, effects: self.left == LeftTab::Effects, library: self.right == RightTab::Library, preview: self.prefs.play.open, info: self.view.info, layout: self.view.layout, wins: self.view.wins }
+impl Space {
+    /// Susunan panel; ruang kerja dari versi lama dibangun dari ukurannya.
+    fn layout(&self) -> Layout {
+        if let Some(l) = &self.dock { return l.clone().heal() }
+        let mut more = self.more.clone();
+        for (on, p) in [(self.preview, Pane::Preview), (self.wins.character, Pane::Character), (self.wins.paragraph, Pane::Paragraph), (self.wins.tracker, Pane::Tracker), (self.info, Pane::Info), (self.wins.align, Pane::Align)] { if on { more.push(p) } }
+        let mut l = Layout::new([self.left, self.right, self.timeline], &more);
+        if self.effects { l.open(Pane::Effects, None) }
+        if self.library { l.open(Pane::Library, None) }
+        if self.ess { l.open(Pane::Essential, None) }
+        l
     }
-    pub fn space_use(&mut self, ctx: &egui::Context, s: &Space) {
-        let all = ctx.screen_rect();
-        for (id, v) in PANELS.iter().zip([s.left, s.right, s.timeline]) {
-            let id = egui::Id::new(*id);
-            ctx.data_mut(|d| if v < 10. { d.remove::<egui::containers::panel::PanelState>(id) } else {
-                // Di layar yang lebih kecil ukurannya ikut mengecil.
-                let v = v.min(if id == egui::Id::new("timeline") { all.height() * 0.6 } else { all.width() * 0.3 });
-                d.insert_persisted(id, egui::containers::panel::PanelState { rect: Rect::from_min_size(all.min, vec2(v, v)) })
-            });
-        }
+}
+impl App {
+    fn space_now(&self, name: &str) -> Space {
+        Space { name: name.into(), names: self.tl.left, layout: self.view.layout, dock: Some(self.dock.lay.clone()), ..Space::default() }
+    }
+    pub fn space_use(&mut self, s: &Space) {
+        self.dock = Dock::load(Some(s.layout()));
+        self.prefs.dock = Some(self.dock.lay.clone());
         self.tl.left = s.names;
-        self.left = if s.effects { LeftTab::Effects } else { LeftTab::Project };
-        self.right = if s.library { RightTab::Library } else { RightTab::Props };
-        (self.view.info, self.view.wins, self.show_queue) = (s.info, s.wins, false);
+        (self.show_queue, self.full) = (false, false);
         if self.comp.is_some() && self.view.layout != s.layout { self.set_layout(s.layout) }
-        self.prefs.play.open = s.preview;
         self.prefs.space = s.name.clone();
         self.prefs.save();
     }
@@ -74,8 +83,8 @@ impl App {
         v.extend(self.prefs.spaces.iter().filter(|s| !builtin().iter().any(|b| b.name == s.name)).cloned());
         v
     }
-    pub fn space_save(&mut self, ctx: &egui::Context, name: &str) {
-        let s = self.space_now(ctx, name);
+    pub fn space_save(&mut self, name: &str) {
+        let s = self.space_now(name);
         self.prefs.spaces.retain(|x| x.name != name);
         self.prefs.spaces.push(s);
         self.prefs.space = name.into();
@@ -92,13 +101,13 @@ impl App {
                 if self.prefs.spaces.iter().any(|x| x.name == s.name) && ui.small_button(ic::X).on_hover_text("Hapus simpanan ini").clicked() { del = Some(s.name.clone()) }
             });
         }
-        if let Some(s) = go { self.space_use(ui.ctx(), &s); ui.close_menu() }
+        if let Some(s) = go { self.space_use(&s); ui.close_menu() }
         if let Some(n) = del { self.prefs.spaces.retain(|s| s.name != n); if self.prefs.space == n { self.prefs.space = "Default".into() } self.prefs.save() }
     }
-    pub fn space_reset(&mut self, ctx: &egui::Context) {
+    pub fn space_reset(&mut self) {
         let n = self.prefs.space.clone();
         let s = self.spaces().into_iter().find(|s| s.name == n).unwrap_or_default();
-        self.space_use(ctx, &s);
+        self.space_use(&s);
     }
 }
 

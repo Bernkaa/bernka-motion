@@ -71,17 +71,7 @@ impl App {
         let (ids, t) = (self.sel.clone(), self.time);
         self.edit_layers("Paragraph", true, &ids, |l| { let lt = l.local(t); if let Some(p) = l.root.child_mut("text").and_then(|g| g.prop_mut(k)) { p.set(lt, v.clone()) } });
     }
-    pub fn typo_windows(&mut self, ctx: &egui::Context) {
-        let at = |x: f32, y: f32| egui::pos2(ctx.screen_rect().right() - 560. + x, 70. + y);
-        let mut w = self.view.wins;
-        if w.character { egui::Window::new("Character").open(&mut w.character).resizable(false).default_width(270.).default_pos(at(0., 0.)).show(ctx, |ui| self.character(ui)); }
-        if w.paragraph { egui::Window::new("Paragraph").open(&mut w.paragraph).resizable(false).default_width(270.).default_pos(at(0., 330.)).show(ctx, |ui| self.paragraph(ui)); }
-        if w.tracker { egui::Window::new("Tracker").open(&mut w.tracker).resizable(false).default_width(230.).default_pos(at(-260., 0.)).show(ctx, |ui| self.tracker(ui)); }
-        if w.align { egui::Window::new("Align").open(&mut w.align).resizable(false).default_pos(at(-260., 200.)).show(ctx, |ui| if self.sel.is_empty() { ui.label(RichText::new("Pilih layer dulu.").color(MUTED)); } else { self.align(ui) }); }
-        // Perintah di dalam jendela bisa ikut membuka atau menutup jendela lain.
-        for (a, b) in [(&mut self.view.wins.character, w.character), (&mut self.view.wins.paragraph, w.paragraph), (&mut self.view.wins.tracker, w.tracker), (&mut self.view.wins.align, w.align)] { if !b { *a = false } }
-    }
-    fn character(&mut self, ui: &mut Ui) {
+    pub fn character(&mut self, ui: &mut Ui) {
         let Some((id, g, lt, r)) = self.text_layer().and_then(|l| Some((l.id, l.root.child("text")?.clone(), l.local(self.time), self.text_range(l)))) else { ui.label(RichText::new("Pilih layer teks dulu.").color(MUTED)); return };
         let runs = g.prop("runs").map_or(vec![], |p| rich::parse(p.value.text()));
         let own = r.map_or(Style::default(), |r| rich::at(&runs, r.0));
@@ -143,7 +133,7 @@ impl App {
         });
         if n != Style::default() { self.style_set(n) }
     }
-    fn paragraph(&mut self, ui: &mut Ui) {
+    pub fn paragraph(&mut self, ui: &mut Ui) {
         let Some((g, lt)) = self.text_layer().and_then(|l| Some((l.root.child("text")?.clone(), l.local(self.time)))) else { ui.label(RichText::new("Pilih layer teks dulu.").color(MUTED)); return };
         let v = |k: &str| g.prop(k).map_or(0., |p| p.at(lt).num());
         let al = v("align") as usize;
@@ -162,7 +152,7 @@ impl App {
             if o != old { self.prop_set("orient", Value::Num(o as f64)) }
         });
     }
-    fn tracker(&mut self, ui: &mut Ui) {
+    pub fn tracker(&mut self, ui: &mut Ui) {
         let name = self.sel.first().and_then(|i| self.layer(*i)).map_or("Pilih satu layer video".to_string(), |l| l.name.clone());
         ui.label(RichText::new(format!("Motion Source: {name}")).color(MUTED));
         let (c, mut stab) = (ui.ctx().clone(), false);
