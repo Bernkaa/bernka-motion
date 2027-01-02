@@ -7,6 +7,7 @@ mod engine;
 mod graph;
 mod library;
 mod plugins;
+mod nulls;
 mod prefs;
 mod preview;
 mod queue;

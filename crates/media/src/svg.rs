@@ -154,7 +154,7 @@ fn clip(c: &usvg::ClipPath, cx: Cx, l: &mut Layer, n: &mut Notes) {
             match k {
                 usvg::Node::Group(g) => paths(g, cx, v),
                 usvg::Node::Path(p) => v.extend(to_paths(p.data(), p.abs_transform().post_concat(cx.t), cx.o)),
-                usvg::Node::Text(x) => paths(x.flattened(), cx, v),
+                usvg::Node::Text(x) => paths(x.flattened(), Cx { t: x.abs_transform().post_concat(cx.t), ..cx }, v),
                 _ => {}
             }
         }
@@ -191,7 +191,8 @@ fn node(k: &usvg::Node, cx: Cx, out: &mut Vec<Group>, n: &mut Notes) {
         usvg::Node::Path(p) => out.extend(path(p, cx, n)),
         usvg::Node::Text(t) => {
             let mut v = vec![];
-            children(t.flattened(), cx, &mut v, n);
+            // Huruf yang sudah diuraikan memakai koordinat teksnya sendiri, belum transform-nya.
+            children(t.flattened(), Cx { t: t.abs_transform().post_concat(cx.t), ..cx }, &mut v, n);
             let mut q = new_group("shape.group", S);
             q.name = t.chunks().iter().map(|c| c.text()).collect::<Vec<_>>().join(" ").chars().take(40).collect();
             q.items = v.into_iter().map(Node::Group).collect();

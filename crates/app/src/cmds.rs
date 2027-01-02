@@ -210,6 +210,11 @@ cmds! {
     MarkersLock, "Layer>Markers", "Lock Markers", None;
     TextShapes, "Layer>Create", "Create Shapes from Text", None;
     TextMasks, "Layer>Create", "Create Masks from Text", None;
+    PointNulls, "Layer>Create Nulls From Paths", "Points Follow Nulls", None;
+    NullPoints, "Layer>Create Nulls From Paths", "Nulls Follow Points", None;
+    NullTrace, "Layer>Create Nulls From Paths", "Trace Path", None;
+    GroupShapes, "Layer", "Group Shapes", k(C, Key::G);
+    UngroupShapes, "Layer", "Ungroup Shapes", k(CS, Key::G);
     OrbitNull, "Layer>Camera", "Create Orbit Null", None;
     FocusLayer, "Layer>Camera", "Set Focus Distance to Layer", None;
     ShowSource, "Layer", "Reveal Layer Source in Project", None;

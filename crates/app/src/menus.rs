@@ -258,7 +258,9 @@ impl App {
             KeysPrev | KeysNext | KeysEqual => !self.keys.is_empty(),
             MaskLock => mask() && self.group.is_some(),
             RotoBez | PathClosed | FirstVertex | ReversePath | ConvertVert | FreePath => self.has_act(),
-            ToBezier => self.on(|l| l.kind == LayerKind::Shape),
+            ToBezier | GroupShapes => self.on(|l| l.kind == LayerKind::Shape),
+            UngroupShapes => self.on(|l| l.kind == LayerKind::Shape) && self.group.is_some(),
+            PointNulls | NullPoints | NullTrace => some,
             Freeze | FreezeEnd => timed(),
             TextShapes | TextMasks | TextClear => text(),
             OrbitNull => self.cur().is_some_and(|c| c.layers.iter().any(|l| l.kind == LayerKind::Camera)),
@@ -520,6 +522,8 @@ impl App {
             }
             Front | Back => self.edit_comp("Layer Order", false, |k| { let n = k.layers.len() as i32; ops::reorder(k, &ids, if c == Front { -n } else { n }) }),
             TextShapes | TextMasks => for id in ids { self.text_outline(id, c == TextMasks) },
+            PointNulls | NullPoints | NullTrace => self.null_cmd(c),
+            GroupShapes | UngroupShapes => self.shape_group(c),
             OrbitNull => if let Some((cam, tgt)) = self.camera().map(|l| (l.id, l.root.child("camera").and_then(|g| g.prop("target")).map(|p| p.at(l.local(t)).v3()))) {
                 let (s, d) = (self.size(), self.cur().map_or(10., |c| c.dur));
                 let mut l = Layer::new("Orbit Null", LayerKind::Null, d, s);

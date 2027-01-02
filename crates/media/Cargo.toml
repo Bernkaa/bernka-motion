@@ -22,3 +22,5 @@ usvg = "0.45"
 flate2 = "1.2.0"
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+ttf-parser = "0.25"
+weezl = "0.1"
