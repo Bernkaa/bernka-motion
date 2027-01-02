@@ -399,6 +399,7 @@ cmds! {
     ToolFeather, "Tools", "Mask Feather Tool", None;
     ToolText, "Tools", "Horizontal Type Tool", k(C, Key::T);
     ToolRoto, "Tools", "Roto Brush Tool", k(A, Key::W);
+    ToolRefine, "Tools", "Refine Edge Tool", None;
     ToolPaint, "Tools", "Brush, Clone Stamp, Eraser Tools", k(C, Key::B);
     ToolPuppet, "Tools", "Puppet Position Pin Tool", k(C, Key::P);
     ToolPoints, "Tools", "3D Camera Tracker Points", None;
@@ -908,7 +909,8 @@ impl App {
             TrackCamera => self.ask_camera(),
             RotoSpread => self.roto_spread(),
             Subject => self.roto_subject(),
-            ToolRoto => self.start_roto(),
+            ToolRoto => { self.fxui.hair = self.tool == Tool::Roto && !self.fxui.hair; self.start_roto() }
+            ToolRefine => { self.fxui.hair = true; self.fxui.minus = false; self.fxui.object = false; self.start_roto() }
             ToolPaint => self.next_paint(),
             ToolFeather => self.set_tool(Tool::Feather),
             ToolPuppet => self.start_puppet(),

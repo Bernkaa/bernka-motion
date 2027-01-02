@@ -222,3 +222,40 @@ fn puppet_pins_move_the_drawing() {
     assert!(a.get(350, 135)[3] > 0.9 && a.get(300, 45)[3] < 0.1);
     assert!(b.get(300, 45)[3] > 0.9 && b.get(350, 135)[3] < 0.1 && b.get(130, 135)[3] > 0.9);
 }
+
+#[test]
+fn refine_edge_recovers_thin_hair() {
+    let mut p = Project::default();
+    let mut c = Comp::new(W, H, 15., 1.);
+    // Kepala bundar dengan helai tipis di sekelilingnya, bergeser 40 piksel selama klip.
+    let mut head = Layer::new("rambut", LayerKind::Shape, 1., size());
+    let star = new_group("shape.star", [1.; 2]).with("points", Value::Num(90.)).with("outer", Value::Num(95.)).with("inner", Value::Num(62.));
+    head.root.child_mut("contents").unwrap().items.push(Node::Group(new_group("shape.group", [1.; 2]).push(star).push(new_group("shape.fill", [1.; 2]).with("color", Value::Color([0.25, 0.14, 0.08, 1.]))).push(new_group("shape.transform", [1.; 2]))));
+    head.tr_mut("position").set_key(0., Value::V3([200., 135., 0.]));
+    head.tr_mut("position").set_key(1., Value::V3([240., 135., 0.]));
+    let only = head.clone();
+    let mut bg = noise("latar", W as f64, H as f64, 8., 90., [0.5, 0.85, 1.]);
+    bg.tr_mut("position").value = Value::V3([W as f64 / 2., H as f64 / 2., 0.]);
+    for g in &mut bg.root.child_mut("effects").unwrap().items { if let Node::Group(g) = g { if g.kind == "fx.tint" { g.prop_mut("black").unwrap().value = Value::Color([0.35, 0.6, 0.7, 1.]) } } }
+    c.layers = vec![head, bg];
+    let (cid, lid) = nest(&mut p, c);
+    let mut tc = Comp::new(W, H, 15., 1.);
+    tc.layers.push(only);
+    let truth = p.add("kunci", ItemKind::Comp(tc), None);
+    let fx = add_fx(&mut p, cid, lid, new_group("fx.roto", size()));
+    // Seleksi kasar: lingkaran di tengah helai.
+    let disc = |x0: f32| { let mut m = bm_vision::roto::Mask { w: W as usize, h: H as usize, d: vec![false; (W * H) as usize] }; for (i, v) in m.d.iter_mut().enumerate() { let (x, y) = ((i as u32 % W) as f32, (i as u32 / W) as f32); *v = (x - x0).hypot(y - 135.) < 74. } m.encode() };
+    let mut r = bm_core::data::Roto { w: W as usize, h: H as usize, fps: 15., ..Default::default() };
+    r.keys.push(0);
+    r.frames.insert(0, disc(200.));
+    r.frames.insert(14, disc(200. + 40. * 14. / 15.));
+    let err = |p: &Project, t: f64| { let (a, b) = (frame(p, cid, t), frame(p, truth, t)); a.px.iter().zip(&b.px).map(|(a, b)| (a[3] - b[3]).abs()).sum::<f32>() };
+    set(&mut p, cid, lid, fx, "data", blob(Data::Roto(r.clone())));
+    let before = [err(&p, 0.001), err(&p, 14. / 15. + 0.001)];
+    // Satu sapuan keliling di frame pertama; frame lain mengikutinya.
+    r.refine.insert(0, vec![(true, (0..=40).map(|i| { let a = i as f32 / 40. * std::f32::consts::TAU; [200. + 78. * a.cos(), 135. + 78. * a.sin(), 22.] }).collect())]);
+    set(&mut p, cid, lid, fx, "data", blob(Data::Roto(r)));
+    let p = Project::from_json(&p.to_json()).unwrap();
+    let after = [err(&p, 0.001), err(&p, 14. / 15. + 0.001)];
+    for i in 0..2 { assert!(after[i] < before[i] * 0.3, "{before:?} {after:?}") }
+}

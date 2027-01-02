@@ -16,6 +16,9 @@ pub struct Roto {
     /// Coretan per frame kunci: (menambah?, titik x, y, radius dalam piksel layer).
     #[serde(default)]
     pub strokes: BTreeMap<i64, Vec<(bool, Vec<[f32; 3]>)>>,
+    /// Sapuan Refine Edge per frame kunci, bentuknya sama dengan `strokes`. Frame lain memakai sapuan terdekat yang digeser mengikuti objeknya.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub refine: BTreeMap<i64, Vec<(bool, Vec<[f32; 3]>)>>,
 }
 impl Roto {
     /// Seleksi untuk frame `k`, atau frame terdekat bila belum dihitung.

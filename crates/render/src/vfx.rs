@@ -195,7 +195,59 @@ pub(crate) fn roto(b: Buf, p: &Params, cx: &Ctx) -> Buf {
         let side: Vec<Vec<f32>> = [k - 1, k + 1].iter().filter_map(|k| r.frames.get(k)).map(|s| Mask::decode(w, h, s).distance()).collect();
         if side.len() == 2 { sd.par_iter_mut().enumerate().for_each(|(i, v)| { let a = (side[0][i] + side[1][i]) / 2.; if (a - *v).abs() < 3. { *v += (a - *v) * sm } }) }
     }
-    edge(b, p, cx, sd, w, h)
+    let hair = region(r, k, (w, h), w as f32 / cx.size[0] as f32);
+    edge(b, p, cx, sd, w, h, hair)
+}
+/// Daerah Refine Edge pada frame `k`: 0..1 di ukuran kerja `w` x `h`.
+fn region(r: &Roto, k: i64, (w, h): (usize, usize), s: f32) -> Option<Vec<f32>> {
+    let (k0, list) = r.refine.range(..=k).next_back().or_else(|| r.refine.range(k..).next())?;
+    // Kotak batas objek di kedua frame memberi geseran dan perubahan besarnya.
+    let spot = |k: i64| {
+        let m = Mask::decode(w, h, r.at(k)?.1);
+        let (mut n, mut c, mut v) = (0f64, [0f64; 2], 0f64);
+        for (i, q) in m.d.iter().enumerate() { if *q { let (x, y) = ((i % w) as f64, (i / w) as f64); n += 1.; c[0] += x; c[1] += y; v += x * x + y * y } }
+        if n < 1. { return None }
+        let c = c.map(|v| v / n);
+        Some((c, (v / n - c[0] * c[0] - c[1] * c[1]).max(1.).sqrt()))
+    };
+    let (mut z, mut d) = (1f32, [0f32; 2]);
+    if *k0 != k { if let (Some((a, ra)), Some((b, rb))) = (spot(*k0), spot(k)) { z = (rb / ra).clamp(0.25, 4.) as f32; d = [(b[0] - a[0] * z as f64) as f32, (b[1] - a[1] * z as f64) as f32] } }
+    let mut o = vec![0f32; w * h];
+    for (add, dabs) in list {
+        // Titik sapuan disambung supaya jalurnya tidak berlubang.
+        let q: Vec<[f32; 3]> = dabs.iter().map(|p| [p[0] * s * z + d[0], p[1] * s * z + d[1], (p[2] * s * z).max(0.7)]).collect();
+        for i in 0..q.len() {
+            let (a, b) = (q[i.saturating_sub(1)], q[i]);
+            let (x0, x1) = (a[0].min(b[0]) - b[2] - 2., a[0].max(b[0]) + b[2] + 2.);
+            let (y0, y1) = (a[1].min(b[1]) - b[2] - 2., a[1].max(b[1]) + b[2] + 2.);
+            let e = [b[0] - a[0], b[1] - a[1]];
+            let l = e[0] * e[0] + e[1] * e[1];
+            for y in y0.max(0.) as usize..(y1.max(0.) as usize).min(h) { for x in x0.max(0.) as usize..(x1.max(0.) as usize).min(w) {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let t = if l > 0. { (((px - a[0]) * e[0] + (py - a[1]) * e[1]) / l).clamp(0., 1.) } else { 0. };
+                let v = ((b[2] - (px - a[0] - e[0] * t).hypot(py - a[1] - e[1] * t)) / (b[2] * 0.25).max(1.)).clamp(0., 1.);
+                let c = &mut o[y * w + x];
+                *c = if *add { c.max(v) } else { c.min(1. - v) };
+            } }
+        }
+    }
+    o.iter().any(|v| *v > 0.).then_some(o)
+}
+/// Warna objek dan latar di sekitar daerah Refine Edge, ditaksir dari piksel yang pasti di kedua sisinya.
+fn sides(g: &Rgb, sd: &[f32], hair: &[f32], rad: f32) -> [Vec<Gray>; 2] {
+    let (w, h) = (g.w, g.h);
+    [1f32, -1.].map(|sg| {
+        // Piksel pasti: di luar daerah sapuan, atau cukup dalam di sisinya sendiri.
+        let k: Vec<f32> = sd.iter().zip(hair).map(|(d, v)| if d * sg > if *v > 0.02 { rad.max(3.) } else { 1.5 } { 1. } else { 0. }).collect();
+        let mut sum: Vec<Gray> = (0..4).map(|_| Gray { w, h, d: vec![1e-9; w * h] }).collect();
+        for (r, wt) in [(3usize, 1f32), (9, 0.05), (27, 2e-3), (81, 1e-4)] {
+            sum.par_iter_mut().enumerate().for_each(|(c, s)| {
+                let v = Gray { w, h, d: k.iter().zip(&g.d).map(|(k, q)| if c < 3 { k * q[c] } else { *k }).collect() }.boxf(r).boxf(r / 2 + 1);
+                s.d.iter_mut().zip(&v.d).for_each(|(a, b)| *a += b * wt);
+            });
+        }
+        sum
+    })
 }
 /// Matte otomatis: objek utama dikenali di setiap frame.
 pub(crate) fn ai_matte(b: Buf, p: &Params, cx: &Ctx) -> Buf {
@@ -216,9 +268,9 @@ pub(crate) fn ai_matte(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let mut sd = m.distance();
     // Rambut dan kain tipis: di sekitar tepi, peluang model ikut menentukan.
     for (d, q) in sd.iter_mut().zip(&g.d) { if d.abs() < 6. { *d = *d * 0.6 + (q - 0.5) * 3. } }
-    edge(b, p, cx, sd, w, h)
+    edge(b, p, cx, sd, w, h, None)
 }
-fn edge(b: Buf, p: &Params, cx: &Ctx, sd: Vec<f32>, w: usize, h: usize) -> Buf {
+fn edge(b: Buf, p: &Params, cx: &Ctx, sd: Vec<f32>, w: usize, h: usize, hair: Option<Vec<f32>>) -> Buf {
     let kx = w as f32 / cx.size[0] as f32;
     let sh = p.f("shift") * kx;
     let m = Gray { w, h, d: sd.iter().map(|d| (d + sh + 0.5).clamp(0., 1.)).collect() };
@@ -227,6 +279,8 @@ fn edge(b: Buf, p: &Params, cx: &Ctx, sd: Vec<f32>, w: usize, h: usize) -> Buf {
     let ch = |k: usize| Gray { w, h, d: g.d.iter().map(|c| c[k]).collect() };
     let coef = (rad > 0).then(|| guided(&[ch(0), ch(1), ch(2)], &m, rad));
     let near = m.boxf(rad.max(1));
+    let fine = hair.map(|v| { let deep = v.iter().zip(&sd).filter(|(v, d)| **v > 0.5 && **d > 0.).map(|x| *x.1).fold(0f32, f32::max); let s = sides(&g, &sd, &v, deep * 0.8); (Gray { w, h, d: v }, s) });
+    let hue = |s: &[Gray], u: f32, v: f32| { let n = s[3].sample(u, v).max(1e-9); [s[0].sample(u, v) / n, s[1].sample(u, v) / n, s[2].sample(u, v) / n] };
     let clean = p.f("clean") / 100.;
     // Warna objek murni di dekat tepi, untuk mengganti sisa warna latar.
     let pure = (clean > 0.).then(|| {
@@ -248,7 +302,21 @@ fn edge(b: Buf, p: &Params, cx: &Ctx, sd: Vec<f32>, w: usize, h: usize) -> Buf {
                 None => m.sample(u, v),
             }
         };
-        let k = ((k - 0.5) * ct + 0.5).clamp(0., 1.);
+        let mut k = ((k - 0.5) * ct + 0.5).clamp(0., 1.);
+        if let Some((m, s)) = &fine {
+            let t = m.sample(u, v);
+            if t > 0. {
+                // Letak warna piksel di antara warna objek dan warna latar menentukan alphanya.
+                let (f, g, i) = (hue(&s[0], u, v), hue(&s[1], u, v), unmul(b.px[y * b.w + x]));
+                let e = [f[0] - g[0], f[1] - g[1], f[2] - g[2]];
+                let l = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
+                let a = ((i[0] - g[0]) * e[0] + (i[1] - g[1]) * e[1] + (i[2] - g[2]) * e[2]) / l.max(1e-6);
+                let a = ((a - 0.06) / 0.88).clamp(0., 1.);
+                // Warna yang hampir sama di kedua sisi tidak bisa dipisahkan: pakai tepi biasa.
+                let sure = (l / 0.02).min(1.);
+                k += (a * sure + k * (1. - sure) - k) * t;
+            }
+        }
         [k; 4]
     });
     if fe > 0.2 { a = buf::gauss(&a, fe / 2., fe / 2., true) }
@@ -260,8 +328,19 @@ fn edge(b: Buf, p: &Params, cx: &Ctx, sd: Vec<f32>, w: usize, h: usize) -> Buf {
         let k = if inv { 1. - k } else { k };
         match view {
             1 => [k, k, k, 1.],
+            2 if fine.as_ref().is_some_and(|f| { let (u, v) = ((x as f32 + 0.5 + ox) * q - 0.5, (y as f32 + 0.5 + oy) * q - 0.5); f.0.sample(u, v) > 0.5 }) => mix(over([0.1, 0.35, 0.5, 0.5], c), c, k * 0.6),
             2 => { let l = luma(c) * 0.35; mix(over([0.45 * 0.6, 0.05, 0.3 * 0.6, 0.35], [l, l, l, c[3]]), c, k) }
             _ => {
+                if let Some((m, s)) = fine.as_ref().filter(|_| !inv && clean > 0. && k > 0.004 && k < 0.996) {
+                    let (u, v) = ((x as f32 + 0.5 + ox) * q - 0.5, (y as f32 + 0.5 + oy) * q - 0.5);
+                    let t = m.sample(u, v) * clean;
+                    if t > 0. {
+                        // Sisa warna latar dikeluarkan dari piksel yang tembus sebagian.
+                        let (f, g, e) = (hue(&s[0], u, v), hue(&s[1], u, v), unmul(c));
+                        let e: [f32; 3] = std::array::from_fn(|i| { let p = ((e[i] - (1. - k) * g[i]) / k.max(0.15)).clamp(0., 1.); let p = p + (f[i] - p) * (1. - k) * 0.7; e[i] + (p - e[i]) * t });
+                        return premul([e[0], e[1], e[2], 1.], c[3] * k);
+                    }
+                }
                 let Some((n, f)) = pure.as_ref().filter(|_| k > 0.004 && k < 0.996 && !inv) else { return mul(c, k) };
                 let (u, v) = ((x as f32 + 0.5 + ox) * q - 0.5, (y as f32 + 0.5 + oy) * q - 0.5);
                 let z = n.sample(u, v);

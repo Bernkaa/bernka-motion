@@ -26,6 +26,8 @@ pub struct FxUi {
     /// Radius kuas dalam piksel komposisi.
     pub brush: f32,
     pub minus: bool,
+    /// Kuas Roto sedang menyapukan Refine Edge.
+    pub hair: bool,
     /// Roto Brush memilih benda dengan kotak, bukan coretan.
     pub object: bool,
     /// Jenis pin baru: urutannya sama dengan properti Pin Type.
@@ -41,7 +43,7 @@ pub struct FxUi {
 }
 impl Default for FxUi {
     fn default() -> Self {
-        FxUi { brush: 24., minus: false, object: false, pin: 0, mesh_on: true, pts: vec![], rec: None, outline: None, mesh: None, insert: 0, next: vec![] }
+        FxUi { brush: 24., minus: false, hair: false, object: false, pin: 0, mesh_on: true, pts: vec![], rec: None, outline: None, mesh: None, insert: 0, next: vec![] }
     }
 }
 const PICK: &str = "Roto Brush";
@@ -119,6 +121,17 @@ impl App {
         let dabs: Vec<[f32; 3]> = pts.iter().filter_map(|q| { let a = map.inv(*q)?; let b = map.inv([q[0] + r, q[1]])?; Some([a[0] as f32, a[1] as f32, (b[0] - a[0]).hypot(b[1] - a[1]) as f32]) }).collect();
         if dabs.is_empty() { return }
         let old = self.fx_on(l, "fx.roto").and_then(data_of).and_then(|b| b.roto()).cloned();
+        if self.fxui.hair {
+            let (Some(mut r), Some(fx)) = (old, self.fx_on(l, "fx.roto").map(|g| g.uid)) else { return self.err("Pilih objeknya dulu dengan Foreground, lalu sapukan Refine Edge di tepi rambut atau bulu") };
+            let k = bm_render::Renderer::new(&p, &self.engine.media, &self.engine.content).source_frame(c, l, t);
+            // Frame ini mulai dari sapuan yang sedang berlaku supaya tidak ada yang hilang.
+            let base = r.refine.range(..=k).next_back().filter(|x| *x.0 == k).map(|x| x.1.clone()).unwrap_or_default();
+            if !add && base.is_empty() { return self.say("Belum ada sapuan Refine Edge di frame ini") }
+            let list = r.refine.entry(k).or_insert(base);
+            list.push((add, dabs));
+            self.group = Some(fx);
+            return self.set_fx("Refine Edge Stroke", cid, lid, fx, vec![("data", vfx::blob(Data::Roto(r)))]);
+        }
         if self.task.as_ref().is_some_and(|t| t.name == PICK) { return self.fxui.next.push((add, pts.to_vec())) }
         if !add && old.is_none() { return self.err("Coret objeknya dulu, baru kurangi bagian yang tidak perlu") }
         let Some(fx) = self.ensure_fx(lid, "fx.roto") else { return };
@@ -666,8 +679,9 @@ impl App {
                 let busy = self.task.is_some();
                 let mut v = view.map_or(0, |v| v.2);
                 bar(ctx, "fxroto", area, Align2::CENTER_TOP, |ui| {
-                    ui.selectable_value(&mut self.fxui.minus, false, format!("{} Foreground", ic::PLUS));
-                    ui.selectable_value(&mut self.fxui.minus, true, format!("{} Background", ic::MINUS)).on_hover_text("Atau tahan Alt sambil mencoret");
+                    if ui.selectable_label(!self.fxui.minus && !self.fxui.hair, format!("{} Foreground", ic::PLUS)).clicked() { self.fxui.minus = false; self.fxui.hair = false }
+                    if ui.selectable_label(self.fxui.minus && !self.fxui.hair, format!("{} Background", ic::MINUS)).on_hover_text("Atau tahan Alt sambil mencoret").clicked() { self.fxui.minus = true; self.fxui.hair = false }
+                    if ui.selectable_label(self.fxui.hair, format!("{} Refine Edge", ic::FEATHER)).on_hover_text("Sapukan di sepanjang tepi yang berambut, berbulu, atau tembus pandang. Tahan Alt untuk menghapus sapuan").clicked() { self.fxui.hair = true; self.fxui.minus = false; self.fxui.object = false }
                     ui.separator();
                     ui.toggle_value(&mut self.fxui.object, format!("{} Object Box", ic::BOUNDING_BOX)).on_hover_text("Seret kotak mengelilingi sebuah benda untuk memilihnya. Ulangi untuk benda lain");
                     if ui.add_enabled(!busy, egui::Button::new(format!("{} Select Subject", ic::USER_FOCUS))).on_hover_text("Kenali objek utama di frame ini tanpa mencoret. Dihitung di komputer Anda").clicked() { subject = true }
