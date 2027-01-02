@@ -1,6 +1,6 @@
 # Audit terhadap After Effects
 
-Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 379 ada, 254 sebagian, 128 belum; 19 lagi tidak berlaku.
+Disusun ulang 2 Januari 2027 untuk versi 1.7, per item, terhadap daftar perintah menu After Effects 2025 dan dokumentasi Adobe sampai 27.0. Dari 761 item: 388 ada, 257 sebagian, 116 belum; 19 lagi tidak berlaku.
 
 "Ada" berarti berfungsi untuk tujuan yang sama, bukan hasil yang identik. Kendali efek After Effects dibandingkan dari pengetahuan tentang efeknya, bukan dari aplikasinya yang dibuka berdampingan.
 
@@ -137,12 +137,12 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Blending Mode | Sebagian | Sedang | 31 mode. Dancing Dissolve, Classic Color Dodge/Burn, Classic Difference, Alpha Add, Luminescent Premul belum ada |
 | Next Blending Mode, Previous Blending Mode | Ada | - |  |
 | Track Matte (Alpha, Luma, dibalik, layer mana pun) | Ada | - |  |
-| Layer Styles | Sebagian | Tinggi | Drop Shadow, Inner Shadow, Outer Glow, Inner Glow, Bevel, Color Overlay, Gradient Overlay, Stroke dipasang sebagai efek biasa. Satin, Blending Options, Convert to Editable, Show All, Remove All belum ada |
+| Layer Styles | Sebagian | Rendah | Satu susunan Layer Styles dengan Fill Opacity, Global Light, dan sembilan gaya termasuk Satin. Pattern Overlay, gradien pada Stroke dan Glow, serta kontur belum |
 | Arrange | Sebagian | Rendah | Front, Forward, Backward, Back ada |
 | Reveal > Layer Source in Project | Ada | - |  |
 | Reveal > Layer in Project Flowchart, Reveal Expression Errors | Belum | Rendah | Belum ada |
 | Create > Shapes from Text, Masks from Text | Ada | - |  |
-| Create > Shapes from Vector Layer, Convert to Editable Text, Keyframes from Data | Belum | Sedang | SVG sudah langsung menjadi shape saat diimpor; mengubah layer vektor yang sudah ada belum bisa |
+| Create > Shapes from Vector Layer, Convert to Editable Text, Keyframes from Data | Sebagian | Sedang | Convert to Editable Text ada untuk teks PSD. Shapes from Vector Layer pada layer lama dan Keyframes from Data belum |
 | Camera > Create Orbit Null, Set Focus Distance to Layer | Sebagian | Sedang | Ada. Create Stereo 3D Rig, Link Focus Distance to Layer/Point of Interest, Create Camera from 3D View belum ada |
 | Light > Link Light to Camera, 3D Helper commands | Belum | Rendah | Belum ada |
 | Auto-trace | Ada | - |  |
@@ -206,7 +206,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Character, Paragraph, Info, Preview, Tracker, Effects & Presets, Effect Controls, Project, Render Queue, Timeline | Ada | - |  |
 | Brushes, Paint (sebagai panel) | Belum | Sedang | Hanya baris pengaturan saat alat dipakai |
 | Content-Aware Fill (panel) | Sebagian | Sedang | Menjadi efek dengan hasil langsung, tanpa Reference Frame |
-| Essential Graphics | Belum | Tinggi | Tidak bisa membuat atau membuka template MOGRT |
+| Essential Graphics | Sebagian | Sedang | Daftar properti, ganti nama, urutan, dan Export Template sendiri (.bmtemplate) ada. Menulis berkas .mogrt dan kelompok kendali belum |
 | Mask Interpolation, Motion Sketch, Smoother, Wiggler | Sebagian | Rendah | Ada sebagai dialog di menu Animation |
 | Layer, Footage, Flowchart sebagai panel yang bisa diletakkan | Belum | Rendah | Menempati viewer bergantian |
 | Lumetri Scopes (Waveform, Vectorscope, Histogram, Parade) | Sebagian | Sedang | Parade, Waveform, Hue/Saturation, dan Histogram hanya ada di desainer Looks, tidak sebagai panel untuk komposisi |
@@ -282,10 +282,10 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Type: Horizontal, Vertical | Sebagian | Rendah | Teks tegak lewat properti Orientation |
 | Mengetik langsung di viewer | Ada | - |  |
 | Brush, Clone Stamp, Eraser | Ada | - |  |
-| Refine Edge Tool | Belum | Tinggi | Ada pengaturan tepi, tanpa menyapukan daerah rambut |
-| Puppet: Position, Starch, Overlap | Sebagian | Rendah | Ada lewat satu alat |
-| Puppet: Bend Pin dan Advanced Pin (skala dan putaran per pin) | Belum | Tinggi | Belum ada |
-| Puppet: Mesh Density, Expansion, Show Mesh per layer | Belum | Sedang | Kerapatan jala otomatis |
+| Refine Edge Tool | Ada | - |  |
+| Puppet: Position, Starch, Overlap | Ada | - |  |
+| Puppet: Bend Pin dan Advanced Pin (skala dan putaran per pin) | Ada | - |  |
+| Puppet: Mesh Density, Expansion, Show Mesh per layer | Ada | - |  |
 | Fill dan Stroke di bilah alat | Ada | - |  |
 | Zoom Tool (Z) | Belum | Rendah | Zoom hanya dengan roda tetikus dan tombol . dan , |
 | Snapping antar layer di viewer, dengan perpanjangan garis tepi | Belum | Sedang | Snap hanya ke guide dan grid |
@@ -328,7 +328,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Time Remap | Ada | - |  |
 | Label 16 warna | Ada | - |  |
 | Layer Comment | Ada | - |  |
-| Essential Properties (Master Properties) | Belum | Tinggi | Nilai komposisi bersarang tidak bisa diganti per pemakaian |
+| Essential Properties (Master Properties) | Sebagian | Sedang | Nilai per pemakaian, keyframe, ekspresi, Pull, dan Push ada. Mengganti footage lewat Essential Properties belum |
 | Motion Blur, Collapse Transformations, Frame Blending, Adjustment, Guide, Shy | Ada | - |  |
 
 ## Mask
@@ -362,9 +362,9 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Repeater | Ada | - |  |
 | Repeater: Composite Above/Below | Ada | - |  |
 | Group Transform | Ada | - |  |
-| Group Shapes, Ungroup Shapes | Belum | Sedang | Grup dibuat dari menu Add |
+| Group Shapes, Ungroup Shapes | Ada | - |  |
 | Arah path (reverse path direction) | Belum | Sedang | Belum ada |
-| Create Nulls From Paths | Belum | Tinggi | Skrip bawaan AE yang sangat sering dipakai |
+| Create Nulls From Paths | Ada | - |  |
 
 ## Teks
 | Item | Status | Prioritas | Catatan |
@@ -430,14 +430,14 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | R3D, ARRIRAW, MXF, BRAW | Sebagian | Rendah | MXF umumnya terbaca FFmpeg tetapi belum terdaftar; yang lain belum |
 | WAV, MP3, AAC, FLAC, OGG, M4A | Ada | - |  |
 | AIFF | Ada | - |  |
-| PSD | Sebagian | Tinggi | Layer, blend, mask, teks sebagai gambar. Adjustment layer dilewati; layer style dan teks yang bisa diedit belum |
-| Illustrator (.ai), PDF, EPS | Belum | Tinggi | Belum ada. AE 27.0 bahkan membawa teksnya sebagai teks |
+| PSD | Sebagian | Sedang | Layer Style, adjustment layer, isian gradien, bentuk, Feather dan Density mask, clipping, dan teks yang bisa disunting ada. Pattern, Color Lookup, dan knockout belum |
+| Illustrator (.ai), PDF, EPS | Sebagian | Sedang | AI yang disimpan dengan kompatibilitas PDF, serta PDF, menjadi shape layer per layer Illustrator. EPS, gambar di dalam PDF, dan pola belum |
 | SVG | Sebagian | Rendah | Menjadi komposisi shape. Filter dilewati, teks menjadi bentuk |
 | Model 3D | Sebagian | Sedang | GLB, GLTF, OBJ, STL. Animasi pertama di GLB terbawa; pilihan animasi, kamera, dan lampunya belum |
 | Substance (.sbsar), bahan dari layer | Belum | Rendah | Bahan dari layer baru di AE 27.0 |
 | Data: JSON, CSV, TSV, mgJSON sebagai footage | Belum | Sedang | CSV hanya untuk render massal |
 | Urutan gambar | Ada | - |  |
-| MOGRT | Belum | Tinggi | Belum ada |
+| MOGRT | Sebagian | Sedang | Template dari After Effects dibuka sebagai komposisi; template dari Premiere Pro tidak bisa. Belum pernah diuji dengan berkas asli |
 
 ## Warna
 | Item | Status | Prioritas | Catatan |
@@ -515,7 +515,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | 27.0 AI Assistant | Tidak berlaku | - | Perlu layanan AI daring; bukan janji |
 | 27.0 Contour Paint, De-esser, Auto-Save dan pemulihan | Sebagian | Rendah | Padanan Contour Lines, De-esser, dan pemulihan ada |
 | 27.0 Layer sebagai bahan 3D, bahan pada teks dan shape 3D | Belum | Sedang | Texture Layer hanya pada bentuk dasar |
-| 27.0 Teks Illustrator, PNG compression, item terakhir di Quick Apply | Belum | Rendah | Belum ada |
+| 27.0 Teks Illustrator, PNG compression, item terakhir di Quick Apply | Sebagian | Rendah | PNG compression ada; teks Illustrator masuk sebagai bentuk |
 | 27.0 Panel Adobe Stock | Tidak berlaku | - | Terikat layanan Adobe |
 
 ## Efek
@@ -595,7 +595,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Black & White | Ada | - |  |
 | Shadow/Highlight | Sebagian | Rendah | Belum ada: Auto Amounts, Temporal Smoothing, kendali terpisah untuk Shadow dan Highlight, Black/White Clip |
 | Color Balance | Sebagian | Sedang | Belum ada: Preserve Luminosity |
-| Channel Mixer | Sebagian | Sedang | Kolom Constant dan Monochrome |
+| Channel Mixer | Ada | - |  |
 | Change to Color | Sebagian | Rendah | Toleransi terpisah Hue/Lightness/Saturation, View Correction Matte |
 | Foam | Sebagian | Sedang | Belum ada: View, Bounce Velocity, Popping, Stickiness, Zoom, Universe Size, Flow Map, Reflection |
 | Caustics | Sebagian | Rendah | Refraction ke tepi layer belum |
@@ -641,7 +641,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Auto Color | Sebagian | Rendah | Belum ada: Temporal Smoothing, Scene Detect |
 | Auto Contrast | Sebagian | Rendah | Belum ada: Temporal Smoothing, Scene Detect |
 | Auto Levels | Sebagian | Rendah | Belum ada: Temporal Smoothing, Scene Detect |
-| Brightness & Contrast | Sebagian | Rendah | Belum ada: Use Legacy |
+| Brightness & Contrast | Ada | - |  |
 | Broadcast Colors | Ada | - |  |
 | CC Color Neutralizer | Ada | - |  |
 | CC Color Offset | Ada | - |  |
@@ -879,7 +879,7 @@ Disusun ulang 2 Januari 2027 untuk versi 1.6, per item, terhadap daftar perintah
 | Mask: huruf A S I D F N untuk mode | Belum | Rendah | Belum ada |
 | Brush: Ctrl+tarik ukuran dan kekerasan, Alt+klik sumber | Sebagian | Rendah | Ada; Shift menyambung coretan, X/D warna, angka untuk opasitas belum |
 | Shape: panah saat menggambar untuk jumlah titik dan sudut, Spasi memindahkan | Belum | Sedang | Belum ada |
-| Group/Ungroup Shapes (Ctrl+G, Ctrl+Shift+G) | Belum | Sedang | Belum ada |
+| Group/Ungroup Shapes (Ctrl+G, Ctrl+Shift+G) | Ada | - |  |
 | Marker: 0-9, Shift+0-9, *, Ctrl+klik | Sebagian | Rendah | Alt+klik untuk jarak antar marker belum |
 | Titik pelacak digeser dengan panah | Belum | Rendah | Belum ada |
 | Render Queue (Ctrl+M, Ctrl+Shift+/), Save Frame (Ctrl+Alt+S) | Ada | - |  |

@@ -35,17 +35,19 @@ Status per 1.4. Perbandingan satu per satu ada di [11-AUDIT-AFTER-EFFECTS.md](11
 | Marker komposisi dan layer | Ada | Durasi, warna, komentar, bernomor; tanpa Chapter dan Web Link |
 | Penggaris, garis bantu, grid | Ada | Perekatan hanya saat menggeser layer 2D tanpa induk; ukuran grid tetap |
 | Interpret Footage | Sebagian | Frame rate dan ulangan; tanpa pilihan alpha, field, dan pulldown |
-| Layer Styles | Sebagian | Delapan gaya sebagai efek biasa; tanpa Satin |
+| Layer Styles | Ada | Sembilan gaya dalam satu susunan, Fill Opacity, dan Global Light; tanpa Pattern Overlay dan kontur |
 | Render Queue dan CLI | Ada | H.264, H.265, ProRes 4444, VP9, GIF, PNG, WAV |
 | Akselerasi GPU | Sebagian | 122 dari 369 efek, benda 3D, bayangannya, dan ambient occlusion; bahan berlubang dan bayangan dari layer datar dihitung CPU |
 | Seleksi objek (Roto Brush) | Sebagian | Select Subject memilih objek utama dengan model AI yang berjalan di komputer sendiri; lalu coretan, penerusan dua arah, koreksi, tepi halus. Model cepat sering masih perlu coretan; model teliti (unduhan terpisah) jauh lebih rapi tetapi beberapa detik per frame. Object Box memilih benda lain satu per satu; benda yang rumit atau kabur sering masih perlu coretan |
-| Puppet | Ada | Pin gerak, pin kaku, urutan depan-belakang, rekam gerak; tanpa pin lentur dan pin putar-skala |
+| Puppet | Ada | Pin gerak, pin kaku, pin lentur, pin putar-skala, urutan depan-belakang, rekam gerak |
 | Content-Aware Fill | Sebagian | Lubang mask diisi dari frame lain, lalu tekstur sekitar; tanpa frame acuan buatan sendiri; paling baik bila latarnya diam atau bidang datar. Belum diuji pada rekaman nyata yang panjang |
 | Template yang bisa dibagikan | Ada | Format sendiri `.bmtemplate`; berkas MOGRT tidak bisa dibuka |
 | Preset sendiri | Ada | Efek, animator teks, dan keyframe transform |
 | Plugin | Sebagian | Paket bawaan, plugin buatan pengguna (`.bmplugin`), dan standar OpenFX, hanya CPU. Tanpa kendali di viewer milik plugin dan plugin khusus GPU. Plugin After Effects (`.aex`) tidak bisa dipakai |
 | Skrip ExtendScript | Belum | |
-| Impor PSD/PSB berlapis | Sebagian | Tanpa Layer Style, adjustment layer, isian pola, dan teks yang bisa diketik ulang |
+| Impor PSD/PSB berlapis | Ada | Layer Style, adjustment layer, gradien, bentuk, mask, dan teks yang bisa diketik ulang; tanpa pola, Color Lookup, dan knockout |
+| Impor Illustrator (`.ai`) dan PDF | Sebagian | Menjadi shape layer; tanpa gambar di dalamnya, pola, dan EPS |
+| Essential Properties | Ada | Nilai per pemakaian, Pull, Push; tanpa penggantian footage |
 | Impor SVG menjadi shape | Sebagian | Tanpa filter, pola, dan gambar tertanam; gradien elips dibulatkan |
 | Buka proyek After Effects (`.aep`, `.aepx`) | Sebagian | Komposisi, layer, transform, keyframe, mask, shape, teks, kamera, cahaya, matte, time remap, footage, dan efek bawaan yang punya padanan; termasuk Collapse Transformations, teks berkotak, dan Layer Style Drop Shadow, Stroke, dan Color Overlay; tanpa efek plugin, Puppet, Roto Brush, Layer Style lain, dan gaya campuran dalam satu teks. Diuji pada berkas buatan dan satu proyek publik, belum pada banyak proyek nyata |
 | Impor AI berlapis | Belum | |

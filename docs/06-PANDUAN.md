@@ -258,13 +258,25 @@ Dari baris perintah: `bernka-render proyek.bmotion --csv data.csv -o hasil`
 3. Klik **Propagate**. Hasilnya bisa dibatalkan di tengah jalan tanpa hilang.
 4. Putar klipnya. Di frame yang meleset, coret lagi, lalu Propagate lagi. Hanya bagian setelahnya yang dihitung ulang.
 
+5. Ada rambut atau bulu? Pilih **Refine Edge** di bilah atas gambar, lalu sapukan di sepanjang tepinya. Sapuan mengikuti objek di frame lain; tahan **Alt** untuk menghapusnya.
+
 Tepi diatur di Effect Controls: *Refine Edge* untuk rambut dan bulu, *Shift Edge* untuk menyusutkan, *Edge Color Cleanup* untuk membuang sisa warna latar.
 
 ## Melenturkan gambar (Puppet Position Pin Tool)
 1. Pilih gambar, shape, atau teks, tekan **Ctrl+P**, lalu klik di sendi: bahu, siku, tangan.
 2. Geser playhead, lalu seret pin. Keyframe dibuat sendiri.
 3. **Ctrl + seret** merekam gerak sambil waktu berjalan.
-4. **Starch Pin** menahan kepala atau badan supaya tidak ikut melentur. *In Front* menentukan bagian mana yang tampil di depan saat bertumpuk.
+4. **Starch Pin** menahan kepala atau badan supaya tidak ikut melentur. **Advanced Pin** juga memutar dan memperbesar: tarik lingkarannya atau kotak kecilnya. **Bend Pin** mengikuti pin lain dan hanya diputar, cocok untuk dada atau ekor. *In Front* menentukan bagian mana yang tampil di depan saat bertumpuk.
+
+## Memakai berkas Photoshop dan Illustrator
+1. **Ctrl+I**, lalu pilih `.psd`, `.ai`, atau `.pdf`. Setiap layer menjadi layer sendiri di satu komposisi.
+2. Layer Style dan adjustment layer bisa diubah di Effect Controls.
+3. Untuk mengetik ulang teks Photoshop, pilih layernya lalu **Layer > Create > Convert to Editable Text**. Pasang dulu font aslinya supaya bentuknya sama.
+
+## Satu komposisi, banyak isi (Essential Graphics)
+1. Di timeline, klik kanan properti yang ingin diganti-ganti, lalu **Add Property to Essential Graphics**.
+2. Pakai komposisi itu di komposisi lain, sebanyak yang diperlukan.
+3. Buka **Essential Properties** pada tiap layer dan isi nilainya. Yang belum diubah tetap mengikuti komposisi sumber; klik kanan untuk **Pull** atau **Push**.
 
 ## Menempel di layar, papan, atau dinding (Track Mask)
 1. Pilih video. Dengan Pen Tool, klik empat sudut permukaannya dan tutup di titik pertama.

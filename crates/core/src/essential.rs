@@ -45,6 +45,11 @@ pub fn can(g: &Group, p: &Prop) -> bool { p.split.is_none() && g.kind != KIND &&
 pub fn sync(old: Option<&Project>, p: &mut Project) {
     let any = |p: &Project| p.items.iter().any(|i| matches!(&i.kind, ItemKind::Comp(c) if !c.essential.is_empty() || c.layers.iter().any(|l| l.root.child(KIND).is_some())));
     if !any(p) { return }
+    // Properti yang layernya dihapus, atau terbawa saat pengaturan komposisi disalin, keluar dari daftar.
+    for it in &mut p.items {
+        let lost = matches!(&it.kind, ItemKind::Comp(c) if c.essential.iter().any(|e| find(c, e.prop).is_none()));
+        if lost { if let ItemKind::Comp(c) = &mut Arc::make_mut(it).kind { let keep: Vec<_> = c.essential.iter().filter(|e| find(c, e.prop).is_some()).cloned().collect(); c.essential = keep } }
+    }
     // Nama, jenis, dan isi sumber tiap properti; yang propertinya sudah dihapus dilewati.
     type Row = (u64, String, Prop);
     let src: HashMap<u64, Vec<Row>> = p.items.iter().filter_map(|i| match &i.kind {
@@ -168,9 +173,10 @@ mod tests {
         push(&mut k, ib, lid, None, 0.);
         sync(Some(&m), &mut k);
         assert!(prop(&k, ib, lid).follow && k.comp(ia).unwrap().layers[0].root.find_prop(u).unwrap().1.value == blue);
-        // Dihapus dari daftar: grupnya hilang.
-        k.comp_mut(ia).unwrap().essential.clear();
+        // Layer asalnya dihapus: daftarnya dan grupnya ikut hilang.
+        k.comp_mut(ia).unwrap().layers.clear();
         sync(None, &mut k);
+        assert!(k.comp(ia).unwrap().essential.is_empty());
         assert!(k.comp(ib).unwrap().layer(lid).unwrap().root.child(KIND).is_none());
     }
 }

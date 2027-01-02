@@ -1,5 +1,41 @@
 # Catatan perubahan
 
+## 1.7.0 (2 Januari 2027)
+Fokus: gaya layer, berkas Photoshop dan Illustrator, serta item prioritas tinggi berikutnya dari audit.
+
+**Layer Styles**
+- **Layer Styles sejati** dalam satu susunan: Drop Shadow, Inner Shadow, Outer Glow, Inner Glow, Bevel and Emboss, **Satin**, Color Overlay, Gradient Overlay, dan Stroke
+- **Fill Opacity** meredupkan isi tanpa meredupkan gayanya; **Global Light** mengatur arah cahaya semua gaya sekaligus
+- Selalu dikerjakan sesudah semua efek; Show All dan Remove All di menu Layer > Layer Styles
+
+**Photoshop**
+- **Layer Style, adjustment layer, isian gradien, dan bentuk** dari PSD tetap bisa diubah setelah diimpor
+- **Convert to Editable Text**: teks Photoshop menjadi layer teks yang bisa diketik ulang, lengkap dengan gaya per huruf
+- Feather dan Density pada mask, clipping bersama mask, grup Pass Through, dan letak garis tepi bentuk
+
+**Illustrator dan PDF**
+- **Berkas `.ai` dan `.pdf`** masuk sebagai shape layer, satu per layer Illustrator, termasuk gradien, clipping, blend mode, dan teks
+- Berkas `.ai` perlu disimpan dengan pilihan *Create PDF Compatible File*, yaitu bawaan Illustrator
+
+**Puppet dan Roto**
+- **Advanced Pin** mengatur letak, putaran, dan skala; **Bend Pin** mengikuti pin lain dan hanya memutar atau memperbesar. Tarik lingkaran dan kotaknya langsung di gambar
+- **Refine Edge Tool**: sapukan di tepi rambut atau bulu, helai tipisnya dipisahkan dari latar di semua frame
+
+**Essential Graphics**
+- **Essential Properties**: teks, warna, atau angka di dalam komposisi bisa diisi berbeda di tiap pemakaian, lengkap dengan keyframe, Pull, dan Push
+- Panel **Essential Graphics** untuk memilih, menamai, dan mengurutkan propertinya
+- Impor **Motion Graphics Template** (`.mogrt`) yang dibuat di After Effects
+
+**Shape dan warna**
+- **Create Nulls From Paths**: Points Follow Nulls, Nulls Follow Points, dan Trace Path
+- **Group Shapes** (Ctrl+G) dan **Ungroup Shapes** (Ctrl+Shift+G)
+- Efek baru **Gradient Map**; Constant dan Monochrome di Channel Mixer
+- Brightness & Contrast, Hue/Saturation, dan Black & White yang baru dipasang memakai rumus Photoshop; proyek lama tetap seperti semula
+
+**Diperbaiki**
+- Teks di dalam berkas SVG yang digeser atau diputar sebelumnya tampil di tempat yang salah
+- Posterize sekarang membagi warna seperti After Effects, jadi hasilnya pada proyek lama bisa sedikit berbeda
+
 ## 1.6.0 (1 Januari 2027)
 Fokus: kekurangan berprioritas tinggi dari audit per item terhadap After Effects.
 
