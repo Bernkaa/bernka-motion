@@ -125,6 +125,7 @@ pub(crate) const fn fl(key: &'static str, label: &'static str) -> PSpec {
 pub(crate) const fn wh(key: &'static str, label: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Wheel, def: Def::C(0.5, 0.5, 0.5) }
 }
+const MASKS: &[&str] = &["None", "Mask 1", "Mask 2", "Mask 3", "Mask 4", "Mask 5", "Mask 6", "Mask 7", "Mask 8"];
 pub(crate) const fn gr(key: &'static str, label: &'static str, d: &'static str) -> PSpec {
     PSpec { key, label, kind: PKind::Gradient, def: Def::T(d) }
 }
@@ -489,6 +490,7 @@ pub static GROUPS: &[GSpec] = &[
         n("sr", "Shadow Red", 0., -100., 100.), n("sg", "Shadow Green", 0., -100., 100.), n("sb", "Shadow Blue", 0., -100., 100.),
         n("mr", "Midtone Red", 0., -100., 100.), n("mg", "Midtone Green", 0., -100., 100.), n("mb", "Midtone Blue", 0., -100., 100.),
         n("hr", "Highlight Red", 0., -100., 100.), n("hg", "Highlight Green", 0., -100., 100.), n("hb", "Highlight Blue", 0., -100., 100.),
+        ck("keep", "Preserve Luminosity", false),
     ]),
     g("fx.exposure", "Exposure", COL, &[n("exposure", "Exposure", 0., -20., 20.), n("offset", "Offset", 0., -1., 1.), n("gamma", "Gamma Correction", 1., 0.05, 10.)]),
     g("fx.vibrance", "Vibrance", COL, &[n("vibrance", "Vibrance", 30., -100., 100.), n("sat", "Saturation", 0., -100., 100.)]),
@@ -539,27 +541,28 @@ pub static GROUPS: &[GSpec] = &[
         pc("scale", "Scale", 100., 0., 1000.),
     ]),
     g("fx.wave", "Wave Warp", DIS, &[
-        ch("type", "Wave Type", 0, &["Sine", "Square", "Triangle", "Sawtooth", "Noise"]),
+        ch("type", "Wave Type", 0, &["Sine", "Square", "Triangle", "Sawtooth", "Noise", "Circle", "Semicircle", "Uncircle", "Smooth Noise"]),
         n("height", "Wave Height", 10., -1000., 1000.),
         n("width", "Wave Width", 120., 1., 5000.),
         an("dir", "Direction", 90.),
         n("speed", "Wave Speed", 1., -100., 100.),
         an("phase", "Phase", 0.),
+        ch("pin", "Pinning", 0, &["None", "All Edges", "Center", "Left Edge", "Top Edge", "Right Edge", "Bottom Edge", "Horizontal Edges", "Vertical Edges"]),
     ]),
     g("fx.twirl", "Twirl", DIS, &[an("angle", "Angle", 60.), pc("radius", "Twirl Radius", 50., 0., 200.), pt("center", "Twirl Center", 0.5, 0.5)]),
     g("fx.bulge", "Bulge", DIS, &[n("rx", "Horizontal Radius", 200., 1., 8000.), n("ry", "Vertical Radius", 200., 1., 8000.), pt("center", "Bulge Center", 0.5, 0.5), n("height", "Bulge Height", 1., -4., 4.)]),
-    g("fx.ripple", "Ripple", DIS, &[pc("radius", "Radius", 80., 0., 200.), pt("center", "Center", 0.5, 0.5), n("speed", "Wave Speed", 1., -30., 30.), n("width", "Wave Width", 40., 2., 1000.), n("height", "Wave Height", 12., 0., 1000.)]),
+    g("fx.ripple", "Ripple", DIS, &[pc("radius", "Radius", 80., 0., 200.), pt("center", "Center", 0.5, 0.5), n("speed", "Wave Speed", 1., -30., 30.), n("width", "Wave Width", 40., 2., 1000.), n("height", "Wave Height", 12., 0., 1000.), ch("conv", "Type of Conversion", 0, &["Symmetric", "Asymmetric"]), an("phase", "Ripple Phase", 0.)]),
     g("fx.turbulent", "Turbulent Displace", DIS, &[n("amount", "Amount", 50., -1000., 1000.), n("size", "Size", 100., 2., 3000.), n("complexity", "Complexity", 2., 1., 8.), an("evolution", "Evolution", 0.), xy("offset", "Offset", 0., 0.), n("seed", "Random Seed", 0., 0., 1000.), ch("disp", "Displacement", 0, &["Turbulent", "Bulge", "Twist", "Turbulent Smoother", "Bulge Smoother", "Twist Smoother", "Vertical Displacement", "Horizontal Displacement", "Cross Displacement"]), ch("pin", "Pinning", 0, &["None", "Pin All", "Pin Horizontally", "Pin Vertically", "Pin Left", "Pin Right", "Pin Top", "Pin Bottom", "Pin Left Locked", "Pin Right Locked", "Pin Top Locked", "Pin Bottom Locked"]), ck("cycle", "Cycle Evolution", false), n("cycles", "Cycle (in Revolutions)", 1., 1., 88.), ck("resize", "Resize Layer", true)]),
-    g("fx.displace", "Displacement Map", DIS, &[ly("map", "Displacement Map Layer"), ch("hch", "Use For Horizontal", 0, &["Red", "Green", "Blue", "Alpha", "Luminance"]), n("h", "Max Horizontal", 20., -4000., 4000.), ch("vch", "Use For Vertical", 1, &["Red", "Green", "Blue", "Alpha", "Luminance"]), n("v", "Max Vertical", 20., -4000., 4000.)]),
+    g("fx.displace", "Displacement Map", DIS, &[ly("map", "Displacement Map Layer"), ch("hch", "Use For Horizontal", 0, &["Red", "Green", "Blue", "Alpha", "Luminance"]), n("h", "Max Horizontal", 20., -4000., 4000.), ch("vch", "Use For Vertical", 1, &["Red", "Green", "Blue", "Alpha", "Luminance"]), n("v", "Max Vertical", 20., -4000., 4000.), ch("behave", "Displacement Map Behavior", 0, &["Center Map", "Stretch Map to Fit", "Tile Map"]), ck("wrap", "Wrap Pixels Around", false), ck("expand", "Expand Output", true)]),
     g("fx.mirror", "Mirror", DIS, &[pt("center", "Reflection Center", 0.5, 0.5), an("angle", "Reflection Angle", 0.)]),
     g("fx.polar", "Polar Coordinates", DIS, &[pc("amount", "Interpolation", 100., 0., 100.), ch("type", "Type of Conversion", 0, &["Rect to Polar", "Polar to Rect"])]),
     g("fx.offset", "Offset", DIS, &[pt("shift", "Shift Center To", 0.5, 0.5)]),
-    g("fx.tile", "Motion Tile", DIS, &[pc("tw", "Tile Width", 100., 1., 1000.), pc("th", "Tile Height", 100., 1., 1000.), pc("ow", "Output Width", 200., 1., 2000.), pc("oh", "Output Height", 200., 1., 2000.), ck("mirror", "Mirror Edges", true), pt("center", "Tile Center", 0.5, 0.5)]),
-    g("fx.optics", "Optics Compensation", DIS, &[n("amount", "Distortion", 30., -100., 100.), pt("center", "View Center", 0.5, 0.5)]),
-    g("fx.kaleido", "Kaleidoscope", DIS, &[n("seg", "Segments", 6., 2., 48.), pt("center", "Center", 0.5, 0.5), an("rotation", "Rotation", 0.)]),
+    g("fx.tile", "Motion Tile", DIS, &[pc("tw", "Tile Width", 100., 1., 1000.), pc("th", "Tile Height", 100., 1., 1000.), pc("ow", "Output Width", 200., 1., 2000.), pc("oh", "Output Height", 200., 1., 2000.), ck("mirror", "Mirror Edges", true), pt("center", "Tile Center", 0.5, 0.5), an("phase", "Phase", 0.), ck("hshift", "Horizontal Phase Shift", false)]),
+    g("fx.optics", "Optics Compensation", DIS, &[n("amount", "Distortion", 30., -100., 100.), pt("center", "View Center", 0.5, 0.5), ck("reverse", "Reverse Lens Distortion", false), ch("fov", "FOV Orientation", 0, &["Diagonal", "Horizontal", "Vertical"]), ck("optimal", "Optimal Pixels (Invalidates Reversal)", false), ch("resize", "Resize", 0, &["Off", "Max 2X", "Max 4X", "Unlimited"])]),
+    g("fx.kaleido", "Kaleidoscope", DIS, &[n("seg", "Segments", 6., 2., 48.), pt("center", "Center", 0.5, 0.5), an("rotation", "Rotation", 0.), ch("mode", "Mirroring", 0, &["Segments", "Unfold", "Wheel", "Fish Head", "Can Meas", "Flip Flop", "Flower", "Dia Cross", "Flipper", "Starlish"]), pc("size", "Size", 100., 1., 400.), ck("float", "Floating Center", false)]),
     g("fx.shake", "Camera Shake", DIS, &[n("amp", "Amplitude", 20., 0., 1000.), n("freq", "Frequency", 6., 0., 60.), n("rot", "Rotation Amount", 1., 0., 90.), n("seed", "Random Seed", 0., 0., 1000.)]),
     // --- Generate ---
-    g("fx.fill", "Fill", GEN, &[co("color", "Color", 1., 0.3, 0.2), pc("opacity", "Opacity", 100., 0., 100.)]),
+    g("fx.fill", "Fill", GEN, &[co("color", "Color", 1., 0.3, 0.2), pc("opacity", "Opacity", 100., 0., 100.), ch("mask", "Fill Mask", 0, MASKS), ck("all", "All Masks", false), ck("invert", "Invert", false), n("hf", "Horizontal Feather", 0., 0., 2000.), n("vf", "Vertical Feather", 0., 0., 2000.)]),
     g("fx.ramp", "Gradient Ramp", GEN, &[pt("start", "Start of Ramp", 0.5, 0.), co("c1", "Start Color", 0.05, 0.06, 0.12), pt("end", "End of Ramp", 0.5, 1.), co("c2", "End Color", 0.95, 0.45, 0.3), ch("shape", "Ramp Shape", 0, &["Linear", "Radial"]), n("scatter", "Ramp Scatter", 0., 0., 512.), pc("blend", "Blend With Original", 0., 0., 100.)]),
     g("fx.four", "4-Color Gradient", GEN, &[pt("p1", "Point 1", 0.1, 0.1), co("c1", "Color 1", 1., 0.8, 0.3), pt("p2", "Point 2", 0.9, 0.1), co("c2", "Color 2", 0.95, 0.3, 0.35), pt("p3", "Point 3", 0.1, 0.9), co("c3", "Color 3", 0.1, 0.65, 0.6), pt("p4", "Point 4", 0.9, 0.9), co("c4", "Color 4", 0.15, 0.15, 0.4), n("smooth", "Blend", 100., 1., 500.), pc("opacity", "Opacity", 100., 0., 100.)]),
     g("fx.checker", "Checkerboard", GEN, &[pt("anchor", "Anchor", 0., 0.), sz("size", "Size", 64., 64.), co("color", "Color", 1., 1., 1.), pc("opacity", "Opacity", 100., 0., 100.), ck("over", "Composite Over Original", true)]),
@@ -567,7 +570,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.circle", "Circle", GEN, &[pt("center", "Center", 0.5, 0.5), n("radius", "Radius", 100., 0., 8000.), n("thickness", "Thickness (0 = filled)", 0., 0., 4000.), n("feather", "Feather", 0., 0., 2000.), co("color", "Color", 1., 1., 1.), pc("opacity", "Opacity", 100., 0., 100.), ck("over", "Composite Over Original", true)]),
     g("fx.beam", "Beam", GEN, &[pt("start", "Starting Point", 0.1, 0.5), pt("end", "Ending Point", 0.9, 0.5), pc("length", "Length", 100., 0., 100.), pc("time", "Time", 50., 0., 100.), n("w1", "Starting Thickness", 10., 0., 500.), n("w2", "Ending Thickness", 10., 0., 500.), pc("soft", "Softness", 70., 0., 100.), co("inner", "Inside Color", 1., 1., 1.), co("outer", "Outside Color", 1., 0.35, 0.15), ck("over", "Composite Over Original", true)]),
     g("fx.flare", "Lens Flare", GEN, &[pt("center", "Flare Center", 0.3, 0.3), pc("bright", "Flare Brightness", 100., 0., 300.), co("color", "Color", 1., 0.85, 0.65), pc("ghosts", "Ghosts", 60., 0., 200.), pc("blend", "Blend With Original", 0., 0., 100.)]),
-    g("fx.cells", "Cell Pattern", GEN, &[ch("type", "Pattern", 0, &["Bubbles", "Crystals", "Plates"]), n("size", "Size", 60., 4., 2000.), pc("disorder", "Disorder", 100., 0., 100.), n("contrast", "Contrast", 100., 0., 400.), an("evolution", "Evolution", 0.), n("seed", "Random Seed", 0., 0., 1000.), ck("invert", "Invert", false)]),
+    g("fx.cells", "Cell Pattern", GEN, &[ch("type", "Pattern", 0, &["Bubbles", "Crystals", "Plates", "Static Plates", "Crystallize", "Pillow", "Tiles", "Mixed Crystals", "Static Tiles", "Tubular"]), n("size", "Size", 60., 4., 2000.), pc("disorder", "Disorder", 100., 0., 100.), n("contrast", "Contrast", 100., 0., 400.), an("evolution", "Evolution", 0.), n("seed", "Random Seed", 0., 0., 1000.), ck("invert", "Invert", false), ch("overflow", "Overflow", 0, &["Clip", "Soft Clamp", "Wrap Back"]), xy("offset", "Offset", 0., 0.), n("tx", "Tiling: Horizontal Cells", 0., 0., 500.), n("ty", "Tiling: Vertical Cells", 0., 0., 500.)]),
     g("fx.spectrum", "Audio Spectrum", GEN, &[ly("layer", "Audio Layer"), pt("start", "Start Point", 0.1, 0.6), pt("end", "End Point", 0.9, 0.6), n("f0", "Start Frequency", 40., 1., 20000.), n("f1", "End Frequency", 8000., 1., 22000.), n("bands", "Frequency Bands", 48., 1., 512.), n("height", "Maximum Height", 300., 0., 8000.), n("width", "Thickness", 8., 0.5, 200.), co("c1", "Inside Color", 1., 0.8, 0.35), co("c2", "Outside Color", 0.95, 0.35, 0.3), ch("mode", "Display", 0, &["Bars", "Line", "Dots"]), ck("over", "Composite Over Original", true), n("path", "Path (Mask Number, 0 = Line)", 0., 0., 64.), ck("polar", "Use Polar Path", false), n("ms", "Audio Duration (ms)", 93., 1., 5000.), n("aoff", "Audio Offset (ms)", 0., -30000., 30000.), pc("soft", "Softness", 0., 0., 100.), an("hue", "Hue Interpolation", 0.), ck("huedyn", "Dynamic Hue Phase", false), ck("sym", "Color Symmetry", false), ch("side", "Side Options", 0, &["Side A", "Side B", "Side A & B"]), ck("avg", "Duration Averaging", false)]),
     g("fx.waveform", "Audio Waveform", GEN, &[ly("layer", "Audio Layer"), pt("start", "Start Point", 0.05, 0.5), pt("end", "End Point", 0.95, 0.5), n("samples", "Displayed Samples", 256., 8., 2048.), n("height", "Maximum Height", 200., 0., 8000.), n("width", "Thickness", 4., 0.5, 200.), n("ms", "Duration (ms)", 60., 1., 5000.), co("color", "Color", 1., 0.8, 0.35), ck("over", "Composite Over Original", true)]),
     // --- Keying ---
@@ -693,6 +696,7 @@ pub static GROUPS: &[GSpec] = &[
         ch("type", "Edge Type", 0, &["Roughen", "Rusty", "Cut"]), co("color", "Edge Color", 0.35, 0.16, 0.06),
         n("border", "Border", 12., 0., 500.), n("sharp", "Edge Sharpness", 1., 0.05, 10.), n("scale", "Scale", 24., 1., 2000.), n("complexity", "Complexity", 3., 1., 10.),
         an("evolution", "Evolution", 0.), xy("offset", "Offset", 0., 0.), n("seed", "Random Seed", 0., 0., 1000.),
+        n("influence", "Fractal Influence", 1., 0., 2.), n("stretch", "Stretch Width or Height", 0., -5., 5.), ck("cycle", "Cycle Evolution", false), n("cycles", "Cycle (in Revolutions)", 1., 1., 100.),
     ]),
     g("fx.cards", "Card Wipe", TRA, &[
         pc("done", "Transition Completion", 50., 0., 100.), pc("width", "Transition Width", 50., 2., 100.), ly("back", "Back Layer"),
@@ -737,7 +741,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.heat", "Heat Haze", DIS, &[n("amount", "Amount", 10., 0., 500.), n("size", "Size", 60., 2., 2000.), n("speed", "Rise Speed", 0.8, 0., 20.), n("blur", "Blur", 2., 0., 100.), ly("map", "Heat Area Layer"), n("seed", "Random Seed", 0., 0., 1000.)]),
     g("fx.pixstretch", "Pixel Stretch", DIS, &[pt("center", "Stretch Line", 0.6, 0.5), an("angle", "Direction", 0.), n("length", "Length", 200., 0., 4000.), an("fan", "Fan Sweep (0 = straight)", 0.), ck("both", "Both Sides", false)]),
     g("fx.bend", "Bend", DIS, &[an("amount", "Bend", 60.), pt("start", "Start", 0.25, 0.5), pt("end", "End", 0.75, 0.5)]),
-    g("fx.cylinder", "Cylinder Wrap", PER, &[pc("radius", "Radius", 32., 1., 400.), an("rotate", "Rotation", 0.), an("tilt", "Tilt", -12.), n("repeat", "Repeat Around", 1., 0.1, 50.), ch("side", "Render", 0, &["Full", "Outside", "Inside"]), pc("shade", "Shading", 60., 0., 100.)]),
+    g("fx.cylinder", "Cylinder Wrap", PER, &[pc("radius", "Radius", 32., 1., 400.), an("rotate", "Rotation", 0.), an("tilt", "Tilt", -12.), n("repeat", "Repeat Around", 1., 0.1, 50.), ch("side", "Render", 0, &["Full", "Outside", "Inside"]), pc("shade", "Shading", 60., 0., 100.), p3("pos", "Position", 0., 0., 0.), an("roll", "Rotation Z", 0.), ck("lit", "Use Light", false), an("light", "Light Direction", -40.), pc("lheight", "Light Height", 50., -100., 100.), co("lcolor", "Light Color", 1., 1., 1.), pc("lint", "Light Intensity", 100., 0., 400.), pc("ambient", "Ambient", 30., 0., 200.), pc("diffuse", "Diffuse", 80., 0., 200.), pc("spec", "Specular", 30., 0., 200.), pc("rough", "Roughness", 20., 1., 100.), pc("metal", "Metal", 0., 0., 100.)]),
     g("fx.slice", "Slice", DIS, &[n("count", "Slices", 10., 1., 500.), an("angle", "Angle", 0.), n("shift", "Shift", 50., -4000., 4000.), n("gap", "Gap", 0., 0., 500.), pc("random", "Randomness", 100., 0., 100.), n("seed", "Random Seed", 0., 0., 1000.)]),
     g("fx.slit", "Time Displacement", TIM, &[n("time", "Maximum Time (sec)", -1., -30., 30.), ch("dir", "Direction", 0, &["Top to Bottom", "Bottom to Top", "Left to Right", "Right to Left", "Layer Luminance", "Radial"]), ly("map", "Displacement Layer"), n("slices", "Time Resolution", 24., 2., 60.), ck("smooth", "Blend Slices", true)]),
     g("fx.loop", "Seamless Loop", TIM, &[n("length", "Loop Length (sec)", 2., 0.04, 600.), n("fade", "Crossfade (sec)", 0.5, 0., 60.)]),
@@ -897,7 +901,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.innerglow", "Inner Glow", STY, &[co("color", "Color", 1., 0.95, 0.7), pc("opacity", "Opacity", 75., 0., 100.), n("soft", "Size", 24., 0., 1000.), pc("choke", "Choke", 0., 0., 100.)]),
     g("fx.outline", "Outline", STY, &[co("color", "Color", 1., 1., 1.), n("width", "Size", 6., 0., 200.), pc("opacity", "Opacity", 100., 0., 100.), ch("pos", "Position", 0, &["Outside", "Inside"])]),
     g("fx.bevel", "Bevel Alpha", PER, &[n("size", "Edge Thickness", 4., 0., 100.), an("angle", "Light Angle", -45.), n("intensity", "Light Intensity", 0.6, 0., 4.)]),
-    g("fx.mosaic", "Mosaic", STY, &[n("h", "Horizontal Blocks", 40., 1., 4000.), n("v", "Vertical Blocks", 24., 1., 4000.)]),
+    g("fx.mosaic", "Mosaic", STY, &[n("h", "Horizontal Blocks", 40., 1., 4000.), n("v", "Vertical Blocks", 24., 1., 4000.), ck("sharp", "Sharp Colors", false)]),
     g("fx.edges", "Find Edges", STY, &[ck("invert", "Invert", false), pc("blend", "Blend With Original", 0., 0., 100.)]),
     g("fx.emboss", "Emboss", STY, &[an("dir", "Direction", 45.), n("relief", "Relief", 2., 0., 50.), pc("contrast", "Contrast", 100., 0., 1000.), ck("color", "Keep Color", false)]),
     g("fx.halftone", "Halftone", STY, &[n("size", "Dot Size", 10., 2., 300.), an("angle", "Angle", 45.), ch("mode", "Mode", 0, &["Mono", "Color"]), co("ink", "Ink", 0.05, 0.05, 0.1), co("paper", "Paper", 0.97, 0.95, 0.9)]),
@@ -926,9 +930,10 @@ pub static GROUPS: &[GSpec] = &[
     // --- Transition ---
     g("fx.linwipe", "Linear Wipe", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), an("angle", "Wipe Angle", 90.), n("feather", "Feather", 0., 0., 4000.)]),
     g("fx.radwipe", "Radial Wipe", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), an("angle", "Start Angle", 0.), pt("center", "Wipe Center", 0.5, 0.5), ch("dir", "Wipe", 0, &["Clockwise", "Counterclockwise", "Both"]), n("feather", "Feather", 0., 0., 1000.)]),
-    g("fx.iris", "Iris Wipe", TRA, &[pt("center", "Iris Center", 0.5, 0.5), n("points", "Points (0 = circle)", 0., 0., 32.), pc("done", "Transition Completion", 50., 0., 100.), an("rotation", "Rotation", 0.), n("feather", "Feather", 0., 0., 2000.)]),
+    g("fx.iris", "Iris Wipe", TRA, &[pt("center", "Iris Center", 0.5, 0.5), n("points", "Points (0 = circle)", 0., 0., 32.), pc("done", "Transition Completion", 50., 0., 100.), an("rotation", "Rotation", 0.), n("feather", "Feather", 0., 0., 2000.), ck("use_inner", "Use Inner Radius", false), pc("inner", "Inner Radius (% of Outer)", 50., 2., 100.)]),
     g("fx.blinds", "Venetian Blinds", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), an("angle", "Direction", 0.), n("width", "Width", 40., 1., 4000.), n("feather", "Feather", 0., 0., 1000.)]),
     g("fx.dissolve", "Block Dissolve", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), n("size", "Block Size", 8., 1., 1000.), ck("soft", "Soft Edges", true), n("seed", "Random Seed", 0., 0., 1000.)]),
+    g("fx.glasswipe", "Glass Wipe", TRA, &[pc("done", "Completion", 50., 0., 100.), ly("reveal", "Layer to Reveal"), ly("grad", "Gradient Layer"), pc("soft", "Softness", 25., 0., 100.), n("disp", "Displacement Amount", 30., 0., 1000.)]),
     g("fx.gwipe", "Gradient Wipe", TRA, &[pc("done", "Transition Completion", 50., 0., 100.), pc("soft", "Softness", 10., 0., 100.), ly("layer", "Gradient Layer"), ck("invert", "Invert Gradient", false)]),
     // --- Kontrol ekspresi ---
     // --- Efek bawaan klasik ---
@@ -968,6 +973,7 @@ pub static GROUPS: &[GSpec] = &[
     g("fx.spherize", "Spherize", DIS, &[n("radius", "Radius", 250., 1., 5000.), pt("center", "Center of Sphere", 0.5, 0.5), n("amount", "Amount", 100., -100., 100.)]),
     g("fx.slant", "Slant", DIS, &[n("slant", "Slant", 25., -400., 400.), pc("height", "Height", 100., 1., 400.), n("floor", "Floor", 540., -10000., 10000.)]),
     g("fx.splitfx", "Split Open", DIS, &[pt("a", "Point A", 0.2, 0.5), pt("b", "Point B", 0.8, 0.5), n("open", "Split", 120., 0., 5000.)]),
+    g("fx.repetile", "RepeTile", DIS, &[n("right", "Expand Right", 200., 0., 8000.), n("left", "Expand Left", 200., 0., 8000.), n("down", "Expand Down", 200., 0., 8000.), n("up", "Expand Up", 200., 0., 8000.), ch("tiling", "Tiling", 4, &["Repeat", "Checker Flip H", "Checker Flip V", "Twist", "Unfold", "Rotate", "Random", "Brick", "Slide"]), n("blend", "Blend Borders", 0., 0., 1000.)]),
     g("fx.tiler", "Tiler", DIS, &[pc("scale", "Scale", 50., 1., 1000.), pt("center", "Center", 0.5, 0.5), pc("blend", "Blend With Original", 0., 0., 100.)]),
     g("fx.flomotion", "Pinch Flow", DIS, &[pt("k1", "Knot 1", 0.35, 0.5), n("a1", "Amount 1", 60., -200., 400.), pt("k2", "Knot 2", 0.65, 0.5), n("a2", "Amount 2", -30., -200., 400.), n("fall", "Falloff", 3., 0.1, 20.)]),
     g("fx.menu", "Dropdown Menu Control", CTL, &[tx("items", "Items (one per line)", "Item 1\nItem 2\nItem 3", false), n("menu", "Menu", 1., 1., 100.)]),
@@ -1105,12 +1111,16 @@ pub fn group_spec(kind: &str) -> Option<&'static GSpec> {
 /// Kendali yang ditambahkan belakangan: dari kunci ini sampai akhir daftar. Selama semuanya bernilai bawaan, efek
 /// dihitung seperti sebelumnya (termasuk di kartu grafis); selebihnya dikerjakan jalur lengkap di `fx16`.
 pub const WIDE: &[(&str, &str)] = &[
+    ("fx.wave", "pin"), ("fx.ripple", "conv"), ("fx.tile", "phase"), ("fx.kaleido", "mode"), ("fx.iris", "use_inner"), ("fx.mosaic", "sharp"), ("fx.balance", "keep"), ("fx.optics", "reverse"), ("fx.cylinder", "pos"), ("fx.globe", "lit"), ("fx.fill", "mask"), ("fx.roughen", "influence"), ("fx.displace", "behave"), ("fx.cells", "overflow"),
     ("fx.hue", "c_hue"), ("fx.glow", "based"), ("fx.fractal", "noise"), ("fx.turbulent", "disp"), ("fx.spectrum", "path"), ("fx.bw", "yy"), ("fx.mixer", "rc"), ("fx.brightness", "legacy"), ("fx.colorama", "grad"),
     ("fx.warpstab", "result"), ("fx.selective", "method"), ("fx.caustics", "water"), ("fx.transform", "uniform"), ("fx.shatter", "view"), ("fx.grade", "input"), ("fx.screen", "fg_sat"), ("fx.particles", "anim"),
 ];
 pub fn wide(g: &Group) -> bool {
     let Some(w) = WIDE.iter().find(|w| w.0 == g.kind) else { return false };
     let Some(s) = group_spec(w.0) else { return false };
+    // Pilihan baru pada kendali lama juga memakai jalur lengkap.
+    let more = match w.0 { "fx.wave" => 5., "fx.cells" => 3., _ => f64::MAX };
+    if more < f64::MAX && g.prop("type").is_some_and(|p| p.animated() || p.expr.is_some() || p.value.num() >= more) { return true }
     s.props.iter().skip_while(|p| p.key != w.1).any(|p| g.prop(p.key).is_some_and(|q| q.animated() || q.expr.is_some() || !matches!(p.def, Def::Rel(..)) && q.value != def_value(p, [1.; 2])))
 }
 /// Awalan jenis efek plugin.

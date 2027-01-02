@@ -274,7 +274,11 @@ pub(crate) fn along(p: &[[f32; 2]], st: f32) -> Vec<[f32; 2]> {
     v
 }
 pub(crate) fn mask_of(p: &Params, cx: &Ctx, k: &str) -> Option<BPath> {
-    let n = p.i(k).checked_sub(1)?;
+    mask_nth(p, cx, p.i(k))
+}
+/// Mask nomor `n`, mulai dari 1.
+pub(crate) fn mask_nth(p: &Params, cx: &Ctx, n: usize) -> Option<BPath> {
+    let n = n.checked_sub(1)?;
     let g = cx.layer.masks().nth(n)?;
     match (Params { group: g, ..*p }).get("path") { Value::Path(b) if b.pts.len() > 1 => Some(b), _ => None }
 }

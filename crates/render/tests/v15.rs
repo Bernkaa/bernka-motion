@@ -137,7 +137,7 @@ fn semua_efek_baru_bekerja() {
         let b = clip(if k.starts_with("fx.ch_") { FootageKind::Image } else { FootageKind::Video }, |l| { mask(l); put(l, k, &more) }, 1.);
         assert!(b.px.iter().flatten().all(|v| v.is_finite()), "{k} tidak berhingga");
         // Yang wajar tidak mengubah gambar ini pada nilai bawaannya.
-        let idle = ["fx.liquify", "fx.ripplepulse", "fx.keyclean", "fx.matchgrain", "fx.shakedeblur"].contains(&k);
+        let idle = ["fx.repetile", "fx.liquify", "fx.ripplepulse", "fx.keyclean", "fx.matchgrain", "fx.shakedeblur"].contains(&k);
         if !idle && diff(&base, &b) <= 0.002 { bad.push(k); continue }
         assert!(idle || diff(&base, &b) > 0.002, "{k} tidak berpengaruh: {}", diff(&base, &b));
     }
@@ -302,13 +302,19 @@ fn setiap_kendali_tambahan_berpengaruh() {
             "fx.turbulent" => vec![("amount", n(30.)), ("size", n(40.))], "fx.transform" => vec![("skew", n(15.)), ("rotation", n(8.)), ("scale", Value::V2([90., 70.]))],
             "fx.shatter" => vec![("reps", n(8.)), ("radius", n(130.)), ("extrude", n(14.)), ("force", n(1.)), ("gravity", n(2.)), ("tumble", n(40.))], "fx.grade" => vec![("vignette", n(60.))],
             "fx.screen" => vec![("gain", n(70.)), ("black", n(20.)), ("white", n(80.))], "fx.particles" => vec![("rate", n(60.)), ("size1", n(16.)), ("size2", n(8.)), ("speed", n(90.)), ("gravity", n(60.)), ("add", n(0.))],
-            "fx.warpstab" => vec![("frame", n(4.))], "fx.caustics" => vec![("water", n(777.))], _ => vec![],
+            "fx.warpstab" => vec![("frame", n(4.))],
+            "fx.wave" | "fx.ripple" => vec![("height", n(18.))], "fx.tile" => vec![("tw", n(40.)), ("th", n(40.))], "fx.optics" => vec![("amount", n(-60.))], "fx.balance" => vec![("mr", n(70.)), ("mb", n(-60.))], "fx.displace" => vec![("map", n(777.)), ("h", n(40.)), ("v", n(30.))], "fx.roughen" => vec![("border", n(40.))], "fx.cells" => vec![("size", n(30.))],
+            "fx.caustics" => vec![("water", n(777.))], _ => vec![],
         };
         let pen = |l: &mut Layer| for (x, y, r) in [(120., 90., 35.), (190., 90., 45.)] { l.root.child_mut("masks").unwrap().items.push(Node::Group(new_group("mask", [1.; 2]).with("mode", n(4.)).with("path", Value::Path(BPath::ellipse(x, y, r, r))))) };
         let see = |v: &[(&str, Value)]| clip(FootageKind::Video, |l| { pen(l); if *kind == "fx.transform" || *kind == "fx.particles" { l.tout = 4. } put(l, kind, v) }, 1.);
         for q in s.props.iter().skip_while(|q| q.key != *first) {
             // Sebagian kendali hanya berarti bersama kendali lain.
             let need: Vec<(&str, Value)> = match (*kind, q.key) {
+                ("fx.globe" | "fx.cylinder", k) if matches!(k, "lheight" | "lcolor" | "lint" | "ambient" | "diffuse" | "spec" | "rough" | "metal" | "light") => vec![("lit", n(1.)), ("spec", n(90.)), ("rough", n(50.))],
+                ("fx.tile", "hshift") => vec![("phase", n(90.))], ("fx.kaleido", "float") => vec![("center", Value::V2([60., 40.]))], ("fx.iris", "inner") => vec![("use_inner", n(1.))], ("fx.optics", "optimal") => vec![("amount", n(50.))],
+                ("fx.fill", "hf" | "vf" | "invert") => vec![("mask", n(1.))], ("fx.fill", "mask") => vec![("mask", n(1.))], ("fx.roughen", "cycle") => vec![("evolution", n(800.))], ("fx.roughen", "cycles") => vec![("cycle", n(1.)), ("evolution", n(800.))],
+                ("fx.cells", "overflow") => vec![("contrast", n(300.))],
                 ("fx.hue", k) if k.starts_with("c_") => vec![("colorize", n(1.))],
                 ("fx.glow", "loop" | "loops" | "phase" | "mid" | "ca" | "cb") => vec![("colors", n(1.))],
                 ("fx.fractal", "cycles") | ("fx.turbulent", "cycles") => vec![("cycle", n(1.)), ("evolution", n(200.))], ("fx.fractal", "cycle") | ("fx.turbulent", "cycle") => vec![("evolution", n(200.))],
@@ -343,7 +349,7 @@ fn setiap_kendali_tambahan_berpengaruh() {
             };
             let new = if matches!(q.key, "inside" | "outside") { n(1.) } else { new };
             // Keempatnya butuh tepi, gerak, atau suara tertentu; diuji terpisah di bawah.
-            if matches!((*kind, q.key), ("fx.turbulent", "resize") | ("fx.transform", "shutter" | "comp_sh") | ("fx.spectrum", "huedyn")) { continue }
+            if matches!((*kind, q.key), ("fx.turbulent", "resize") | ("fx.transform", "shutter" | "comp_sh") | ("fx.spectrum", "huedyn") | ("fx.optics", "resize") | ("fx.displace", "behave" | "expand")) { continue }
             let (a, b) = (now(&[]), now(&[(q.key, new.clone())]));
             if b.px.iter().flatten().any(|v| !v.is_finite()) { bad.push(format!("{kind}.{}: nilai tidak wajar", q.key)) }
             let d = diff(&a, &b);

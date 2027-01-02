@@ -28,7 +28,7 @@ pub static FAULTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// Efek yang hasilnya bergantung pada waktu atau layer lain walau parameternya tetap.
 pub fn time_dependent(kind: &str) -> bool {
     if kind.starts_with(bm_core::plugin::PREFIX) { return bm_core::plugin::find(kind).is_some_and(|e| e.moving(&time_dependent)) }
-    kind.starts_with(bm_core::registry::PLUGIN) || crate::fx3::time_dependent(kind) || crate::fx4::time_dependent(kind) || crate::fx10::time_dependent(kind) || crate::fx11::time_dependent(kind) || matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
+    kind.starts_with(bm_core::registry::PLUGIN) || crate::fx3::time_dependent(kind) || crate::fx4::time_dependent(kind) || crate::fx10::time_dependent(kind) || crate::fx11::time_dependent(kind) || crate::fx17::time_dependent(kind) || matches!(kind, "fx.wave" | "fx.ripple" | "fx.shake" | "fx.displace" | "fx.spectrum" | "fx.waveform" | "fx.setmatte" | "fx.noise" | "fx.grain" | "fx.particles" | "fx.snow" | "fx.glitch" | "fx.scan" | "fx.vhs" | "fx.echo" | "fx.postime" | "fx.gwipe" | "fx.planar" | "fx.shatter" | "fx.cards" | "fx.degrain" | "fx.stroke")
 }
 
 /// Entri yang tidak mengubah gambar sendiri (Posterize Time ditangani renderer).
@@ -76,7 +76,7 @@ fn compose(b: &mut Buf, over_src: bool, f: impl Fn(f32, f32) -> Px + Sync) {
         if over_src { over(g, p) } else { g }
     });
 }
-fn channel(p: Px, c: usize) -> f32 {
+pub(crate) fn channel(p: Px, c: usize) -> f32 {
     let u = unmul(p);
     match c { 0 => u[0], 1 => u[1], 2 => u[2], 3 => p[3], _ => luma(u) }
 }
@@ -258,6 +258,7 @@ pub fn apply(b: Buf, p: &Params, cx: &Ctx) -> Buf {
 fn raw(b: Buf, p: &Params, cx: &Ctx) -> Buf {
     let s = b.scale;
     let lt = cx.layer.local(cx.t);
+    if crate::fx17::handles(&p.group.kind) && (bm_core::registry::wide(p.group) || crate::fx17::NEW.contains(&p.group.kind.as_str())) { return crate::fx17::apply(b, p, cx) }
     let mut b = b;
     match p.group.kind.as_str() {
         // ---------- Blur ----------
